@@ -76,7 +76,8 @@ export class GitWorkflowService extends Context.Service<
     ) => Effect.Effect<VcsStatusRemoteResult | null, GitManagerServiceError>;
     readonly invalidateLocalStatus: (cwd: string) => Effect.Effect<void, never>;
     readonly invalidateRemoteStatus: (cwd: string) => Effect.Effect<void, never>;
-    readonly readLocalStatusRefSnapshot: GitVcsDriver.GitVcsDriver["Service"]["readLocalStatusRefSnapshot"];
+    readonly readStatusRefreshRefs: GitVcsDriver.GitVcsDriver["Service"]["readStatusRefreshRefs"];
+    readonly readStatusPoll: GitVcsDriver.GitVcsDriver["Service"]["readStatusPoll"];
     readonly readRefSnapshot: GitVcsDriver.GitVcsDriver["Service"]["readRefSnapshot"];
     readonly invalidateStatus: (cwd: string) => Effect.Effect<void, never>;
     /** The checkout's own HEAD file, inside a linked worktree's admin directory when there is one. */
@@ -506,7 +507,8 @@ export const make = Effect.gen(function* () {
         .pipe(Effect.andThen(Cache.invalidate(nestedChangeTotalsCache, cwd)));
     }),
     invalidateRemoteStatus: gitManager.invalidateRemoteStatus,
-    readLocalStatusRefSnapshot: git.readLocalStatusRefSnapshot,
+    readStatusRefreshRefs: git.readStatusRefreshRefs,
+    readStatusPoll: git.readStatusPoll,
     readRefSnapshot: git.readRefSnapshot,
     invalidateStatus: Effect.fn("GitWorkflowService.invalidateStatus")(function (cwd) {
       return gitManager
