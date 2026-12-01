@@ -2,25 +2,6 @@
 
 T3 Code integrates with GitHub, GitLab, Forgejo, Gitea, Bitbucket, Azure DevOps, GitCafe, Cursor Origin, and Linear to clone/publish repos, review and merge pull requests, manage issues, and watch CI.
 
-## Review nested repositories
-
-When the project folder is a repository that holds other repositories, such as submodules or
-checkouts copied into it, the Diff pane's **Changes** and **Uncommitted** views list the files
-changed inside them under each repository's folder. A submodule whose checked-out commit moved shows
-everything since the commit the project records for it.
-
-A project folder that is not a repository covers the repositories inside it that have their own
-history; see [Projects with several repositories](multi-repo-projects.md). Checkouts that follow
-another repository, such as linked worktrees, are not covered. When a folder holds only those, its
-**Changes** and **Uncommitted** views list the uncommitted edits of the checkouts one or two folders
-below it, the most recently edited first, up to 32 of them. In the thread details panel, click
-**Changes** to review all of them, or click one of the checkouts listed under it to review only that
-one. To review several, pick them from the repository menu beside the Diff pane's source picker,
-which lists every changed checkout, including those past the first 32.
-
-On mobile, **Review changes** in a project folder that is not a repository always lists the
-uncommitted edits of the repositories and checkouts below it this way, up to the same 32.
-
 ## Connect an account
 
 Install Git and authenticate on the machine running your T3 Code server (for remote environments, do this on the remote machine), then click **Rescan** in **Settings → Source control & issues**.
@@ -53,6 +34,25 @@ A turn's diff shows only that turn's own edits, commits, and conflict fixes—ex
 - **Commits view** (web/desktop): Switch the Diff pane source picker to **Commits** to inspect the latest 100 local commits one by one.
 - **Commit links**: Links to local commits open in the Diff pane (follows **Settings → Diffs → Open pull requests in T3 Code**; `Cmd/Ctrl+Click` opens in browser).
 - **Multi-repo projects**: Use the repository picker in the Diff pane and expand per-repo rows in thread details. See [Projects with several repositories](./multi-repo-projects.md).
+
+## Review nested repositories
+
+When the project folder is a repository that holds other repositories, such as submodules or
+checkouts copied into it, the Diff pane's **Changes** and **Uncommitted** views list the files
+changed inside them under each repository's folder. A submodule whose checked-out commit moved shows
+everything since the commit the project records for it.
+
+A project folder that is not a repository covers the repositories inside it that have their own
+history; see [Projects with several repositories](multi-repo-projects.md). Checkouts that follow
+another repository, such as linked worktrees, are not covered. When a folder holds only those, its
+**Changes** and **Uncommitted** views list the uncommitted edits of the checkouts one or two folders
+below it, the most recently edited first, up to 32 of them. In the thread details panel, click
+**Changes** to review all of them, or click one of the checkouts listed under it to review only that
+one. To review several, pick them from the repository menu beside the Diff pane's source picker,
+which lists every changed checkout, including those past the first 32.
+
+On mobile, **Review changes** in a project folder that is not a repository always lists the
+uncommitted edits of the repositories and checkouts below it this way, up to the same 32.
 
 ## Create, review, and merge pull requests
 
