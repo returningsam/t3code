@@ -28,8 +28,8 @@ Use the **"Applying settings for …"** selector at the top of Settings (web/des
 
 Configure worktrees in **Settings → Worktrees** (environment default or project override):
 
-- **Branch naming**: Choose a static prefix (default `wt/`; a `t3` or `t3code` part is dropped), model-selected semantic prefix (`feat/`, `fix/`), or custom instructions. A name that is already taken gets a numeric suffix such as `-1`. If generation fails or takes longer than 20 seconds, the worktree gets a temporary branch name. Each worktree's folder is named after its branch, shortened if the name is long.
-- **wt layout**: In a repository with a `.wt` file, every generated name starts with `wt/`, and the checkout in `main/` gets a branch without the prefix that tracks it.
+- **Branch naming**: Choose a static prefix (default `wt/`; a `t3` or `t3code` part is dropped), model-selected semantic prefix (`feat/`, `fix/`), or custom instructions. Characters Git rejects in a custom name are replaced, and a name that is already taken gets a numeric suffix. If generation fails or takes longer than 20 seconds, the worktree gets a temporary branch name. Each worktree's folder starts with its branch name, shortened if the name is long.
+- **wt layout**: In a repository with a `.wt` file, every generated name starts with `wt/`, and the checkout in `main/` gets a branch without the prefix that tracks it. Each worktree's folder is `worktrees/` plus the whole branch name, with `/` replaced by `-`.
 - **Submodules** (under Advanced): Defaults to recursive checkout; set to **Top level only** or **Skip** (or `"worktreeSubmodules"` in `t3.json`) for repos with heavy nested submodules.
 - **Sparse checkout**: Set `"worktreeSparsePatternsPath"` in `t3.json` to a repo-relative file of Git sparse-checkout patterns (non-cone syntax; requires Git 2.35+; enables `extensions.worktreeConfig`). Set Submodules to **Skip** if you don't want submodules initialized under excluded paths.
 - **Worktree location** (per machine): Set an absolute path (e.g. `D:\worktrees` or `~/worktrees`) to store new worktrees elsewhere. Existing worktrees stay where they are; cleanup covers both folders.
