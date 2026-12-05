@@ -5,7 +5,7 @@ import {
 import {
   AntigravityCliDriver,
   type AntigravityCliDriverEnv,
-} from "@t3tools/provider-antigravity-cli/server";
+} from "./Drivers/AntigravityCliDriver.ts";
 import { AntigravityDriver, type AntigravityDriverEnv } from "./Drivers/AntigravityDriver.ts";
 import { ClaudeDriver, type ClaudeDriverEnv } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";

@@ -11,9 +11,9 @@ use [Antigravity](./providers-antigravity.md) instead.
    T3 Code server. Run `agy` in a terminal there and sign in.
 2. Open **Settings → Providers**, choose that environment, and enable **Antigravity CLI**.
 
-T3 Code supports agy 1.3.3 or newer. Set **Binary path** if agy is not on the server's `PATH`.
-If the provider reports that agy is not signed in, run `agy` in a terminal on that machine to
-sign in, then refresh the provider.
+T3 Code requires agy 1.5.1 or newer for ACP support. Set **Binary path** if agy is not on the
+server's `PATH`. If the provider reports that agy is not signed in, run `agy` in a terminal on
+that machine to sign in, then refresh the provider.
 
 ## Models and threads
 
@@ -21,12 +21,12 @@ T3 Code shows the models agy lists. **agy default** runs the model selected in a
 model that agy lists at several effort levels appears once, with an effort picker.
 
 Each thread is one agy conversation. T3 Code resumes it after a server restart, a model
-change, or **Stop**. Attachments reach agy as saved file paths that the agent opens with its
-tools. T3 Code's Plan mode toggle and rewinding a conversation are unavailable, agents on this provider cannot
-use T3 Code's MCP tools, and this provider does not write commit messages, pull request text,
-or thread titles.
-In a [project with several folders](./multi-repo-projects.md), agy works only in the thread's
-working folder.
+change, or **Stop**. Threads support live prompt steering, structured questions, subagents,
+native image and file attachments, T3 Code's MCP tools, and
+[projects with several folders](./multi-repo-projects.md) via ACP additional directories.
+
+T3 Code's Plan mode toggle and conversation rollback are unavailable on this provider, and
+this provider does not generate commit messages, pull request text, or thread titles.
 
 ## Slash commands
 
@@ -62,12 +62,13 @@ T3 Code reads agy's model quota limits and shows them in [Usage → Limits](./us
 
 ## Permissions
 
-agy cannot ask for approval when T3 Code runs it, so the provider offers two
+Antigravity CLI supports interactive approval prompts and all four
 [permission modes](./permission-modes.md):
 
-- **Full access** lets agy run every action without its permission checks.
-- **Supervised** runs agy under its own permission rules. agy blocks any action those rules
-  do not allow, and the thread lists what it blocked. Switch the thread to **Full access**,
-  or add allow rules to agy's settings, to let those actions run.
-
-A thread set to **Auto-accept edits** or **Auto** runs in **Supervised**.
+- **Supervised** asks for approval before commands, edits, and tool calls that agy's rules do
+  not already allow.
+- **Auto-accept edits** allows file edits and T3 Code's MCP tools, and asks for other actions.
+- **Auto** lets agy review actions and asks for approval when review requires it, while
+  allowing T3 Code's MCP tools. If an account does not advertise native Auto mode, Auto falls
+  back to Supervised approval prompts.
+- **Full access** allows every action without approval prompts.

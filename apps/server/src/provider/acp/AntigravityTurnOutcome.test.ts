@@ -384,4 +384,34 @@ describe("watchAntigravityPromptOutcome", () => {
       );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.effect("reads session logs under a custom appDataDirName such as antigravity-cli", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const profileDirectory = yield* fs.makeTempDirectoryScoped();
+      const conversations = path.join(profileDirectory, "antigravity-cli", "conversations");
+      yield* fs.makeDirectory(conversations, { recursive: true });
+      const sessionId = "11111111-2222-4333-8444-555555555555";
+      const check = yield* watchAntigravityPromptOutcome(
+        profileDirectory,
+        sessionId,
+        "antigravity-cli",
+      );
+      const database = new NodeSqlite.DatabaseSync(path.join(conversations, `${sessionId}.db`));
+      try {
+        database.exec(
+          "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_payload BLOB)",
+        );
+        database
+          .prepare("INSERT INTO steps (step_type, step_payload) VALUES (?, ?)")
+          .run(ERROR_MESSAGE, QUOTA_ERROR);
+      } finally {
+        database.close();
+      }
+      const outcome = yield* check({ stopReason: "end_turn" });
+      assert.equal(outcome?.failure.class, "usage_limit");
+      assert.equal(outcome?.failure.code, "RESOURCE_EXHAUSTED");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

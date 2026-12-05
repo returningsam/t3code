@@ -1148,4 +1148,125 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
         ]);
       }),
   );
+
+  it.effect("reads detached subagent transcripts and pending replies under antigravity-cli", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const profile = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-cli-child-" });
+      const rootInbox = path.join(
+        profile,
+        "antigravity-cli",
+        "brain",
+        ROOT,
+        ".system_generated",
+        "messages",
+      );
+      const childLogs = path.join(
+        profile,
+        "antigravity-cli",
+        "brain",
+        CHILD,
+        ".system_generated",
+        "logs",
+      );
+      yield* fs.makeDirectory(rootInbox, { recursive: true });
+      yield* fs.makeDirectory(childLogs, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(rootInbox, "msg-1.json"),
+        JSON.stringify({
+          id: "msg-1",
+          sender: "other-sender",
+          priority: "MESSAGE_PRIORITY_HIGH",
+        }),
+      );
+      yield* fs.writeFileString(
+        path.join(childLogs, "transcript.jsonl"),
+        `${JSON.stringify({
+          step_index: 1,
+          type: "PLANNER_RESPONSE",
+          status: "DONE",
+          content: "CLI child finished.",
+        })}\n`,
+      );
+
+      expect(
+        yield* readAntigravityPendingReply({
+          profileDirectory: profile,
+          appDataDirName: "antigravity-cli",
+          sessionId: ROOT,
+        }),
+      ).toBe(true);
+      // Default appDataDirName ("antigravity-acp") does not read antigravity-cli data.
+      expect(
+        yield* readAntigravityPendingReply({
+          profileDirectory: profile,
+          sessionId: ROOT,
+        }),
+      ).toBe(false);
+
+      const entries = yield* readAntigravitySubagentTranscript({
+        profileDirectory: profile,
+        appDataDirName: "antigravity-cli",
+        rootSessionId: ROOT,
+        nativeTaskId: "call_cli_1",
+        childSessionId: CHILD,
+        launch: { title: "Worker", prompt: "Do work" },
+        siblings: [],
+        finalize: true,
+      });
+      expect(entries.map((entry) => entry.kind)).toEqual(["assistant_message"]);
+
+      const subagentsDir = path.join(
+        profile,
+        "antigravity-cli",
+        "brain",
+        ROOT,
+        ".system_generated",
+        "subagents",
+      );
+      const childInbox = path.join(
+        profile,
+        "antigravity-cli",
+        "brain",
+        CHILD,
+        ".system_generated",
+        "messages",
+      );
+      yield* fs.makeDirectory(subagentsDir, { recursive: true });
+      yield* fs.makeDirectory(childInbox, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(subagentsDir, `${CHILD}.json`),
+        JSON.stringify({ conversationId: CHILD, state: "SUBAGENT_STATE_RUNNING" }),
+      );
+      yield* fs.writeFileString(
+        path.join(childInbox, "launch.json"),
+        JSON.stringify({
+          sender: ROOT,
+          content: "Do work",
+          sourceMetadata: {
+            tool: {
+              conversationId: ROOT,
+              toolCall: { id: "call_cli_1", name: "invoke_subagent" },
+            },
+          },
+        }),
+      );
+      expect(
+        yield* readAntigravityChildrenAtWork({
+          profileDirectory: profile,
+          appDataDirName: "antigravity-cli",
+          rootSessionId: ROOT,
+          toolCallIds: ["call_cli_1"],
+        }),
+      ).toEqual(["call_cli_1"]);
+      expect(
+        yield* readAntigravityChildrenAtWork({
+          profileDirectory: profile,
+          rootSessionId: ROOT,
+          toolCallIds: ["call_cli_1"],
+        }),
+      ).toEqual([]);
+    }),
+  );
 });

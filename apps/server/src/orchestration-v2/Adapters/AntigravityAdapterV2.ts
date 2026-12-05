@@ -88,6 +88,8 @@ export type AntigravityAdapterV2RuntimeInput = Omit<
 > & { readonly processEnvironment?: NodeJS.ProcessEnv };
 
 export interface AntigravityAdapterV2Options {
+  readonly driver?: ProviderDriverKind;
+  readonly runtimeHarness?: string;
   readonly instanceId: ProviderInstanceId;
   readonly selfInvocation: SelfInvocation;
   readonly makeRuntime: (
@@ -97,7 +99,7 @@ export interface AntigravityAdapterV2Options {
     EffectAcpErrors.AcpError | ProviderSetupError,
     Scope.Scope
   >;
-  readonly withProcess: AntigravityAuth["withProcess"];
+  readonly withProcess?: AntigravityAuth["withProcess"];
   readonly defaultModel: Effect.Effect<string | undefined>;
   readonly supportsNativeGoals?: Effect.Effect<boolean>;
   readonly onSessionStarted?: (
@@ -110,6 +112,12 @@ export interface AntigravityAdapterV2Options {
   readonly continuationRequests?: Parameters<typeof makeAcpAdapterV2>[0]["continuationRequests"];
   /** The agent's GEMINI_HOME. Its session logs show turns that ended on an upstream error. */
   readonly profileDirectory?: string;
+  readonly appDataDirName?: string;
+  readonly rewriteUserText?: AcpAdapterV2Flavor["rewriteUserText"];
+  readonly applyModelSelection?: AcpAdapterV2Flavor["applyModelSelection"];
+  readonly ownedModelOptionIds?: AcpAdapterV2Flavor["ownedModelOptionIds"];
+  readonly promptFailure?: AcpAdapterV2Flavor["promptFailure"];
+  readonly requiresSignIn?: AcpAdapterV2Flavor["requiresSignIn"];
 }
 
 /**
@@ -153,21 +161,22 @@ export function makeAntigravityAcpAdapterFlavor(
   options: AntigravityAdapterV2Options & AntigravityFlavorServices,
 ): AcpAdapterV2Flavor {
   const { profileDirectory } = options;
+  const appDataDirName = options.appDataDirName ?? "antigravity-acp";
+  const withProcess: AntigravityAuth["withProcess"] =
+    options.withProcess ?? ((_stop, effect) => effect);
   const antigravityClientFileRoots = (cwd: string | null) =>
     cwd === null ? [options.host.paths.attachmentsDir] : [cwd, options.host.paths.attachmentsDir];
   const makeRuntime = Effect.fn("AntigravityAdapterV2.makeRuntime")(
     function* (input: AcpAdapterV2RuntimeInput) {
       const scope = yield* Scope.fork(yield* Effect.scope);
-      const runtime = yield* options
-        .withProcess(
-          Scope.close(scope, Exit.void),
-          options.makeRuntime({
-            ...input,
-            clientFileReads: true,
-            sessionSystemPromptAppend: PULL_REQUEST_LINKING_INSTRUCTIONS,
-          }),
-        )
-        .pipe(Effect.provideService(Scope.Scope, scope));
+      const runtime = yield* withProcess(
+        Scope.close(scope, Exit.void),
+        options.makeRuntime({
+          ...input,
+          clientFileReads: true,
+          sessionSystemPromptAppend: PULL_REQUEST_LINKING_INSTRUCTIONS,
+        }),
+      ).pipe(Effect.provideService(Scope.Scope, scope));
       // Repair keeps state across updates, so each runtime must have one session-update handler.
       const reads = makeAntigravityReadRepair();
       const plans = makeAntigravityUpdateStepsPlans();
@@ -228,10 +237,15 @@ export function makeAntigravityAcpAdapterFlavor(
   );
 
   return {
-    driver: ANTIGRAVITY_PROVIDER,
-    runtimeHarness: "Antigravity",
+    driver: options.driver ?? ANTIGRAVITY_PROVIDER,
+    runtimeHarness: options.runtimeHarness ?? "Antigravity",
     capabilities: AntigravityProviderCapabilitiesV2,
     supportsNativeGoals: options.supportsNativeGoals ?? Effect.succeed(false),
+    ...(options.rewriteUserText === undefined ? {} : { rewriteUserText: options.rewriteUserText }),
+    ...(options.ownedModelOptionIds === undefined
+      ? {}
+      : { ownedModelOptionIds: options.ownedModelOptionIds }),
+    ...(options.promptFailure === undefined ? {} : { promptFailure: options.promptFailure }),
     // Agents that advertise HTTP MCP skip the stdio bridge process; others keep stdio.
     mcpOverHttp: true,
     sessionCarriesPullRequestLinking: antigravityAppendsSystemPrompt,
@@ -268,19 +282,21 @@ export function makeAntigravityAcpAdapterFlavor(
     // `agy acp` reads a prompt sent mid-turn as a steer; cancel-and-restart killed its subagents.
     steersWithPrompt: antigravitySteersWithPrompt,
     ...(options.onSessionEvent === undefined ? {} : { onSessionEvent: options.onSessionEvent }),
-    applyModelSelection: Effect.fn("AntigravityAdapterV2.applyModelSelection")(function* ({
-      runtime,
-      modelSelection,
-    }) {
-      const defaultModel = yield* options.defaultModel;
-      return yield* applyAntigravityAcpModelSelection({
+    applyModelSelection:
+      options.applyModelSelection ??
+      Effect.fn("AntigravityAdapterV2.applyModelSelection")(function* ({
         runtime,
-        model:
-          modelSelection.model === ANTIGRAVITY_DEFAULT_MODEL ? undefined : modelSelection.model,
-        defaultModel,
-        mapError: (cause) => cause,
-      });
-    }),
+        modelSelection,
+      }) {
+        const defaultModel = yield* options.defaultModel;
+        return yield* applyAntigravityAcpModelSelection({
+          runtime,
+          model:
+            modelSelection.model === ANTIGRAVITY_DEFAULT_MODEL ? undefined : modelSelection.model,
+          defaultModel,
+          mapError: (cause) => cause,
+        });
+      }),
     sessionModeForPolicy: (policy) => antigravityPermissionMode(policy.runtimeMode),
     runtimeModeForSessionMode: antigravityRuntimeModeForSessionMode,
     clientFileSystem: {
@@ -307,7 +323,7 @@ export function makeAntigravityAcpAdapterFlavor(
     extractSubagentUpdate: extractAntigravitySubagentUpdate,
     supportsImagePrompts: true,
     compactViaAdvertisedCommand: true,
-    requiresSignIn: isAntigravitySignInRequiredError,
+    requiresSignIn: options.requiresSignIn ?? isAntigravitySignInRequiredError,
     checksVersionAtHandshake: true,
     // Antigravity can leave a prompt open without updates; long tools and approvals pause this.
     promptInactivityTimeout: "15 minutes",
@@ -317,10 +333,11 @@ export function makeAntigravityAcpAdapterFlavor(
       ? {}
       : {
           watchPromptOutcome: (sessionId: string) =>
-            watchAntigravityPromptOutcome(profileDirectory, sessionId),
+            watchAntigravityPromptOutcome(profileDirectory, sessionId, appDataDirName),
           subagentsOutlivingPrompt: ({ sessionId, nativeTaskIds }) =>
             readAntigravityChildrenAtWork({
               profileDirectory,
+              appDataDirName,
               rootSessionId: sessionId,
               toolCallIds: nativeTaskIds,
             }),
@@ -334,6 +351,7 @@ export function makeAntigravityAcpAdapterFlavor(
           }) =>
             readAntigravitySubagentTranscript({
               profileDirectory,
+              appDataDirName,
               rootSessionId: sessionId,
               nativeTaskId,
               childSessionId,
@@ -344,6 +362,7 @@ export function makeAntigravityAcpAdapterFlavor(
           hasPendingReply: (sessionId: string) =>
             readAntigravityPendingReply({
               profileDirectory,
+              appDataDirName,
               sessionId,
             }),
         }),

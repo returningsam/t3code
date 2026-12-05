@@ -7,6 +7,7 @@
  */
 import {
   PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS,
+  type ProviderInstanceId,
   type ServerProviderSkill,
   TextGenerationError,
 } from "@t3tools/contracts";
@@ -17,6 +18,7 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -30,7 +32,9 @@ import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/
 import { withInstanceIdentity } from "@t3tools/provider-core/server/instanceIdentity";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@t3tools/provider-core/server/maintenanceResolver";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
@@ -38,7 +42,7 @@ import {
 } from "@t3tools/provider-core/server/snapshotSettings";
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import { AntigravityCliSettings } from "../settings.ts";
-import { ANTIGRAVITY_CLI_PROVIDER, makeAntigravityCliAdapterV2 } from "./adapter.ts";
+import { ANTIGRAVITY_CLI_PROVIDER } from "./cliCommands.ts";
 import { DEFAULT_AGY_CLI_COMMAND_NAMES, buildAgyCliCommandNames } from "./protocol.ts";
 import { discoverAgySkills, discoverAgySkillsFromCli } from "./skills.ts";
 import {
@@ -67,11 +71,21 @@ function mergeAgySkills(
   return [...byName.values()].sort((left, right) => left.name.localeCompare(right.name));
 }
 
-export type AntigravityCliDriverEnv =
+export type AntigravityCliDriverBaseEnv =
   | ChildProcessSpawner.ChildProcessSpawner
   | FileSystem.FileSystem
   | Path.Path
   | ProviderHost.ProviderHost;
+
+export interface AntigravityCliDriverAdapterFactoryInput {
+  readonly instanceId: ProviderInstanceId;
+  readonly settings: AntigravityCliSettings;
+  readonly processEnvironment: NodeJS.ProcessEnv;
+  readonly snapshot: ManagedServerProvider;
+  readonly discoverTurnSkills: (cwd: string) => Effect.Effect<ReadonlyArray<ServerProviderSkill>>;
+  readonly cliCommandNames: Effect.Effect<ReadonlySet<string>>;
+  readonly onUsageLimits: ManagedServerProvider["applyUsageLimits"];
+}
 
 const unsupportedTextGeneration: ProviderTextGeneration = (() => {
   const unsupported = (operation: string) =>
@@ -91,8 +105,16 @@ const unsupportedTextGeneration: ProviderTextGeneration = (() => {
   };
 })();
 
-export const AntigravityCliDriver: ProviderDriver<AntigravityCliSettings, AntigravityCliDriverEnv> =
-  {
+export function makeAntigravityCliDriver<R = never>(options: {
+  readonly makeOrchestrationAdapter: (
+    input: AntigravityCliDriverAdapterFactoryInput,
+  ) => Effect.Effect<
+    ProviderAdapter.ProviderAdapterV2["Service"],
+    ProviderDriverError,
+    AntigravityCliDriverBaseEnv | R | Scope.Scope
+  >;
+}): ProviderDriver<AntigravityCliSettings, AntigravityCliDriverBaseEnv | R> {
+  return {
     driverKind: DRIVER,
     metadata: { displayName: "Antigravity CLI", supportsMultipleInstances: true },
     configSchema: AntigravityCliSettings,
@@ -251,12 +273,12 @@ export const AntigravityCliDriver: ProviderDriver<AntigravityCliSettings, Antigr
         Effect.forkScoped,
       );
 
-      const orchestrationAdapter = yield* makeAntigravityCliAdapterV2({
+      const orchestrationAdapter = yield* options.makeOrchestrationAdapter({
         instanceId,
         settings,
-        environment: processEnvironment,
-        models: snapshot.getSnapshot.pipe(Effect.map((current) => current.models)),
-        discoverSkills: discoverTurnSkills,
+        processEnvironment,
+        snapshot,
+        discoverTurnSkills,
         cliCommandNames: Ref.get(cliCommandNamesRef),
         onUsageLimits: snapshot.applyUsageLimits,
       });
@@ -293,3 +315,4 @@ export const AntigravityCliDriver: ProviderDriver<AntigravityCliSettings, Antigr
       } satisfies ProviderInstance;
     }),
   };
+}

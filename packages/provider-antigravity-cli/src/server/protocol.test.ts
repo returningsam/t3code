@@ -7,20 +7,17 @@ import * as Path from "effect/Path";
 
 import {
   AGY_PROMPT_SLASH_COMMANDS,
-  agyDeniedActionsNotice,
-  agyLaunchArgs,
   agyPrintCommandArgs,
   buildAgyCliCommandNames,
   buildAgySlashCommands,
   formatAgyUsageMarkdown,
   isAgySignedOutOutput,
   matchAgyCliCommand,
-  parseAgyEvent,
   parseAgyHelpCommands,
   parseAgyModels,
   parseAgyUsageResponse,
   parseAgyWindowDurationMins,
-  resolveAgyLaunch,
+  resolveAgyEffort,
 } from "./protocol.ts";
 
 const readFixture = (name: string) =>
@@ -36,30 +33,6 @@ const selection = (model: string, effort?: string): ModelSelection => ({
   instanceId: ProviderInstanceId.make("antigravityCli"),
   model,
   ...(effort === undefined ? {} : { options: [{ id: "effort", value: effort }] }),
-});
-
-describe("agy launch arguments", () => {
-  it("skips agy's permission checks only in full access", () => {
-    const launch = { model: undefined, effort: undefined } as const;
-    assert.notInclude(
-      agyLaunchArgs({ ...launch, runtimeMode: "approval-required" }),
-      "--dangerously-skip-permissions",
-    );
-    assert.include(
-      agyLaunchArgs({ ...launch, runtimeMode: "full-access" }),
-      "--dangerously-skip-permissions",
-    );
-  });
-
-  it("reads turns from stdin rather than taking a flag as the prompt", () => {
-    const args = agyLaunchArgs(
-      { model: "opus-5.5", effort: "high", runtimeMode: "approval-required" },
-      "8959616d-63e2-4b3c-aea8-624c7e14633a",
-    );
-    assert.include(args, "-p=");
-    assert.notInclude(args, "-p");
-    assert.equal(args[args.indexOf("--conversation") + 1], "8959616d-63e2-4b3c-aea8-624c7e14633a");
-  });
 });
 
 describe("agy models", () => {
@@ -89,63 +62,28 @@ describe("agy models", () => {
     }),
   );
 
-  it.effect("passes the selected effort, or the model's default", () =>
+  it.effect("resolves the selected effort, or the model's default", () =>
     Effect.gen(function* () {
       const models = parseAgyModels(yield* readFixture("models.txt"));
-      const launch = (modelSelection: ModelSelection) =>
-        resolveAgyLaunch({ modelSelection, runtimeMode: "full-access", models });
-      assert.deepInclude(launch(selection("opus-5.5", "max")), {
-        model: "opus-5.5",
-        effort: "max",
-      });
-      assert.deepInclude(launch(selection("opus-5.5")), { model: "opus-5.5", effort: "high" });
-      assert.deepInclude(launch(selection("opus-5.5", "xhigh")), {
-        model: "opus-5.5",
-        effort: "high",
-      });
-      assert.deepInclude(launch(selection("gemini-3.1-pro-high", "high")), {
-        model: "gemini-3.1-pro-high",
-        effort: undefined,
-      });
-      assert.deepInclude(launch(selection("default")), { model: undefined, effort: undefined });
+      const effortFor = (modelSelection: ModelSelection) =>
+        resolveAgyEffort(
+          models.find((entry) => entry.slug === modelSelection.model),
+          modelSelection,
+        );
+      assert.equal(effortFor(selection("opus-5.5", "max")), "max");
+      assert.equal(effortFor(selection("opus-5.5")), "high");
+      assert.equal(effortFor(selection("opus-5.5", "xhigh")), "high");
+      assert.isUndefined(effortFor(selection("gemini-3.1-pro-high", "high")));
     }),
   );
 
   it("keeps a valid selected effort before agy's models load", () => {
-    const launch = (modelSelection: ModelSelection) =>
-      resolveAgyLaunch({ modelSelection, runtimeMode: "full-access", models: [] });
-    assert.deepInclude(launch(selection("opus-5.5", "max")), { model: "opus-5.5", effort: "max" });
-    assert.deepInclude(launch(selection("opus-5.5", "turbo")), { effort: undefined });
+    assert.equal(resolveAgyEffort(undefined, selection("opus-5.5", "max")), "max");
+    assert.isUndefined(resolveAgyEffort(undefined, selection("opus-5.5", "turbo")));
   });
 });
 
-describe("agy events", () => {
-  it.effect("parses every line of a recorded turn", () =>
-    Effect.gen(function* () {
-      const lines = (yield* readFixture("full-access-command.ndjson")).trim().split("\n");
-      const events = lines.map(parseAgyEvent);
-      assert.isTrue(events.every((event) => event !== undefined));
-      assert.equal(events[0]?.event, "init");
-      assert.equal(events.at(-1)?.event, "result");
-    }),
-  );
-
-  it("skips plain text and unknown events", () => {
-    assert.isUndefined(parseAgyEvent("error: interrupted"));
-    assert.isUndefined(parseAgyEvent('{"event":"heartbeat"}'));
-  });
-
-  it("suggests full access only where it would allow the denied action", () => {
-    const denied = [{ action: "command", display_name: "RunCommand" }];
-    const suggesting = agyDeniedActionsNotice(denied, { suggestFullAccess: true });
-    const plain = agyDeniedActionsNotice(denied, { suggestFullAccess: false });
-    assert.include(suggesting, "RunCommand");
-    assert.include(suggesting, "Full access");
-    assert.include(plain, "RunCommand");
-    assert.notInclude(plain, "Full access");
-    assert.isUndefined(agyDeniedActionsNotice([], { suggestFullAccess: true }));
-  });
-
+describe("agy signed-out detection", () => {
   it("recognizes agy's signed-out output", () => {
     assert.isTrue(
       isAgySignedOutOutput(
