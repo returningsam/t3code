@@ -46,8 +46,8 @@ const handle = (output: { stdout?: string; stderr?: string; exitCode?: number })
 const agySpawner = (
   models: { stdout?: string; stderr?: string; exitCode?: number },
   usage: { stdout?: string; stderr?: string; exitCode?: number } = {
-    stderr: 'Error: unknown command "usage" for "agy"\n',
-    exitCode: 1,
+    stderr: 'Error: unexpected argument "usage".\n',
+    exitCode: 2,
   },
 ) =>
   ChildProcessSpawner.make((command) => {
@@ -154,7 +154,7 @@ describe("checkAntigravityCliStatus", () => {
       const snapshot = yield* check(
         agySpawner(
           { stdout: yield* readFixture("models.txt") },
-          { stderr: 'Error: unknown command "usage" for "agy"\n', exitCode: 1 },
+          { stderr: 'Error: unexpected argument "usage".\n', exitCode: 2 },
         ),
       );
       assert.equal(snapshot.status, "ready");

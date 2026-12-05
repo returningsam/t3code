@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 import { runAgy } from "./process.ts";
 import { AGY_SIGNED_OUT_MESSAGE, isAgySignedOutOutput } from "./protocol.ts";
 
-const USAGE_TIMEOUT_MS = 15_000;
+const USAGE_TIMEOUT_MS = 8_000;
 const AGY_USAGE_PROBE_FAILED_MESSAGE = "Antigravity CLI could not read usage limits.";
 
 const MINUTES_PER_DAY = 24 * 60;
@@ -65,7 +65,7 @@ const AgyUsageResponse = Schema.Struct({
 const decodeAgyUsageResponse = Schema.decodeUnknownOption(Schema.fromJsonString(AgyUsageResponse));
 
 const isUnsupportedAgyUsageOutput = (output: string): boolean =>
-  /unknown (?:command|subcommand|flag|option)|unrecognized (?:command|subcommand|flag|option|arguments?)|unexpected argument|flag provided but not defined|no such command/i.test(
+  /unknown (?:command|subcommand|flag|option)|unrecognized (?:command|subcommand|flag|option|arguments?)|unexpected argument|flags? provided but not defined|no such command/i.test(
     output,
   );
 
@@ -103,10 +103,10 @@ function resolveGroupModelIds(
   exactMap: ReadonlyMap<string, string>,
   lowerMap: ReadonlyMap<string, string>,
 ): ReadonlyArray<string> | undefined {
-  if (!description) return undefined;
-  const match = /^Models within this group:\s*(.+)$/i.exec(description.trim());
-  if (!match?.[1]) return undefined;
-  if (exactMap.size === 0) return [];
+  const trimmed = description?.trim();
+  if (!trimmed) return undefined;
+  const match = /^Models within this group:\s*(.+)$/i.exec(trimmed);
+  if (!match?.[1] || exactMap.size === 0) return [];
   const slugs = new Set<string>();
   for (const part of match[1].split(",")) {
     const name = part.trim();
@@ -179,14 +179,8 @@ export function parseAgyUsageLimits(
       const bucketSuffix = bucket.window?.trim() || bucket.name?.trim() || bucket.id?.trim() || "";
       const label =
         validBuckets.length === 1
-          ? groupName ||
-            bucket.name?.trim() ||
-            bucket.window?.trim() ||
-            bucket.id?.trim() ||
-            "Usage"
-          : groupName && bucketSuffix
-            ? `${groupName} · ${bucketSuffix}`
-            : groupName || bucketSuffix || "Usage";
+          ? groupName || bucket.name?.trim() || bucketSuffix || "Usage"
+          : [groupName, bucketSuffix].filter(Boolean).join(" · ") || "Usage";
 
       const baseId = bucket.id?.trim() || `group-${groupIndex}-bucket-${bucketIndex}`;
       const id = uniqueWindowId(baseId, seenIds);
@@ -203,7 +197,7 @@ export function parseAgyUsageLimits(
     }
   }
 
-  return makeUsageLimits({ checkedAt, windows });
+  return windows.length > 0 ? makeUsageLimits({ checkedAt, windows }) : undefined;
 }
 
 export const readAntigravityCliUsageLimits = Effect.fn("readAntigravityCliUsageLimits")(function* (
@@ -212,6 +206,8 @@ export const readAntigravityCliUsageLimits = Effect.fn("readAntigravityCliUsageL
   options?: { readonly modelNameToSlug?: ReadonlyMap<string, string> },
 ) {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
+  const probeFailed = (message = AGY_USAGE_PROBE_FAILED_MESSAGE) =>
+    makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed", message });
   const probeEnvironment = providerProbeEnvironment(environment);
 
   const result = yield* runAgy(command, ["usage", "--json"], probeEnvironment).pipe(
@@ -220,40 +216,21 @@ export const readAntigravityCliUsageLimits = Effect.fn("readAntigravityCliUsageL
   );
 
   if (Result.isFailure(result) || Option.isNone(result.success)) {
-    return makeUnavailableUsageLimits({
-      checkedAt,
-      reason: "probeFailed",
-      message: AGY_USAGE_PROBE_FAILED_MESSAGE,
-    });
+    return probeFailed();
   }
 
   const collected = result.success.value;
   const combinedOutput = `${collected.stdout}\n${collected.stderr}`;
   if (isAgySignedOutOutput(combinedOutput)) {
-    return makeUnavailableUsageLimits({
-      checkedAt,
-      reason: "probeFailed",
-      message: AGY_SIGNED_OUT_MESSAGE,
-    });
+    return probeFailed(AGY_SIGNED_OUT_MESSAGE);
   }
 
   if (collected.code !== 0) {
     if (isUnsupportedAgyUsageOutput(combinedOutput)) {
       return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
     }
-    return makeUnavailableUsageLimits({
-      checkedAt,
-      reason: "probeFailed",
-      message: AGY_USAGE_PROBE_FAILED_MESSAGE,
-    });
+    return probeFailed();
   }
 
-  return (
-    parseAgyUsageLimits(collected.stdout, checkedAt, options) ??
-    makeUnavailableUsageLimits({
-      checkedAt,
-      reason: "probeFailed",
-      message: AGY_USAGE_PROBE_FAILED_MESSAGE,
-    })
-  );
+  return parseAgyUsageLimits(collected.stdout, checkedAt, options) ?? probeFailed();
 });

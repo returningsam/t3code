@@ -143,7 +143,7 @@ export const checkAntigravityCliStatus = Effect.fn("checkAntigravityCliStatus")(
   const models = listed?.code === 0 ? parseAgyModels(listed.stdout) : [];
   if (models.length > 0) {
     const modelNameToSlug = parseAgyModelNameMap(listed!.stdout);
-    const usageLimits = yield* readAntigravityCliUsageLimits(command, probeEnvironment, {
+    const usageLimits = yield* readAntigravityCliUsageLimits(command, environment, {
       modelNameToSlug,
     });
     return snapshot(

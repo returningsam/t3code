@@ -234,7 +234,7 @@ describe("parseAgyUsageLimits", () => {
     );
   });
 
-  it("returns undefined for malformed JSON or non-SUCCESS responses", () => {
+  it("returns undefined for malformed JSON, empty groups, or non-SUCCESS responses", () => {
     assert.isUndefined(parseAgyUsageLimits("not json", checkedAt));
     assert.isUndefined(
       parseAgyUsageLimits(
@@ -248,16 +248,58 @@ describe("parseAgyUsageLimits", () => {
         checkedAt,
       ),
     );
+    assert.isUndefined(
+      parseAgyUsageLimits(
+        JSON.stringify({ status: "SUCCESS", command: { name: "usage", data: { groups: [] } } }),
+        checkedAt,
+      ),
+    );
+    assert.isUndefined(
+      parseAgyUsageLimits(
+        JSON.stringify({
+          status: "SUCCESS",
+          command: {
+            name: "usage",
+            data: { groups: [{ name: "Empty", buckets: [{ id: "no-fraction" }] }] },
+          },
+        }),
+        checkedAt,
+      ),
+    );
+  });
+
+  it("scopes groups with unrecognized descriptions to an empty modelIds list", () => {
+    const stdout = JSON.stringify({
+      status: "SUCCESS",
+      command: {
+        name: "usage",
+        data: {
+          groups: [
+            {
+              name: "Renamed Group",
+              description: "Applies to: Gemini Pro Next",
+              buckets: [{ id: "renamed", window: "20h", remaining_fraction: 0.5 }],
+            },
+          ],
+        },
+      },
+    });
+    const limits = parseAgyUsageLimits(stdout, checkedAt, {
+      modelNameToSlug: new Map([["Gemini Pro Next", "auto"]]),
+    });
+    assert.isDefined(limits);
+    assert.deepEqual(limits.windows[0]?.modelIds, []);
   });
 });
 
 describe("readAntigravityCliUsageLimits", () => {
-  it.effect("returns bare unsupported when older agy does not recognize usage or --json", () =>
+  it.effect.each([
+    'Error: unexpected argument "usage".\n',
+    "Error: flags provided but not defined: -json\n",
+  ])("returns bare unsupported when older agy rejects usage or --json (%s)", (stderr) =>
     Effect.gen(function* () {
       const spawner = ChildProcessSpawner.make(() =>
-        Effect.succeed(
-          makeHandle({ stderr: 'Error: unknown command "usage" for "agy"\n', exitCode: 1 }),
-        ),
+        Effect.succeed(makeHandle({ stderr, exitCode: 2 })),
       );
       const limits = yield* readAntigravityCliUsageLimits("/fake/bin/agy", {}).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
