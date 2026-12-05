@@ -257,6 +257,23 @@ export function parseAgyModels(output: string): ReadonlyArray<ServerProviderMode
   });
 }
 
+/** Maps display names from `agy models` to the collapsed model slug used by T3 Code. */
+export function parseAgyModelNameMap(output: string): ReadonlyMap<string, string> {
+  const map = new Map<string, string>();
+  for (const line of output.split(/\r?\n/)) {
+    const tab = line.indexOf("\t");
+    if (tab <= 0) continue;
+    const slug = line.slice(0, tab).trim();
+    const name = line.slice(tab + 1).trim();
+    if (slug.length === 0 || name.length === 0) continue;
+    const variant = agyEffortVariant(slug, name);
+    const resolvedSlug = variant?.base ?? slug;
+    if (!map.has(name)) map.set(name, resolvedSlug);
+    if (variant !== undefined && !map.has(variant.name)) map.set(variant.name, resolvedSlug);
+  }
+  return map;
+}
+
 export const AGY_SIGNED_OUT_MESSAGE =
   "agy is not signed in. Run `agy` in a terminal on this machine to sign in.";
 

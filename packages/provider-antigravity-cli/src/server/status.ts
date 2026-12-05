@@ -28,8 +28,10 @@ import {
   AGY_SIGNED_OUT_MESSAGE,
   EMPTY_AGY_MODEL_CAPABILITIES,
   isAgySignedOutOutput,
+  parseAgyModelNameMap,
   parseAgyModels,
 } from "./protocol.ts";
+import { readAntigravityCliUsageLimits } from "./usageLimits.ts";
 
 const PRESENTATION = {
   displayName: "Antigravity CLI",
@@ -107,6 +109,9 @@ export const buildInitialAntigravityCliSnapshot = (settings: AntigravityCliSetti
 export const checkAntigravityCliStatus = Effect.fn("checkAntigravityCliStatus")(function* (
   settings: AntigravityCliSettings,
   environment: NodeJS.ProcessEnv,
+  options?: {
+    readonly onModelNameMap?: (map: ReadonlyMap<string, string>) => Effect.Effect<void>;
+  },
 ) {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   if (!settings.enabled) {
@@ -158,10 +163,23 @@ export const checkAntigravityCliStatus = Effect.fn("checkAntigravityCliStatus")(
   }
   const models = listed?.code === 0 ? parseAgyModels(listed.stdout) : [];
   if (models.length > 0) {
+    const modelNameToSlug = parseAgyModelNameMap(listed!.stdout);
+    if (options?.onModelNameMap) {
+      yield* options.onModelNameMap(modelNameToSlug);
+    }
+    const usageLimits = yield* readAntigravityCliUsageLimits(command, probeEnvironment, {
+      modelNameToSlug,
+    });
     return snapshot(
       settings,
       checkedAt,
-      { installed: true, version, status: "ready", auth: { status: "authenticated" } },
+      {
+        installed: true,
+        version,
+        status: "ready",
+        auth: { status: "authenticated" },
+        usageLimits,
+      },
       models,
     );
   }

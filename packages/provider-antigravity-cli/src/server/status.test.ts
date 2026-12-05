@@ -42,12 +42,22 @@ const handle = (output: { stdout?: string; stderr?: string; exitCode?: number })
   });
 };
 
-/** Answers `agy --version` and `agy models` with recorded output. */
-const agySpawner = (models: { stdout?: string; stderr?: string; exitCode?: number }) =>
+/** Answers `agy --version`, `agy models`, and `agy usage --json` with recorded output. */
+const agySpawner = (
+  models: { stdout?: string; stderr?: string; exitCode?: number },
+  usage: { stdout?: string; stderr?: string; exitCode?: number } = {
+    stderr: 'Error: unknown command "usage" for "agy"\n',
+    exitCode: 1,
+  },
+) =>
   ChildProcessSpawner.make((command) => {
     const args = ChildProcess.isStandardCommand(command) ? command.args : [];
     return Effect.succeed(
-      args.includes("--version") ? handle({ stdout: "1.3.3\n" }) : handle(models),
+      args.includes("--version")
+        ? handle({ stdout: "1.3.3\n" })
+        : args.includes("usage")
+          ? handle(usage)
+          : handle(models),
     );
   });
 
@@ -116,6 +126,57 @@ describe("checkAntigravityCliStatus", () => {
       );
       assert.equal(snapshot.installed, false);
       assert.include(snapshot.message ?? "", "not installed");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("attaches parsed usageLimits and maps modelIds when agy usage --json succeeds", () =>
+    Effect.gen(function* () {
+      const snapshot = yield* check(
+        agySpawner(
+          { stdout: yield* readFixture("models.txt") },
+          { stdout: yield* readFixture("usage.json") },
+        ),
+      );
+      assert.equal(snapshot.status, "ready");
+      assert.isDefined(snapshot.usageLimits);
+      assert.isUndefined(snapshot.usageLimits.unavailable);
+      assert.equal(snapshot.usageLimits.windows.length, 4);
+      const thirdParty = snapshot.usageLimits.windows.find(
+        (window) => window.id === "3p-wtu-daily",
+      );
+      assert.isDefined(thirdParty);
+      assert.deepEqual(thirdParty.modelIds, ["opus-5.5"]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("marks usageLimits unsupported without a warning message on older agy", () =>
+    Effect.gen(function* () {
+      const snapshot = yield* check(
+        agySpawner(
+          { stdout: yield* readFixture("models.txt") },
+          { stderr: 'Error: unknown command "usage" for "agy"\n', exitCode: 1 },
+        ),
+      );
+      assert.equal(snapshot.status, "ready");
+      assert.deepEqual(snapshot.usageLimits?.windows, []);
+      assert.deepEqual(snapshot.usageLimits?.unavailable, { reason: "unsupported" });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("marks usageLimits probeFailed when agy usage --json fails", () =>
+    Effect.gen(function* () {
+      const snapshot = yield* check(
+        agySpawner(
+          { stdout: yield* readFixture("models.txt") },
+          { stderr: "network timeout\n", exitCode: 1 },
+        ),
+      );
+      assert.equal(snapshot.status, "ready");
+      assert.equal(snapshot.usageLimits?.unavailable?.reason, "probeFailed");
+      assert.equal(
+        snapshot.usageLimits?.unavailable?.message,
+        "Antigravity CLI could not read usage limits.",
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

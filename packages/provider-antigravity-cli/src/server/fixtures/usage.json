@@ -1,0 +1,75 @@
+{
+  "conversation_id": "",
+  "status": "SUCCESS",
+  "response": "Gemini Pro Next\tTwenty Hour Limit Remaining\t99%\t2026-12-06T11:57:26Z\nGemini Flash Next\tTwenty Hour Limit Remaining\t100%\t2026-12-06T12:37:24Z\nGemini Teamfood Models\tTwenty Hour Limit Remaining\t85%\t2026-12-05T22:18:12Z\nThird-Party Models\tTwenty Hour Limit Remaining\t100%\t2026-12-06T12:37:24Z\n",
+  "duration_seconds": 0,
+  "num_turns": 0,
+  "usage": {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "thinking_tokens": 0,
+    "cache_read_tokens": 0,
+    "total_tokens": 0
+  },
+  "command": {
+    "name": "usage",
+    "data": {
+      "groups": [
+        {
+          "name": "Gemini Pro Next",
+          "description": "Models within this group: Gemini Pro Next, Gemini Pro Orchestrator",
+          "buckets": [
+            {
+              "id": "gemini-next-v2",
+              "name": "Twenty Hour Limit Remaining",
+              "description": "Your 20-hour limit refreshes in 19 hours, 20 minutes.",
+              "window": "20h",
+              "remaining_fraction": 0.989799976348877,
+              "reset_time": "2026-12-06T11:57:26Z"
+            }
+          ]
+        },
+        {
+          "name": "Gemini Flash Next",
+          "description": "Models within this group: Gemini Flash Next",
+          "buckets": [
+            {
+              "id": "gemini-flash-next",
+              "name": "Twenty Hour Limit Remaining",
+              "window": "20h",
+              "remaining_fraction": 1,
+              "reset_time": "2026-12-06T12:37:24Z"
+            }
+          ]
+        },
+        {
+          "name": "Gemini Teamfood Models",
+          "description": "Models within this group: Gemini 4 Neon (XHigh), Gemini 4 Neon (High), Gemini 4 Neon (Medium), Gemini 4 Neon (Low)",
+          "buckets": [
+            {
+              "id": "gemini-google-teamfood-wtu-v2",
+              "name": "Twenty Hour Limit Remaining",
+              "description": "Your 20-hour limit refreshes in 5 hours, 40 minutes.",
+              "window": "20h",
+              "remaining_fraction": 0.8532293438911438,
+              "reset_time": "2026-12-05T22:18:12Z"
+            }
+          ]
+        },
+        {
+          "name": "Third-Party Models",
+          "description": "Models within this group: Claude Fable 5.2 (Max), Claude Fable 5.2 (XHigh), Claude Opus 5.5 (High)",
+          "buckets": [
+            {
+              "id": "3p-wtu-daily",
+              "name": "Twenty Hour Limit Remaining",
+              "window": "20h",
+              "remaining_fraction": 1,
+              "reset_time": "2026-12-06T12:37:24Z"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
