@@ -6,11 +6,20 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import {
+  AGY_PROMPT_SLASH_COMMANDS,
   agyDeniedActionsNotice,
   agyLaunchArgs,
+  agyPrintCommandArgs,
+  buildAgyCliCommandNames,
+  buildAgySlashCommands,
+  formatAgyUsageMarkdown,
   isAgySignedOutOutput,
+  matchAgyCliCommand,
   parseAgyEvent,
+  parseAgyHelpCommands,
   parseAgyModels,
+  parseAgyUsageResponse,
+  parseAgyWindowDurationMins,
   resolveAgyLaunch,
 } from "./protocol.ts";
 
@@ -146,5 +155,180 @@ describe("agy events", () => {
     assert.isTrue(isAgySignedOutOutput("authentication failed or timed out"));
     assert.isFalse(isAgySignedOutOutput("invalid model selection"));
     assert.isFalse(isAgySignedOutOutput("Add a step to sign in the user"));
+  });
+});
+
+describe("agy slash commands", () => {
+  it.effect("parses /help JSON and excludes T3-owned commands from advertised slash commands", () =>
+    Effect.gen(function* () {
+      const cliCommands = parseAgyHelpCommands(yield* readFixture("help.json"));
+      assert.isDefined(cliCommands);
+      assert.deepEqual(cliCommands?.find((command) => command.name === "usage")?.aliases, [
+        "quota",
+      ]);
+      const advertised = buildAgySlashCommands(cliCommands);
+      const names = advertised.map((command) => command.name);
+      for (const promptCommand of AGY_PROMPT_SLASH_COMMANDS) {
+        assert.include(names, promptCommand.name);
+      }
+      assert.include(names, "usage");
+      assert.include(names, "credits");
+      assert.include(names, "changelog");
+      assert.include(names, "config");
+      assert.notInclude(names, "model");
+      assert.notInclude(names, "clear");
+      assert.notInclude(names, "btw");
+      assert.notInclude(names, "side");
+
+      const interceptNames = buildAgyCliCommandNames([
+        ...(cliCommands ?? []),
+        { name: "compact", aliases: ["plan"], description: "Conversation command" },
+      ]);
+      assert.isTrue(interceptNames.has("usage"));
+      assert.isTrue(interceptNames.has("quota"));
+      assert.isTrue(interceptNames.has("config"));
+      assert.isTrue(interceptNames.has("settings"));
+      assert.isFalse(interceptNames.has("model"));
+      assert.isFalse(interceptNames.has("compact"));
+      assert.isFalse(interceptNames.has("plan"));
+    }),
+  );
+
+  it("handles Go nil slices serialized as JSON null in /help and usage payloads", () => {
+    const help = parseAgyHelpCommands(
+      JSON.stringify({
+        status: "SUCCESS",
+        command: {
+          name: "help",
+          data: {
+            commands: [{ name: "usage", aliases: null, description: null }],
+          },
+        },
+      }),
+    );
+    assert.deepEqual(help, [{ name: "usage", aliases: [] }]);
+
+    const usage = parseAgyUsageResponse(
+      JSON.stringify({
+        status: "SUCCESS",
+        command: {
+          name: "usage",
+          data: {
+            groups: [
+              { name: "Empty Group", buckets: null },
+              {
+                name: "Pipe | Group\nLine2",
+                buckets: [
+                  {
+                    id: "b1",
+                    name: "20h | Limit\nExtra",
+                    window: "20h",
+                    remaining_fraction: 0.75,
+                    reset_time: "2026-12-05T22:00:00Z",
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+      "2026-12-05T16:00:00.000Z",
+    );
+    assert.equal(usage?.limits.windows.length, 1);
+    const markdown = formatAgyUsageMarkdown(usage?.groups ?? []);
+    assert.include(markdown, "| Pipe \\| Group Line2 | 20h \\| Limit Extra | 75% |");
+  });
+
+  it("matches CLI-answered commands including aliases and respects inline handoff context", () => {
+    const names = buildAgyCliCommandNames();
+    assert.deepEqual(matchAgyCliCommand("/usage", names), {
+      name: "usage",
+      commandText: "/usage",
+    });
+    assert.deepEqual(matchAgyCliCommand("  /QUOTA  ", names), {
+      name: "quota",
+      commandText: "/QUOTA",
+    });
+    assert.deepEqual(matchAgyCliCommand("/plugin list", names), {
+      name: "plugin",
+      commandText: "/plugin list",
+    });
+    assert.isUndefined(matchAgyCliCommand("/compact focus on tests", names));
+    assert.isUndefined(matchAgyCliCommand("check /usage later", names));
+
+    const handoff = "Earlier: /usage\n\nUser message:\n";
+    assert.isUndefined(matchAgyCliCommand(`${handoff}hello`, names, handoff.length));
+    assert.deepEqual(matchAgyCliCommand(`${handoff}/credits`, names, handoff.length), {
+      name: "credits",
+      commandText: "/credits",
+    });
+  });
+
+  it("builds one-shot print command args with optional model and effort", () => {
+    assert.deepEqual(
+      agyPrintCommandArgs("/effort", { outputFormat: "text", model: "opus-5.5", effort: "high" }),
+      ["--print", "/effort", "--output-format", "text", "--model", "opus-5.5", "--effort", "high"],
+    );
+    assert.deepEqual(agyPrintCommandArgs("/usage", { outputFormat: "json" }), [
+      "--print",
+      "/usage",
+      "--output-format",
+      "json",
+    ]);
+  });
+});
+
+describe("agy usage limits", () => {
+  it("parses window durations", () => {
+    assert.equal(parseAgyWindowDurationMins("45m"), 45);
+    assert.equal(parseAgyWindowDurationMins("5h"), 300);
+    assert.equal(parseAgyWindowDurationMins("20h"), 1200);
+    assert.equal(parseAgyWindowDurationMins("7d"), 10080);
+    assert.equal(parseAgyWindowDurationMins("1w"), 10080);
+    assert.isUndefined(parseAgyWindowDurationMins("0h"));
+    assert.isUndefined(parseAgyWindowDurationMins("invalid"));
+  });
+
+  it.effect("parses usage JSON into ServerProviderUsageLimits and formats Markdown", () =>
+    Effect.gen(function* () {
+      const checkedAt = "2026-12-05T16:00:00.000Z";
+      const parsed = parseAgyUsageResponse(yield* readFixture("usage.json"), checkedAt);
+      assert.isDefined(parsed);
+      assert.equal(parsed?.limits.checkedAt, checkedAt);
+      assert.deepEqual(parsed?.limits.windows, [
+        {
+          id: "3p-5h",
+          kind: "session",
+          label: "Third-Party Models (5h)",
+          usedPercent: 20,
+          resetsAt: "2026-12-05T20:00:00.000Z",
+          windowDurationMins: 300,
+        },
+        {
+          id: "gemini-pro-20h",
+          kind: "session",
+          label: "Gemini Pro",
+          usedPercent: 6,
+          resetsAt: "2026-12-05T22:18:12.000Z",
+          windowDurationMins: 1200,
+        },
+        {
+          id: "3p-7d",
+          kind: "weekly",
+          label: "Third-Party Models (7d)",
+          usedPercent: 50,
+          resetsAt: "2026-12-10T00:00:00.000Z",
+          windowDurationMins: 10080,
+        },
+      ]);
+      const markdown = formatAgyUsageMarkdown(parsed?.groups ?? []);
+      assert.include(markdown, "| Gemini Pro | Twenty Hour Limit Remaining | 94% |");
+      assert.include(markdown, "| Third-Party Models | Weekly Limit Remaining | 50% |");
+      assert.equal(formatAgyUsageMarkdown([]), "No quota usage reported.");
+    }),
+  );
+
+  it("returns undefined for non-JSON usage output", () => {
+    assert.isUndefined(parseAgyUsageResponse("not json", "2026-12-05T16:00:00.000Z"));
   });
 });

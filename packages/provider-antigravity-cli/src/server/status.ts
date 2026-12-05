@@ -1,16 +1,21 @@
 /**
- * Antigravity CLI status: `agy --version` for the install and `agy models`
- * for the model list and sign-in. Neither opens a conversation.
+ * Antigravity CLI status: `agy --version`, `agy models`, `agy -p /help --output-format json`,
+ * and `agy usage --json`. None of these open a conversation.
  *
  * @module provider-antigravity-cli/server/status
  */
-import type { ServerProviderModel } from "@t3tools/contracts";
+import type {
+  ServerProviderModel,
+  ServerProviderSlashCommand,
+  ServerProviderUsageLimits,
+} from "@t3tools/contracts";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as ChildProcess from "effect/process/ChildProcess";
+import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
   buildServerProvider,
@@ -22,13 +27,18 @@ import {
   type ProviderProbeResult,
   type ServerProviderDraft,
 } from "@t3tools/provider-core/server/snapshotProbe";
+import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import type { AntigravityCliSettings } from "../settings.ts";
 import {
   AGY_DEFAULT_MODEL,
   AGY_SIGNED_OUT_MESSAGE,
   EMPTY_AGY_MODEL_CAPABILITIES,
+  buildAgySlashCommands,
   isAgySignedOutOutput,
+  parseAgyHelpCommands,
   parseAgyModels,
+  parseAgyUsageResponse,
+  type AgyCliCommand,
 } from "./protocol.ts";
 
 const PRESENTATION = {
@@ -41,6 +51,10 @@ const PRESENTATION = {
 
 const VERSION_TIMEOUT_MS = 4_000;
 const MODELS_TIMEOUT_MS = 15_000;
+const HELP_TIMEOUT_MS = 10_000;
+const USAGE_TIMEOUT_MS = 10_000;
+const UNSUPPORTED_USAGE_PATTERN =
+  /unknown (?:sub)?command|unknown flag|flag provided but not defined|unrecognized/i;
 
 const AGY_DEFAULT_MODEL_ENTRY: ServerProviderModel = {
   slug: AGY_DEFAULT_MODEL,
@@ -64,12 +78,14 @@ const snapshot = (
   checkedAt: string,
   probe: ProviderProbeResult,
   discovered?: ReadonlyArray<ServerProviderModel>,
+  slashCommands?: ReadonlyArray<ServerProviderSlashCommand>,
 ): ServerProviderDraft => ({
   ...buildServerProvider({
     presentation: PRESENTATION,
     enabled: settings.enabled,
     checkedAt,
     models: modelsFromSettings(settings, discovered),
+    ...(slashCommands === undefined ? {} : { slashCommands }),
     probe,
   }),
   supportsTextGeneration: false,
@@ -91,6 +107,79 @@ const runAgy = Effect.fn("AntigravityCliStatus.runAgy")(function* (
   );
 });
 
+const probeAgyUsageLimits = Effect.fn("AntigravityCliStatus.probeAgyUsageLimits")(function* (
+  command: string,
+  probeEnvironment: NodeJS.ProcessEnv,
+  checkedAt: string,
+) {
+  const usageResult = yield* runAgy(command, ["usage", "--json"], probeEnvironment).pipe(
+    Effect.timeoutOption(USAGE_TIMEOUT_MS),
+    Effect.result,
+  );
+  if (Result.isFailure(usageResult) || Option.isNone(usageResult.success)) {
+    return makeUnavailableUsageLimits({
+      checkedAt,
+      reason: "probeFailed",
+      message: "agy could not read quota usage.",
+    });
+  }
+  const collected = usageResult.success.value;
+  const combinedOutput = `${collected.stdout}\n${collected.stderr}`;
+  if (collected.code !== 0) {
+    if (UNSUPPORTED_USAGE_PATTERN.test(combinedOutput)) {
+      return undefined;
+    }
+    const parsedError = parseAgyUsageResponse(collected.stdout, checkedAt)?.error;
+    return makeUnavailableUsageLimits({
+      checkedAt,
+      reason: "probeFailed",
+      message: isAgySignedOutOutput(combinedOutput)
+        ? AGY_SIGNED_OUT_MESSAGE
+        : (parsedError ?? "agy could not read quota usage."),
+    });
+  }
+  const parsed = parseAgyUsageResponse(collected.stdout, checkedAt);
+  if (parsed === undefined) {
+    if (UNSUPPORTED_USAGE_PATTERN.test(combinedOutput)) return undefined;
+    return makeUnavailableUsageLimits({
+      checkedAt,
+      reason: "probeFailed",
+      message: isAgySignedOutOutput(combinedOutput)
+        ? AGY_SIGNED_OUT_MESSAGE
+        : "agy could not read quota usage.",
+    });
+  }
+  if (parsed.status !== undefined && parsed.status !== "SUCCESS") {
+    return makeUnavailableUsageLimits({
+      checkedAt,
+      reason: "probeFailed",
+      message: isAgySignedOutOutput(parsed.error ?? combinedOutput)
+        ? AGY_SIGNED_OUT_MESSAGE
+        : (parsed.error ?? "agy could not read quota usage."),
+    });
+  }
+  return parsed.limits;
+});
+
+export const checkAntigravityCliUsageLimits = Effect.fn("checkAntigravityCliUsageLimits")(
+  function* (
+    settings: AntigravityCliSettings,
+    environment: NodeJS.ProcessEnv,
+  ): Effect.fn.Return<
+    ServerProviderUsageLimits | undefined,
+    never,
+    ChildProcessSpawner.ChildProcessSpawner
+  > {
+    if (!settings.enabled) return undefined;
+    const checkedAt = DateTime.formatIso(yield* DateTime.now);
+    return yield* probeAgyUsageLimits(
+      settings.binaryPath,
+      providerProbeEnvironment(environment),
+      checkedAt,
+    );
+  },
+);
+
 export const buildInitialAntigravityCliSnapshot = (settings: AntigravityCliSettings) =>
   Effect.map(DateTime.now, (now) =>
     snapshot(settings, DateTime.formatIso(now), {
@@ -107,6 +196,9 @@ export const buildInitialAntigravityCliSnapshot = (settings: AntigravityCliSetti
 export const checkAntigravityCliStatus = Effect.fn("checkAntigravityCliStatus")(function* (
   settings: AntigravityCliSettings,
   environment: NodeJS.ProcessEnv,
+  options?: {
+    readonly onHelpCommands?: (commands: ReadonlyArray<AgyCliCommand>) => Effect.Effect<void>;
+  },
 ) {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   if (!settings.enabled) {
@@ -158,11 +250,38 @@ export const checkAntigravityCliStatus = Effect.fn("checkAntigravityCliStatus")(
   }
   const models = listed?.code === 0 ? parseAgyModels(listed.stdout) : [];
   if (models.length > 0) {
+    const [helpCommands, usageLimits] = yield* Effect.all(
+      [
+        runAgy(command, ["-p", "/help", "--output-format", "json"], probeEnvironment).pipe(
+          Effect.timeoutOption(HELP_TIMEOUT_MS),
+          Effect.result,
+          Effect.map((result) =>
+            Result.isSuccess(result) &&
+            Option.isSome(result.success) &&
+            result.success.value.code === 0
+              ? parseAgyHelpCommands(result.success.value.stdout)
+              : undefined,
+          ),
+        ),
+        probeAgyUsageLimits(command, probeEnvironment, checkedAt),
+      ],
+      { concurrency: "unbounded" },
+    );
+    if (helpCommands !== undefined && options?.onHelpCommands !== undefined) {
+      yield* options.onHelpCommands(helpCommands);
+    }
     return snapshot(
       settings,
       checkedAt,
-      { installed: true, version, status: "ready", auth: { status: "authenticated" } },
+      {
+        installed: true,
+        version,
+        status: "ready",
+        auth: { status: "authenticated" },
+        ...(usageLimits === undefined ? {} : { usageLimits }),
+      },
       models,
+      buildAgySlashCommands(helpCommands),
     );
   }
   return snapshot(settings, checkedAt, {
