@@ -1,7 +1,7 @@
 {
   "conversation_id": "",
   "status": "SUCCESS",
-  "response": "Gemini Pro Next\tTwenty Hour Limit Remaining\t99%\t2026-12-06T11:57:26Z\nGemini Flash Next\tTwenty Hour Limit Remaining\t100%\t2026-12-06T12:37:24Z\nGemini Teamfood Models\tTwenty Hour Limit Remaining\t85%\t2026-12-05T22:18:12Z\nThird-Party Models\tTwenty Hour Limit Remaining\t100%\t2026-12-06T12:37:24Z\n",
+  "response": "Gemini Pro\tTwenty Hour Limit Remaining\t94%\t2026-12-05T22:18:12Z\nThird-Party Models\tFive Hour Limit Remaining\t80%\t2026-12-05T20:00:00Z\nThird-Party Models\tWeekly Limit Remaining\t50%\t2026-12-10T00:00:00Z\n",
   "duration_seconds": 0,
   "num_turns": 0,
   "usage": {
@@ -16,56 +16,36 @@
     "data": {
       "groups": [
         {
-          "name": "Gemini Pro Next",
-          "description": "Models within this group: Gemini Pro Next, Gemini Pro Orchestrator",
+          "name": "Gemini Pro",
+          "description": "Models within this group: Gemini Pro",
           "buckets": [
             {
-              "id": "gemini-next-v2",
+              "id": "gemini-pro-20h",
               "name": "Twenty Hour Limit Remaining",
-              "description": "Your 20-hour limit refreshes in 19 hours, 20 minutes.",
+              "description": "Your 20-hour limit refreshes in 6 hours.",
               "window": "20h",
-              "remaining_fraction": 0.989799976348877,
-              "reset_time": "2026-12-06T11:57:26Z"
-            }
-          ]
-        },
-        {
-          "name": "Gemini Flash Next",
-          "description": "Models within this group: Gemini Flash Next",
-          "buckets": [
-            {
-              "id": "gemini-flash-next",
-              "name": "Twenty Hour Limit Remaining",
-              "window": "20h",
-              "remaining_fraction": 1,
-              "reset_time": "2026-12-06T12:37:24Z"
-            }
-          ]
-        },
-        {
-          "name": "Gemini Teamfood Models",
-          "description": "Models within this group: Gemini 4 Neon (XHigh), Gemini 4 Neon (High), Gemini 4 Neon (Medium), Gemini 4 Neon (Low)",
-          "buckets": [
-            {
-              "id": "gemini-google-teamfood-wtu-v2",
-              "name": "Twenty Hour Limit Remaining",
-              "description": "Your 20-hour limit refreshes in 5 hours, 40 minutes.",
-              "window": "20h",
-              "remaining_fraction": 0.8532293438911438,
+              "remaining_fraction": 0.9420571327209473,
               "reset_time": "2026-12-05T22:18:12Z"
             }
           ]
         },
         {
           "name": "Third-Party Models",
-          "description": "Models within this group: Claude Fable 5.2 (Max), Claude Fable 5.2 (XHigh), Claude Opus 5.5 (High)",
+          "description": "Models within this group: Claude Opus 5.5",
           "buckets": [
             {
-              "id": "3p-wtu-daily",
-              "name": "Twenty Hour Limit Remaining",
-              "window": "20h",
-              "remaining_fraction": 1,
-              "reset_time": "2026-12-06T12:37:24Z"
+              "id": "3p-5h",
+              "name": "Five Hour Limit Remaining",
+              "window": "5h",
+              "remaining_fraction": 0.8,
+              "reset_time": "2026-12-05T20:00:00Z"
+            },
+            {
+              "id": "3p-7d",
+              "name": "Weekly Limit Remaining",
+              "window": "7d",
+              "remaining_fraction": 0.5,
+              "reset_time": "2026-12-10T00:00:00Z"
             }
           ]
         }

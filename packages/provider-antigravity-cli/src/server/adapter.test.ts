@@ -13,6 +13,7 @@ import {
   type RuntimeMode,
 } from "@t3tools/contracts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderUsageLimitsReport } from "@t3tools/provider-core/server/snapshot";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -88,6 +89,14 @@ const flagValue = (args: ReadonlyArray<string> | undefined, flag: string) => {
   return index === -1 ? undefined : args?.[index + 1];
 };
 
+interface FakePrintCommandResult {
+  readonly stdout?: string;
+  readonly stderr?: string;
+  readonly exitCode?: number;
+  readonly waitUntil?: Deferred.Deferred<void>;
+  readonly onKill?: () => void;
+}
+
 interface FakeAgyOptions {
   /** A stopped turn's result waits for the kill, as agy's does. */
   readonly resultOnKill?: boolean;
@@ -100,6 +109,8 @@ interface FakeAgyOptions {
   /** A turn's lines from the first match on wait for `release`. */
   readonly holdFrom?: (line: string) => boolean;
   readonly stderr?: string;
+  /** Answers one-shot `agy --print <cmd>` invocations. */
+  readonly onPrintCommand?: (args: ReadonlyArray<string>) => FakePrintCommandResult;
 }
 
 /**
@@ -122,6 +133,53 @@ const makeFakeAgy = (transcript: string, options: FakeAgyOptions = {}) =>
       Effect.gen(function* () {
         const args = ChildProcess.isStandardCommand(command) ? command.args.map(String) : [];
         spawns.push(args);
+        if (args.includes("--print") && options.onPrintCommand !== undefined) {
+          yield* Effect.addFinalizer(() => Effect.sync(() => void (releases += 1)));
+          const reply = options.onPrintCommand(args);
+          const stdoutQueue = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+          const stderrQueue = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+          const exit = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+          const finishPrint = (code: number) =>
+            Effect.gen(function* () {
+              if (reply.stdout !== undefined) {
+                yield* Queue.offer(stdoutQueue, encoder.encode(reply.stdout));
+              }
+              if (reply.stderr !== undefined) {
+                yield* Queue.offer(stderrQueue, encoder.encode(reply.stderr));
+              }
+              yield* Queue.end(stdoutQueue);
+              yield* Queue.end(stderrQueue);
+              yield* Deferred.succeed(exit, ChildProcessSpawner.ExitCode(code));
+            });
+          if (reply.waitUntil === undefined) {
+            yield* finishPrint(reply.exitCode ?? 0);
+          } else {
+            yield* Deferred.await(reply.waitUntil).pipe(
+              Effect.andThen(finishPrint(reply.exitCode ?? 0)),
+              Effect.forkScoped,
+            );
+          }
+          return ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(999_999_995),
+            exitCode: Deferred.await(exit),
+            isRunning: Deferred.isDone(exit).pipe(Effect.map((done) => !done)),
+            kill: () =>
+              Effect.gen(function* () {
+                kills += 1;
+                reply.onKill?.();
+                yield* Queue.end(stdoutQueue);
+                yield* Queue.end(stderrQueue);
+                yield* Deferred.succeed(exit, ChildProcessSpawner.ExitCode(130));
+              }),
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.fromQueue(stdoutQueue),
+            stderr: Stream.fromQueue(stderrQueue),
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          });
+        }
         const received: Array<string> = [];
         stdin.push(received);
         yield* Effect.addFinalizer(() => Effect.sync(() => void (releases += 1)));
@@ -225,7 +283,10 @@ const policy = (runtimeMode: RuntimeMode = "approval-required", planMode = false
     cwd: null,
   });
 
-const makeAdapter = Effect.fnUntraced(function* (fake: FakeAgy) {
+const makeAdapter = Effect.fnUntraced(function* (
+  fake: FakeAgy,
+  onUsageLimits?: (report: ProviderUsageLimitsReport) => Effect.Effect<void>,
+) {
   const models = parseAgyModels(yield* readFixture("models.txt"));
   return yield* makeAntigravityCliAdapterV2({
     instanceId: INSTANCE_ID,
@@ -236,6 +297,7 @@ const makeAdapter = Effect.fnUntraced(function* (fake: FakeAgy) {
       Effect.succeed([
         { name: "herd-review", path: "/skills/herd-review/SKILL.md", enabled: true },
       ]),
+    ...(onUsageLimits === undefined ? {} : { onUsageLimits }),
   }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fake.spawner));
 });
 
@@ -244,8 +306,9 @@ const openRuntime = Effect.fnUntraced(function* (
   fake: FakeAgy,
   runtimeMode?: RuntimeMode,
   sessionScope?: Scope.Scope,
+  onUsageLimits?: (report: ProviderUsageLimitsReport) => Effect.Effect<void>,
 ) {
-  const adapter = yield* makeAdapter(fake);
+  const adapter = yield* makeAdapter(fake, onUsageLimits);
   const open = adapter.openSession({
     threadId: THREAD_ID,
     providerSessionId: SESSION_ID,
@@ -294,6 +357,7 @@ const startTurn = Effect.fnUntraced(function* (
     readonly modelSelection?: ModelSelection;
     readonly runtimeMode?: RuntimeMode;
     readonly planMode?: boolean;
+    readonly inlineContextLength?: number;
   },
 ) {
   const runOrdinal = input.runOrdinal ?? 1;
@@ -340,6 +404,9 @@ const startTurn = Effect.fnUntraced(function* (
     },
     modelSelection: input.modelSelection ?? selection(),
     runtimePolicy: policy(input.runtimeMode, input.planMode),
+    ...(input.inlineContextLength === undefined
+      ? {}
+      : { inlineContextLength: input.inlineContextLength }),
   });
 });
 
@@ -739,6 +806,297 @@ describe("AntigravityCliAdapterV2", () => {
       });
       yield* TestClock.adjust("100 millis");
       assert.deepEqual(yield* pollAll, []);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "runs CLI-answered commands via one-shot --print without disturbing the live process",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakeAgy(yield* readFixture("two-turns.ndjson"), {
+          onPrintCommand: (args) => {
+            const commandText = flagValue(args, "--print");
+            if (commandText === "/help") return { stdout: "/usage\tView model quota usage\n" };
+            if (commandText === "/agents") return { stdout: "" };
+            return { stderr: "error: /credits failed: no credits info found\n", exitCode: 1 };
+          },
+        });
+        const { runtime, untilTerminal, ensureThread } = yield* openRuntime(fake);
+        const providerThread = yield* ensureThread();
+
+        // Normal turn first
+        yield* startTurn(runtime, providerThread, {
+          text: "Reply with exactly: ok",
+          runOrdinal: 1,
+        });
+        assert.equal(terminalOf(yield* untilTerminal)?.status, "completed");
+
+        // CLI-answered /help with inline handoff context -> marks promptDropped so handoff stays pending
+        const handoff = "Earlier conversation summary.\n\nUser message:\n";
+        yield* startTurn(runtime, providerThread, {
+          text: `${handoff}/help`,
+          runOrdinal: 2,
+          inlineContextLength: handoff.length,
+        });
+        const helpEvents = yield* untilTerminal;
+        assert.equal(terminalOf(helpEvents)?.status, "completed");
+        assert.equal(terminalOf(helpEvents)?.promptDropped, true);
+        assert.deepEqual(
+          turnItems(helpEvents).map((item) =>
+            item.type === "assistant_message" ? item.text : item.type,
+          ),
+          ["/usage\tView model quota usage"],
+        );
+
+        // Empty stdout fallback on /agents
+        yield* startTurn(runtime, providerThread, { text: "/agents", runOrdinal: 3 });
+        const agentsEvents = yield* untilTerminal;
+        assert.equal(terminalOf(agentsEvents)?.status, "completed");
+        assert.deepEqual(
+          turnItems(agentsEvents).map((item) =>
+            item.type === "assistant_message" ? item.text : item.type,
+          ),
+          ["No custom agents configured."],
+        );
+
+        // Non-zero exit on /credits fails cleanly
+        yield* startTurn(runtime, providerThread, { text: "/credits", runOrdinal: 4 });
+        const creditsEvents = yield* untilTerminal;
+        assert.equal(terminalOf(creditsEvents)?.status, "failed");
+        assert.include(terminalOf(creditsEvents)?.failure?.message ?? "", "no credits info found");
+
+        // Persistent stream-json process is still alive and handles the next conversation turn
+        yield* startTurn(runtime, providerThread, {
+          text: "Reply with exactly: two",
+          runOrdinal: 5,
+        });
+        assert.equal(terminalOf(yield* untilTerminal)?.status, "completed");
+        assert.deepEqual(fake.stdin, [["Reply with exactly: ok", "Reply with exactly: two"]]);
+        assert.equal(fake.spawns.length, 4);
+        assert.equal(flagValue(fake.spawns[1], "--print"), "/help");
+        assert.equal(flagValue(fake.spawns[1], "--output-format"), "text");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("runs /usage and /quota as JSON, formats Markdown, and publishes usage limits", () =>
+    Effect.gen(function* () {
+      const usageFixture = yield* readFixture("usage.json");
+      const reports: Array<ProviderUsageLimitsReport> = [];
+      const fake = yield* makeFakeAgy(yield* readFixture("two-turns.ndjson"), {
+        onPrintCommand: () => ({ stdout: usageFixture }),
+      });
+      const { runtime, untilTerminal, ensureThread } = yield* openRuntime(
+        fake,
+        undefined,
+        undefined,
+        (report) => Effect.sync(() => void reports.push(report)),
+      );
+      const providerThread = yield* ensureThread();
+
+      yield* startTurn(runtime, providerThread, { text: "/quota", runOrdinal: 1 });
+      const events = yield* untilTerminal;
+      assert.equal(terminalOf(events)?.status, "completed");
+      assert.equal(terminalOf(events)?.promptDropped, true);
+      const message = turnItems(events).find((item) => item.type === "assistant_message");
+      assert.include(
+        message?.type === "assistant_message" ? message.text : "",
+        "| Gemini Pro | Twenty Hour Limit Remaining | 94% |",
+      );
+      assert.equal(flagValue(fake.spawns[1], "--print"), "/quota");
+      assert.equal(flagValue(fake.spawns[1], "--output-format"), "json");
+      assert.equal(reports.length, 1);
+      assert.equal(reports[0]?.complete, true);
+      assert.equal(reports[0]?.windows.length, 3);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "extracts /usage JSON errors, caps oversized CLI output, and times out hung commands",
+    () =>
+      Effect.gen(function* () {
+        const reports: Array<ProviderUsageLimitsReport> = [];
+        const hungGate = yield* Deferred.make<void>();
+        let hungKilled = false;
+        let usageCall = 0;
+        const oversizedStdout = "a".repeat(1_100_000);
+        const oversizedStderr = "e".repeat(70_000);
+        const oversizedUsageJson = `{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"${"x".repeat(1_100_000)}"}]}}}`;
+        const fake = yield* makeFakeAgy(yield* readFixture("two-turns.ndjson"), {
+          onPrintCommand: (args) => {
+            const commandText = flagValue(args, "--print");
+            if (commandText === "/usage") {
+              usageCall += 1;
+              if (usageCall === 1) {
+                return {
+                  stdout: JSON.stringify({ status: "ERROR", error: "quota backend down" }),
+                  exitCode: 1,
+                };
+              }
+              if (usageCall === 2) {
+                return {
+                  stdout: JSON.stringify({ status: "ERROR", error: "account quota locked" }),
+                  exitCode: 0,
+                };
+              }
+              return { stdout: oversizedUsageJson, exitCode: 0 };
+            }
+            if (commandText === "/changelog") return { stdout: oversizedStdout, exitCode: 0 };
+            if (commandText === "/credits") return { stderr: oversizedStderr, exitCode: 1 };
+            if (commandText === "/hooks") {
+              return {
+                waitUntil: hungGate,
+                onKill: () => {
+                  hungKilled = true;
+                },
+              };
+            }
+            return { stdout: "" };
+          },
+        });
+        const { runtime, untilTerminal, ensureThread } = yield* openRuntime(
+          fake,
+          undefined,
+          undefined,
+          (report) => Effect.sync(() => void reports.push(report)),
+        );
+        const providerThread = yield* ensureThread();
+
+        yield* startTurn(runtime, providerThread, { text: "/usage", runOrdinal: 1 });
+        const nonZeroErr = yield* untilTerminal;
+        assert.equal(terminalOf(nonZeroErr)?.status, "failed");
+        assert.equal(terminalOf(nonZeroErr)?.failure?.message, "quota backend down");
+
+        yield* startTurn(runtime, providerThread, { text: "/usage", runOrdinal: 2 });
+        const zeroErr = yield* untilTerminal;
+        assert.equal(terminalOf(zeroErr)?.status, "failed");
+        assert.equal(terminalOf(zeroErr)?.failure?.message, "account quota locked");
+
+        yield* startTurn(runtime, providerThread, { text: "/usage", runOrdinal: 3 });
+        const hugeUsage = yield* untilTerminal;
+        assert.equal(terminalOf(hugeUsage)?.status, "failed");
+        assert.include(terminalOf(hugeUsage)?.failure?.message ?? "", "exceeded the size limit");
+        assert.equal(reports.length, 0);
+
+        yield* startTurn(runtime, providerThread, { text: "/changelog", runOrdinal: 4 });
+        const bigText = yield* untilTerminal;
+        assert.equal(terminalOf(bigText)?.status, "completed");
+        const bigMessage = turnItems(bigText).find((item) => item.type === "assistant_message");
+        const bigMessageText = bigMessage?.type === "assistant_message" ? bigMessage.text : "";
+        assert.isTrue(bigMessageText.endsWith("[Output truncated]"));
+        assert.isBelow(bigMessageText.length, oversizedStdout.length);
+
+        yield* startTurn(runtime, providerThread, { text: "/credits", runOrdinal: 5 });
+        const bigErr = yield* untilTerminal;
+        assert.equal(terminalOf(bigErr)?.status, "failed");
+        const bigErrMessage = terminalOf(bigErr)?.failure?.message ?? "";
+        assert.isAtMost(bigErrMessage.length, 4_096);
+        const failedSession = bigErr.findLast((event) => event.type === "provider_session.updated");
+        const lastError =
+          failedSession?.type === "provider_session.updated"
+            ? (failedSession.providerSession.lastError ?? "")
+            : "";
+        assert.isTrue(lastError.endsWith("[Output truncated]"));
+        assert.isBelow(lastError.length, oversizedStderr.length);
+
+        yield* startTurn(runtime, providerThread, { text: "/hooks", runOrdinal: 6 });
+        const timeoutFiber = yield* Effect.forkChild(untilTerminal);
+        yield* TestClock.adjust("60 seconds");
+        const timedOut = yield* Fiber.join(timeoutFiber);
+        assert.equal(terminalOf(timedOut)?.status, "failed");
+        assert.include(terminalOf(timedOut)?.failure?.message ?? "", "timed out");
+        assert.isTrue(hungKilled);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "interrupts a running one-shot CLI command without killing the persistent agy process",
+    () =>
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>();
+        let printKilled = false;
+        const fake = yield* makeFakeAgy(yield* readFixture("two-turns.ndjson"), {
+          onPrintCommand: () => ({
+            waitUntil: gate,
+            onKill: () => {
+              printKilled = true;
+            },
+          }),
+        });
+        const { runtime, takeUntil, untilTerminal, ensureThread } = yield* openRuntime(fake);
+        const providerThread = yield* ensureThread();
+
+        yield* startTurn(runtime, providerThread, { text: "/changelog", runOrdinal: 1 });
+        const started = (yield* takeUntil((event) => event.type === "provider_turn.updated")).at(
+          -1,
+        );
+        if (started?.type !== "provider_turn.updated") return assert.fail("turn did not start");
+
+        yield* runtime.interruptTurn({ providerThread, providerTurnId: started.providerTurn.id });
+        const events = yield* untilTerminal;
+        assert.equal(terminalOf(events)?.status, "interrupted");
+        assert.isTrue(printKilled);
+
+        // Persistent stream-json process was never killed and handles the next turn.
+        yield* startTurn(runtime, providerThread, {
+          text: "Reply with exactly: ok",
+          runOrdinal: 2,
+        });
+        assert.equal(terminalOf(yield* untilTerminal)?.status, "completed");
+        assert.deepEqual(fake.stdin, [["Reply with exactly: ok"]]);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("sends /compact through compactThread", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakeAgy(yield* readFixture("two-turns.ndjson"));
+      const { runtime, untilTerminal, ensureThread } = yield* openRuntime(fake);
+      const providerThread = yield* ensureThread();
+      assert.isDefined(runtime.compactThread);
+      const now = yield* DateTime.now;
+      const runId = RunId.make(`run:${THREAD_ID}:compact`);
+      yield* runtime.compactThread!({
+        appThread: {
+          createdBy: "user",
+          creationSource: "web",
+          id: THREAD_ID,
+          projectId: "project:fixture:agy" as OrchestrationV2AppThread["projectId"],
+          title: "agy test thread",
+          providerInstanceId: INSTANCE_ID,
+          modelSelection: selection(),
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          activeProviderThreadId: null,
+          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: THREAD_ID },
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+          deletedAt: null,
+        },
+        threadId: THREAD_ID,
+        runId,
+        runOrdinal: 1,
+        providerTurnOrdinal: 1,
+        attemptId: RunAttemptId.make(`run-attempt:${runId}:1`),
+        rootNodeId: NodeId.make(`node:${runId}:root`),
+        providerThread,
+        message: {
+          messageId: `message:${THREAD_ID}:compact` as never,
+          text: "ignored",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+        },
+        modelSelection: selection(),
+        runtimePolicy: policy(),
+      });
+      assert.equal(terminalOf(yield* untilTerminal)?.status, "completed");
+      assert.deepEqual(fake.stdin, [["/compact"]]);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 });

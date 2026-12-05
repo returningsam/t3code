@@ -9,7 +9,7 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { checkAntigravityCliStatus } from "./status.ts";
+import { checkAntigravityCliStatus, checkAntigravityCliUsageLimits } from "./status.ts";
 
 const encoder = new TextEncoder();
 
@@ -129,54 +129,132 @@ describe("checkAntigravityCliStatus", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("attaches parsed usageLimits and maps modelIds when agy usage --json succeeds", () =>
+  it.effect("discovers /help slash commands and quota usage limits when signed in", () =>
     Effect.gen(function* () {
-      const snapshot = yield* check(
-        agySpawner(
-          { stdout: yield* readFixture("models.txt") },
-          { stdout: yield* readFixture("usage.json") },
-        ),
-      );
+      const modelsTxt = yield* readFixture("models.txt");
+      const helpJson = yield* readFixture("help.json");
+      const usageJson = yield* readFixture("usage.json");
+      let discoveredNames: ReadonlyArray<string> = [];
+      const spawner = ChildProcessSpawner.make((command) => {
+        const args = ChildProcess.isStandardCommand(command) ? command.args.map(String) : [];
+        if (args.includes("--version")) return Effect.succeed(handle({ stdout: "1.5.25\n" }));
+        if (args.includes("models")) return Effect.succeed(handle({ stdout: modelsTxt }));
+        if (args.includes("/help")) return Effect.succeed(handle({ stdout: helpJson }));
+        if (args.includes("usage")) return Effect.succeed(handle({ stdout: usageJson }));
+        return Effect.succeed(handle({ exitCode: 1 }));
+      });
+      const snapshot = yield* checkAntigravityCliStatus(
+        settings,
+        {},
+        {
+          onHelpCommands: (commands) =>
+            Effect.sync(() => {
+              discoveredNames = commands.map((command) => command.name);
+            }),
+        },
+      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+
       assert.equal(snapshot.status, "ready");
-      assert.isDefined(snapshot.usageLimits);
-      assert.isUndefined(snapshot.usageLimits.unavailable);
-      assert.equal(snapshot.usageLimits.windows.length, 4);
-      const thirdParty = snapshot.usageLimits.windows.find(
-        (window) => window.id === "3p-wtu-daily",
-      );
-      assert.isDefined(thirdParty);
-      assert.deepEqual(thirdParty.modelIds, ["opus-5.5"]);
+      assert.include(discoveredNames, "usage");
+      const slashNames = snapshot.slashCommands.map((command) => command.name);
+      assert.include(slashNames, "compact");
+      assert.include(slashNames, "usage");
+      assert.include(slashNames, "credits");
+      assert.notInclude(slashNames, "model");
+      assert.equal(snapshot.usageLimits?.windows.length, 3);
+      assert.equal(snapshot.usageLimits?.windows[1]?.label, "Gemini Pro");
+      assert.deepEqual(snapshot.usageLimits?.windows[0]?.modelIds, ["opus-5.5"]);
+      assert.deepEqual(snapshot.usageLimits?.windows[1]?.modelIds, []);
+      assert.deepEqual(snapshot.usageLimits?.windows[2]?.modelIds, ["opus-5.5"]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("marks usageLimits unsupported without a warning message on older agy", () =>
-    Effect.gen(function* () {
-      const snapshot = yield* check(
-        agySpawner(
-          { stdout: yield* readFixture("models.txt") },
-          { stderr: 'Error: unexpected argument "usage".\n', exitCode: 2 },
-        ),
-      );
-      assert.equal(snapshot.status, "ready");
-      assert.deepEqual(snapshot.usageLimits?.windows, []);
-      assert.deepEqual(snapshot.usageLimits?.unavailable, { reason: "unsupported" });
-    }).pipe(Effect.provide(NodeServices.layer)),
-  );
+  it.effect(
+    "omits usageLimits on older agy without usage subcommand and reports probeFailed on errors",
+    () =>
+      Effect.gen(function* () {
+        for (const stderr of [
+          'Error: unexpected argument "usage".\n',
+          "Error: flags provided but not defined: -json\n",
+          'Error: unknown command "usage"\n',
+        ]) {
+          const unsupportedSpawner = ChildProcessSpawner.make(() =>
+            Effect.succeed(handle({ stderr, exitCode: 2 })),
+          );
+          const unsupported = yield* checkAntigravityCliUsageLimits(settings, {}).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, unsupportedSpawner),
+          );
+          assert.isUndefined(unsupported);
+        }
 
-  it.effect("marks usageLimits probeFailed when agy usage --json fails", () =>
-    Effect.gen(function* () {
-      const snapshot = yield* check(
-        agySpawner(
-          { stdout: yield* readFixture("models.txt") },
-          { stderr: "network timeout\n", exitCode: 1 },
-        ),
-      );
-      assert.equal(snapshot.status, "ready");
-      assert.equal(snapshot.usageLimits?.unavailable?.reason, "probeFailed");
-      assert.equal(
-        snapshot.usageLimits?.unavailable?.message,
-        "Antigravity CLI could not read usage limits.",
-      );
-    }).pipe(Effect.provide(NodeServices.layer)),
+        const errorSpawner = ChildProcessSpawner.make(() =>
+          Effect.succeed(handle({ stderr: "network timeout\n", exitCode: 1 })),
+        );
+        const failed = yield* checkAntigravityCliUsageLimits(settings, {}).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, errorSpawner),
+        );
+        assert.equal(failed?.unavailable?.reason, "probeFailed");
+
+        const jsonErrorSpawner = ChildProcessSpawner.make(() =>
+          Effect.succeed(
+            handle({
+              stdout: JSON.stringify({ status: "ERROR", error: "quota backend unavailable" }),
+              exitCode: 1,
+            }),
+          ),
+        );
+        const jsonFailed = yield* checkAntigravityCliUsageLimits(settings, {}).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, jsonErrorSpawner),
+        );
+        assert.equal(jsonFailed?.unavailable?.reason, "probeFailed");
+        assert.equal(jsonFailed?.unavailable?.message, "quota backend unavailable");
+
+        const signedOutSpawner = ChildProcessSpawner.make(() =>
+          Effect.succeed(handle({ stderr: "Error: Please sign in first.\n", exitCode: 1 })),
+        );
+        const signedOut = yield* checkAntigravityCliUsageLimits(settings, {}).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, signedOutSpawner),
+        );
+        assert.equal(signedOut?.unavailable?.reason, "probeFailed");
+        assert.include(signedOut?.unavailable?.message ?? "", "Run `agy` in a terminal");
+
+        const malformedOkSpawner = ChildProcessSpawner.make(() =>
+          Effect.succeed(handle({ stdout: "not json\n", exitCode: 0 })),
+        );
+        const malformedOk = yield* checkAntigravityCliUsageLimits(settings, {}).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, malformedOkSpawner),
+        );
+        assert.equal(malformedOk?.unavailable?.reason, "probeFailed");
+
+        const emptyGroupsSpawner = ChildProcessSpawner.make(() =>
+          Effect.succeed(
+            handle({
+              stdout: JSON.stringify({
+                status: "SUCCESS",
+                command: { name: "usage", data: { groups: [] } },
+              }),
+              exitCode: 0,
+            }),
+          ),
+        );
+        const emptyGroups = yield* checkAntigravityCliUsageLimits(settings, {}).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, emptyGroupsSpawner),
+        );
+        assert.equal(emptyGroups?.unavailable?.reason, "probeFailed");
+
+        const signedOutOkSpawner = ChildProcessSpawner.make(() =>
+          Effect.succeed(
+            handle({
+              stdout: JSON.stringify({ status: "ERROR", error: "Please sign in to check quota." }),
+              exitCode: 0,
+            }),
+          ),
+        );
+        const signedOutOk = yield* checkAntigravityCliUsageLimits(settings, {}).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, signedOutOkSpawner),
+        );
+        assert.equal(signedOutOk?.unavailable?.reason, "probeFailed");
+        assert.include(signedOutOk?.unavailable?.message ?? "", "Run `agy` in a terminal");
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

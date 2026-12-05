@@ -14,7 +14,8 @@ import {
   type ServerProviderSkill,
 } from "@t3tools/contracts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
-import type * as Cause from "effect/Cause";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -24,9 +25,11 @@ import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
+import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
 import {
   makeProviderFailure,
   makeProviderFailureTurnItem,
@@ -35,14 +38,20 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import type { AntigravityCliSettings } from "../settings.ts";
 import { spawnAgy, type AgyProcess } from "./process.ts";
 import {
   AGY_SIGNED_OUT_MESSAGE,
+  DEFAULT_AGY_CLI_COMMAND_NAMES,
   agyDeniedActionsNotice,
   agyLaunchArgs,
   agyLaunchKey,
+  agyPrintCommandArgs,
+  formatAgyUsageMarkdown,
   isAgySignedOutOutput,
+  matchAgyCliCommand,
+  parseAgyUsageResponse,
   resolveAgyLaunch,
   type AgyEvent,
   type AgyLaunch,
@@ -57,6 +66,10 @@ const DRIVER = ANTIGRAVITY_CLI_PROVIDER;
 const STREAM_FLUSH_MS = 50;
 const START_TIMEOUT = "60 seconds";
 const STOP_TIMEOUT = "5 seconds";
+const CLI_COMMAND_TIMEOUT = "60 seconds";
+const CLI_COMMAND_MAX_STDOUT_BYTES = 1_048_576;
+const CLI_COMMAND_MAX_STDERR_BYTES = 65_536;
+const CLI_OUTPUT_TRUNCATED_MARKER = "\n\n[Output truncated]";
 
 const AntigravityCliCapabilitiesV2 = {
   runtimePolicy: { enforcement: "native" },
@@ -159,8 +172,12 @@ export interface AntigravityCliAdapterOptions {
   readonly environment: NodeJS.ProcessEnv;
   /** The provider's current models, which carry each model's default effort. */
   readonly models: Effect.Effect<ReadonlyArray<ServerProviderModel>>;
-  /** Re-read on every send, since skills change mid-session. */
+  /** Re-read filesystem skills on send, merged with cached CLI-discovered built-in skills. */
   readonly discoverSkills: (cwd: string) => Effect.Effect<ReadonlyArray<ServerProviderSkill>>;
+  /** Lowercase CLI-answered command names and aliases run via one-shot `agy --print`. */
+  readonly cliCommandNames?: Effect.Effect<ReadonlySet<string>>;
+  /** Publishes refreshed account quota limits when `/usage` or `/quota` runs. */
+  readonly onUsageLimits?: ManagedServerProvider["applyUsageLimits"];
 }
 
 interface LiveProcess {
@@ -185,7 +202,10 @@ interface StepItem {
 
 interface ActiveTurn {
   readonly input: ProviderAdapter.ProviderAdapterV2TurnInput;
-  readonly process: LiveProcess;
+  readonly process: LiveProcess | undefined;
+  readonly kill: Effect.Effect<void>;
+  readonly cleanup: Effect.Effect<void>;
+  readonly promptDropped?: true;
   providerTurn: OrchestrationV2ProviderTurn;
   readonly steps: Map<number, StepItem>;
   readonly ordinals: Map<string, number>;
@@ -194,6 +214,17 @@ interface ActiveTurn {
   interruptRequested: boolean;
   readonly done: Deferred.Deferred<void>;
 }
+
+const emptyCliCommandOutput = (commandName: string): string => {
+  switch (commandName) {
+    case "agents":
+      return "No custom agents configured.";
+    case "hooks":
+      return "No hooks configured.";
+    default:
+      return "No output returned.";
+  }
+};
 
 const nativeRef = (nativeId: string, strength: "strong" | "weak" = "strong") => ({
   driver: DRIVER,
@@ -458,6 +489,7 @@ export const makeAntigravityCliAdapterV2 = Effect.fn("makeAntigravityCliAdapterV
           ...turn.providerTurn,
           status,
           completedAt,
+          ...(turn.promptDropped === true ? { promptDropped: true as const } : {}),
           ...(usage === undefined
             ? {}
             : {
@@ -507,6 +539,7 @@ export const makeAntigravityCliAdapterV2 = Effect.fn("makeAntigravityCliAdapterV
             failure,
             failureItemOrdinal: failureItem.ordinal,
             threadDisposition: "reusable",
+            ...(turn.promptDropped === true ? { promptDropped: true as const } : {}),
           });
         } else {
           yield* emit({
@@ -518,6 +551,7 @@ export const makeAntigravityCliAdapterV2 = Effect.fn("makeAntigravityCliAdapterV
             status,
             failure: null,
             threadDisposition: "reusable",
+            ...(turn.promptDropped === true ? { promptDropped: true as const } : {}),
           });
         }
         yield* Deferred.succeed(turn.done, undefined);
@@ -572,7 +606,7 @@ export const makeAntigravityCliAdapterV2 = Effect.fn("makeAntigravityCliAdapterV
 
       const onResult = Effect.fnUntraced(function* (turn: ActiveTurn, result: AgyResult) {
         const notice = agyDeniedActionsNotice(result.denied_actions ?? [], {
-          suggestFullAccess: turn.process.launch.runtimeMode !== "full-access",
+          suggestFullAccess: turn.process?.launch.runtimeMode !== "full-access",
         });
         if (notice !== undefined) yield* emitNotice(turn, notice);
         if (result.status === "SUCCESS") return yield* finish(turn, "completed");
@@ -766,6 +800,314 @@ export const makeAntigravityCliAdapterV2 = Effect.fn("makeAntigravityCliAdapterV
         ),
       );
 
+      const beginTurn = Effect.fnUntraced(function* (
+        turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
+        target: {
+          readonly process: LiveProcess | undefined;
+          readonly kill: Effect.Effect<void>;
+          readonly cleanup: Effect.Effect<void>;
+          readonly promptDropped?: true;
+        },
+      ) {
+        const startedAt = yield* DateTime.now;
+        const nativeTurnId = `${turnInput.providerThread.id}:attempt:${turnInput.attemptId}`;
+        const turn: ActiveTurn = {
+          input: turnInput,
+          process: target.process,
+          kill: target.kill,
+          cleanup: target.cleanup,
+          ...(target.promptDropped === true ? { promptDropped: true as const } : {}),
+          providerTurn: {
+            id: IdAllocator.derive.providerTurn({ driver: DRIVER, nativeTurnId }),
+            providerThreadId: turnInput.providerThread.id,
+            nodeId: turnInput.rootNodeId,
+            runAttemptId: turnInput.attemptId,
+            nativeTurnRef: nativeRef(nativeTurnId, "weak"),
+            ordinal: turnInput.providerTurnOrdinal,
+            status: "running",
+            startedAt,
+            completedAt: null,
+          },
+          steps: new Map(),
+          ordinals: new Map(),
+          nextOrdinal: turnInput.providerTurnOrdinal * 100 + 1,
+          usage: undefined,
+          interruptRequested: false,
+          done: yield* Deferred.make<void>(),
+        };
+        thread = turnInput.providerThread;
+        active = turn;
+        session = { ...session, model: turnInput.modelSelection.model };
+        yield* emit({
+          type: "provider_turn.updated",
+          driver: DRIVER,
+          threadId: turnInput.threadId,
+          providerTurn: turn.providerTurn,
+        });
+        yield* updateThread({
+          status: "active",
+          firstRunOrdinal: thread.firstRunOrdinal ?? turnInput.runOrdinal,
+          lastRunOrdinal: turnInput.runOrdinal,
+        });
+        yield* updateSession("running");
+        return turn;
+      });
+
+      const startCliCommandTurn = Effect.fnUntraced(function* (
+        turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
+        cliCommand: { readonly name: string; readonly commandText: string },
+        launch: AgyLaunch,
+      ) {
+        const isUsageCommand = cliCommand.name === "usage" || cliCommand.name === "quota";
+        const outputFormat = isUsageCommand ? "json" : "text";
+        const args = agyPrintCommandArgs(cliCommand.commandText, {
+          outputFormat,
+          model: launch.model,
+          effort: launch.effort,
+        });
+        const commandScope = yield* Scope.fork(workScope);
+        const child = yield* Effect.gen(function* () {
+          const command = options.settings.binaryPath;
+          const wrapped = yield* agentScope.wrap({
+            command,
+            args,
+            name: "agy",
+            threadId: input.threadId,
+            env: options.environment,
+          });
+          const spawnCommand = yield* resolveSpawnCommand(wrapped.command, wrapped.args, {
+            env: options.environment,
+          });
+          return yield* spawner
+            .spawn(
+              ChildProcess.make(spawnCommand.command, spawnCommand.args, {
+                cwd,
+                env: options.environment,
+                extendEnv: false,
+                shell: spawnCommand.shell,
+                forceKillAfter: "2 seconds",
+              }),
+            )
+            .pipe(
+              Scope.provide(commandScope),
+              Effect.mapError(() =>
+                protocolError(`Could not start ${command}. Check the agy binary path in settings.`),
+              ),
+            );
+        }).pipe(Effect.onError(() => Scope.close(commandScope, Exit.void)));
+
+        const turn = yield* beginTurn(turnInput, {
+          process: undefined,
+          kill: child.kill({ forceKillAfter: "2 seconds" }).pipe(Effect.ignore),
+          cleanup: Scope.close(commandScope, Exit.void),
+          // One-shot CLI commands never enter agy's conversation history, so pending inline handoffs stay pending.
+          promptDropped: true,
+        });
+
+        yield* Effect.all(
+          [
+            collectUint8StreamText({
+              stream: child.stdout,
+              maxBytes: CLI_COMMAND_MAX_STDOUT_BYTES,
+              truncatedMarker: isUsageCommand ? undefined : CLI_OUTPUT_TRUNCATED_MARKER,
+            }),
+            collectUint8StreamText({
+              stream: child.stderr,
+              maxBytes: CLI_COMMAND_MAX_STDERR_BYTES,
+              truncatedMarker: CLI_OUTPUT_TRUNCATED_MARKER,
+            }),
+            child.exitCode.pipe(Effect.map(Number)),
+          ],
+          { concurrency: "unbounded" },
+        ).pipe(
+          Effect.timeoutOption(CLI_COMMAND_TIMEOUT),
+          Effect.flatMap((completed) =>
+            permit.withPermits(1)(
+              Effect.gen(function* () {
+                if (Option.isNone(completed)) {
+                  yield* turn.kill;
+                  yield* Scope.close(commandScope, Exit.void);
+                  if (closed || active !== turn) return;
+                  return yield* finish(
+                    turn,
+                    turn.interruptRequested ? "interrupted" : "failed",
+                    turn.interruptRequested
+                      ? undefined
+                      : `agy ${cliCommand.commandText} timed out.`,
+                  );
+                }
+                yield* Scope.close(commandScope, Exit.void);
+                if (closed || active !== turn) return;
+                if (turn.interruptRequested) return yield* finish(turn, "interrupted");
+                const [stdoutResult, stderrResult, exitCode] = completed.value;
+                const stdout = stdoutResult.text;
+                const stderr = stderrResult.text;
+                if (exitCode !== 0) {
+                  const parsedUsageError = isUsageCommand
+                    ? parseAgyUsageResponse(stdout, DateTime.formatIso(yield* DateTime.now))?.error
+                    : undefined;
+                  const detail = parsedUsageError || stderr.trim() || stdout.trim();
+                  return yield* finish(
+                    turn,
+                    "failed",
+                    detail.length > 0
+                      ? agyFailureText(detail)
+                      : `agy ${cliCommand.commandText} exited with code ${exitCode}.`,
+                  );
+                }
+                let outputText: string;
+                if (isUsageCommand) {
+                  const checkedAt = DateTime.formatIso(yield* DateTime.now);
+                  const parsed = parseAgyUsageResponse(stdout, checkedAt);
+                  if (parsed !== undefined) {
+                    if (parsed.status !== undefined && parsed.status !== "SUCCESS") {
+                      return yield* finish(turn, "failed", agyFailureText(parsed.error));
+                    }
+                    if (options.onUsageLimits !== undefined && parsed.limits.windows.length > 0) {
+                      yield* options
+                        .onUsageLimits({
+                          checkedAt: parsed.limits.checkedAt,
+                          windows: parsed.limits.windows,
+                          complete: true,
+                        })
+                        .pipe(Effect.ignore);
+                    }
+                    outputText = formatAgyUsageMarkdown(parsed.groups);
+                  } else if (stdoutResult.truncated) {
+                    return yield* finish(
+                      turn,
+                      "failed",
+                      `agy ${cliCommand.commandText} output exceeded the size limit.`,
+                    );
+                  } else {
+                    outputText = stdout.trim() || "No quota usage reported.";
+                  }
+                } else {
+                  outputText = stdout.trim() || emptyCliCommandOutput(cliCommand.name);
+                }
+                const now = yield* DateTime.now;
+                const item: StepItem = {
+                  nativeItemId: `${turn.providerTurn.id}:cli`,
+                  kind: "assistant",
+                  startedAt: now,
+                  status: "completed",
+                  text: outputText,
+                  toolName: "assistant",
+                  parameters: undefined,
+                  output: undefined,
+                  flushScheduled: false,
+                };
+                turn.steps.set(0, item);
+                yield* publishStep(turn, item);
+                yield* finish(turn, "completed");
+              }),
+            ),
+          ),
+          Effect.catchCauseIf(
+            (cause) => !Cause.hasInterruptsOnly(cause),
+            () =>
+              permit.withPermits(1)(
+                Effect.gen(function* () {
+                  yield* Scope.close(commandScope, Exit.void);
+                  if (closed || active !== turn) return;
+                  yield* finish(
+                    turn,
+                    turn.interruptRequested ? "interrupted" : "failed",
+                    turn.interruptRequested ? undefined : `agy ${cliCommand.commandText} failed.`,
+                  );
+                }),
+              ),
+          ),
+          Effect.forkIn(workScope),
+        );
+      });
+
+      const startTurn: ProviderAdapter.ProviderAdapterV2SessionRuntime["startTurn"] = (
+        turnInput,
+      ) => {
+        // Any failure before the send leaves the turn's staged context unsent.
+        let promptSent = false;
+        return permit
+          .withPermits(1)(
+            Effect.gen(function* () {
+              if (closed) return yield* protocolError("The Antigravity CLI session is closed");
+              yield* refusePlanMode(turnInput.runtimePolicy);
+              const conversationId = thread?.nativeThreadRef?.nativeId;
+              if (
+                thread === undefined ||
+                conversationId == null ||
+                turnInput.providerThread.nativeThreadRef?.nativeId !== conversationId
+              ) {
+                return yield* protocolError("The thread is not attached to this agy session");
+              }
+              if (active !== undefined) {
+                return yield* protocolError("agy already has an active turn");
+              }
+              const cliCommandNames = yield* (
+                options.cliCommandNames ?? Effect.succeed(DEFAULT_AGY_CLI_COMMAND_NAMES)
+              );
+              const cliCommand =
+                turnInput.message.attachments.length === 0
+                  ? matchAgyCliCommand(
+                      turnInput.message.text,
+                      cliCommandNames,
+                      turnInput.inlineContextLength,
+                    )
+                  : undefined;
+              const launch = yield* launchFor(turnInput.modelSelection, turnInput.runtimePolicy);
+              if (cliCommand !== undefined) {
+                yield* startCliCommandTurn(turnInput, cliCommand, launch);
+                promptSent = true;
+                return;
+              }
+              const skills = yield* options.discoverSkills(cwd);
+              const text = yield* providerMessageTextWithAttachmentPaths({
+                text: rewriteAgySkillMentions(
+                  turnInput.message.text,
+                  new Set(skills.map((skill) => skill.name)),
+                  turnInput.inlineContextLength,
+                ),
+                attachments: turnInput.message.attachments,
+                resolveAttachmentPath: host.resolveAttachmentPath,
+                resolveExtractedTextPath: host.resolveExtractedTextPath,
+              });
+              if (text.trim().length === 0) return yield* protocolError("agy needs a message");
+              let process = live;
+              if (process === undefined || agyLaunchKey(process.launch) !== agyLaunchKey(launch)) {
+                process = yield* startProcess(launch, conversationId);
+                if (process.conversationId !== conversationId) {
+                  yield* stopProcess(process);
+                  const detail = `agy could not resume conversation ${conversationId}`;
+                  // Reopening the session fails the resume, which falls back to a new
+                  // conversation that receives the thread's history.
+                  yield* endSession(detail);
+                  return yield* protocolError(detail);
+                }
+              }
+              yield* beginTurn(turnInput, {
+                process,
+                kill: process.agy.kill,
+                cleanup: stopProcess(process),
+              });
+              promptSent = true;
+              yield* process.agy.send(text);
+            }),
+          )
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterTurnStartError({
+                  driver: DRIVER,
+                  threadId: turnInput.threadId,
+                  providerThreadId: turnInput.providerThread.id,
+                  runId: turnInput.runId,
+                  cause,
+                  ...(promptSent ? {} : { refusedBeforePrompt: true }),
+                }),
+            ),
+          );
+      };
+
       const runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
         instanceId: options.instanceId,
         driver: DRIVER,
@@ -851,108 +1193,13 @@ export const makeAntigravityCliAdapterV2 = Effect.fn("makeAntigravityCliAdapterV
                   }),
               ),
             ),
-        startTurn: (turnInput) => {
-          // Any failure before the send leaves the turn's staged context unsent.
-          let promptSent = false;
-          return permit
-            .withPermits(1)(
-              Effect.gen(function* () {
-                if (closed) return yield* protocolError("The Antigravity CLI session is closed");
-                yield* refusePlanMode(turnInput.runtimePolicy);
-                const conversationId = thread?.nativeThreadRef?.nativeId;
-                if (
-                  thread === undefined ||
-                  conversationId == null ||
-                  turnInput.providerThread.nativeThreadRef?.nativeId !== conversationId
-                ) {
-                  return yield* protocolError("The thread is not attached to this agy session");
-                }
-                if (active !== undefined) {
-                  return yield* protocolError("agy already has an active turn");
-                }
-                const skills = yield* options.discoverSkills(cwd);
-                const text = yield* providerMessageTextWithAttachmentPaths({
-                  text: rewriteAgySkillMentions(
-                    turnInput.message.text,
-                    new Set(skills.map((skill) => skill.name)),
-                    turnInput.inlineContextLength,
-                  ),
-                  attachments: turnInput.message.attachments,
-                  resolveAttachmentPath: host.resolveAttachmentPath,
-                  resolveExtractedTextPath: host.resolveExtractedTextPath,
-                });
-                if (text.trim().length === 0) return yield* protocolError("agy needs a message");
-                const launch = yield* launchFor(turnInput.modelSelection, turnInput.runtimePolicy);
-                let process = live;
-                if (
-                  process === undefined ||
-                  agyLaunchKey(process.launch) !== agyLaunchKey(launch)
-                ) {
-                  process = yield* startProcess(launch, conversationId);
-                  if (process.conversationId !== conversationId) {
-                    yield* stopProcess(process);
-                    const detail = `agy could not resume conversation ${conversationId}`;
-                    // Reopening the session fails the resume, which falls back to a new
-                    // conversation that receives the thread's history.
-                    yield* endSession(detail);
-                    return yield* protocolError(detail);
-                  }
-                }
-                const startedAt = yield* DateTime.now;
-                const nativeTurnId = `${thread.id}:attempt:${turnInput.attemptId}`;
-                const turn: ActiveTurn = {
-                  input: turnInput,
-                  process,
-                  providerTurn: {
-                    id: IdAllocator.derive.providerTurn({ driver: DRIVER, nativeTurnId }),
-                    providerThreadId: turnInput.providerThread.id,
-                    nodeId: turnInput.rootNodeId,
-                    runAttemptId: turnInput.attemptId,
-                    nativeTurnRef: nativeRef(nativeTurnId, "weak"),
-                    ordinal: turnInput.providerTurnOrdinal,
-                    status: "running",
-                    startedAt,
-                    completedAt: null,
-                  },
-                  steps: new Map(),
-                  ordinals: new Map(),
-                  nextOrdinal: turnInput.providerTurnOrdinal * 100 + 1,
-                  usage: undefined,
-                  interruptRequested: false,
-                  done: yield* Deferred.make<void>(),
-                };
-                thread = turnInput.providerThread;
-                active = turn;
-                session = { ...session, model: turnInput.modelSelection.model };
-                yield* emit({
-                  type: "provider_turn.updated",
-                  driver: DRIVER,
-                  threadId: turnInput.threadId,
-                  providerTurn: turn.providerTurn,
-                });
-                yield* updateThread({
-                  status: "active",
-                  firstRunOrdinal: thread.firstRunOrdinal ?? turnInput.runOrdinal,
-                  lastRunOrdinal: turnInput.runOrdinal,
-                });
-                yield* updateSession("running");
-                promptSent = true;
-                yield* process.agy.send(text);
-              }),
-            )
-            .pipe(
-              Effect.mapError(
-                (cause) =>
-                  new ProviderAdapter.ProviderAdapterTurnStartError({
-                    driver: DRIVER,
-                    threadId: turnInput.threadId,
-                    providerThreadId: turnInput.providerThread.id,
-                    runId: turnInput.runId,
-                    cause,
-                    ...(promptSent ? {} : { refusedBeforePrompt: true }),
-                  }),
-              ),
-            );
+        startTurn,
+        compactThread: (turnInput) => {
+          const { inlineContextLength: _inlineContextLength, ...rest } = turnInput;
+          return startTurn({
+            ...rest,
+            message: { ...turnInput.message, text: "/compact", attachments: [] },
+          });
         },
         steerTurn: (args) =>
           Effect.fail(
@@ -972,14 +1219,14 @@ export const makeAntigravityCliAdapterV2 = Effect.fn("makeAntigravityCliAdapterV
             turn.interruptRequested = true;
             // Retired before the kill, so a turn queued behind this one starts a new
             // process on the same conversation instead of writing to the dying one.
-            if (live === turn.process) live = undefined;
-            yield* turn.process.agy.kill;
+            if (turn.process !== undefined && live === turn.process) live = undefined;
+            yield* turn.kill;
             const stopped = yield* Deferred.await(turn.done).pipe(
               Effect.timeoutOption(STOP_TIMEOUT),
             );
             if (Option.isNone(stopped)) {
               yield* permit.withPermits(1)(
-                stopProcess(turn.process).pipe(Effect.andThen(finish(turn, "interrupted"))),
+                turn.cleanup.pipe(Effect.andThen(finish(turn, "interrupted"))),
               );
             }
           },
