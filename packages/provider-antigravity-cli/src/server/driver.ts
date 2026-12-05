@@ -9,7 +9,6 @@ import { TextGenerationError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -34,7 +33,6 @@ import { AntigravityCliSettings } from "../settings.ts";
 import { ANTIGRAVITY_CLI_PROVIDER, makeAntigravityCliAdapterV2 } from "./adapter.ts";
 import { discoverAgySkills } from "./skills.ts";
 import { buildInitialAntigravityCliSnapshot, checkAntigravityCliStatus } from "./status.ts";
-import { readAntigravityCliUsageLimits } from "./usageLimits.ts";
 
 const DRIVER = ANTIGRAVITY_CLI_PROVIDER;
 const decodeSettings = Schema.decodeSync(AntigravityCliSettings);
@@ -103,7 +101,6 @@ export const AntigravityCliDriver: ProviderDriver<AntigravityCliSettings, Antigr
         continuationGroupKey: continuationIdentity.continuationKey,
       });
 
-      const modelNameMapRef = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
       const snapshotSettings = yield* makeProviderSnapshotSettingsSource(settings);
       const snapshot = yield* makeManagedServerProvider<
         ProviderSnapshotSettings<AntigravityCliSettings>
@@ -114,18 +111,8 @@ export const AntigravityCliDriver: ProviderDriver<AntigravityCliSettings, Antigr
         haveSettingsChanged: haveProviderSnapshotSettingsChanged,
         initialSnapshot: (current) =>
           buildInitialAntigravityCliSnapshot(current.provider).pipe(Effect.map(stampIdentity)),
-        checkProvider: checkAntigravityCliStatus(settings, processEnvironment, {
-          onModelNameMap: (map) => Ref.set(modelNameMapRef, map),
-        }).pipe(
+        checkProvider: checkAntigravityCliStatus(settings, processEnvironment).pipe(
           Effect.map(stampIdentity),
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        ),
-        checkUsageLimits: Ref.get(modelNameMapRef).pipe(
-          Effect.flatMap((modelNameToSlug) =>
-            readAntigravityCliUsageLimits(settings.binaryPath, processEnvironment, {
-              modelNameToSlug,
-            }),
-          ),
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         ),
       }).pipe(

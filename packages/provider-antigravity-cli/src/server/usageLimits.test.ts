@@ -109,7 +109,14 @@ describe("parseAgyUsageLimits", () => {
 
       const flash = byId.get("gemini-flash-next");
       assert.isDefined(flash);
-      assert.isUndefined(flash.modelIds);
+      assert.deepEqual(flash.modelIds, []);
+
+      const unmapped = parseAgyUsageLimits(fixture, checkedAt);
+      assert.isDefined(unmapped);
+      assert.deepEqual(
+        unmapped.windows.find((window) => window.id === "gemini-next-v2")?.modelIds,
+        [],
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -292,6 +299,15 @@ describe("readAntigravityCliUsageLimits", () => {
       );
       assert.equal(limits.unavailable?.reason, "probeFailed");
       assert.equal(limits.unavailable?.message, "Antigravity CLI could not read usage limits.");
+
+      const nonZeroSpawner = ChildProcessSpawner.make(() =>
+        Effect.succeed(makeHandle({ stderr: "Error: quota service unavailable\n", exitCode: 1 })),
+      );
+      const nonZero = yield* readAntigravityCliUsageLimits("/fake/bin/agy", {}).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, nonZeroSpawner),
+      );
+      assert.equal(nonZero.unavailable?.reason, "probeFailed");
+      assert.equal(nonZero.unavailable?.message, "Antigravity CLI could not read usage limits.");
     }),
   );
 });

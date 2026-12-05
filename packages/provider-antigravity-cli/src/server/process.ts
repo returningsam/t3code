@@ -4,6 +4,7 @@
  *
  * @module provider-antigravity-cli/server/process
  */
+import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import type * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -44,6 +45,22 @@ export interface AgyProcess {
 
 const TERMINATION_GRACE = "2 seconds";
 const DIAGNOSTICS_MAX_CHARS = 2_000;
+
+export const runAgy = Effect.fn("AntigravityCli.runAgy")(function* (
+  command: string,
+  args: ReadonlyArray<string>,
+  environment: NodeJS.ProcessEnv,
+) {
+  const spawnCommand = yield* resolveSpawnCommand(command, args, { env: environment });
+  return yield* spawnAndCollect(
+    command,
+    ChildProcess.make(spawnCommand.command, spawnCommand.args, {
+      env: environment,
+      extendEnv: false,
+      shell: spawnCommand.shell,
+    }),
+  );
+});
 
 /** Spawns agy in the current scope; closing the scope terminates it. */
 export const spawnAgy = Effect.fnUntraced(function* (options: {

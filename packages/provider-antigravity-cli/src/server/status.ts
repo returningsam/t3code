@@ -5,12 +5,10 @@
  * @module provider-antigravity-cli/server/status
  */
 import type { ServerProviderModel } from "@t3tools/contracts";
-import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-import * as ChildProcess from "effect/process/ChildProcess";
 
 import {
   buildServerProvider,
@@ -18,11 +16,11 @@ import {
   parseCliVersionResult,
   providerModelsFromSettings,
   providerProbeEnvironment,
-  spawnAndCollect,
   type ProviderProbeResult,
   type ServerProviderDraft,
 } from "@t3tools/provider-core/server/snapshotProbe";
 import type { AntigravityCliSettings } from "../settings.ts";
+import { runAgy } from "./process.ts";
 import {
   AGY_DEFAULT_MODEL,
   AGY_SIGNED_OUT_MESSAGE,
@@ -77,22 +75,6 @@ const snapshot = (
   supportsTextGeneration: false,
 });
 
-const runAgy = Effect.fn("AntigravityCliStatus.runAgy")(function* (
-  command: string,
-  args: ReadonlyArray<string>,
-  environment: NodeJS.ProcessEnv,
-) {
-  const spawnCommand = yield* resolveSpawnCommand(command, args, { env: environment });
-  return yield* spawnAndCollect(
-    command,
-    ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-      env: environment,
-      extendEnv: false,
-      shell: spawnCommand.shell,
-    }),
-  );
-});
-
 export const buildInitialAntigravityCliSnapshot = (settings: AntigravityCliSettings) =>
   Effect.map(DateTime.now, (now) =>
     snapshot(settings, DateTime.formatIso(now), {
@@ -109,9 +91,6 @@ export const buildInitialAntigravityCliSnapshot = (settings: AntigravityCliSetti
 export const checkAntigravityCliStatus = Effect.fn("checkAntigravityCliStatus")(function* (
   settings: AntigravityCliSettings,
   environment: NodeJS.ProcessEnv,
-  options?: {
-    readonly onModelNameMap?: (map: ReadonlyMap<string, string>) => Effect.Effect<void>;
-  },
 ) {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   if (!settings.enabled) {
@@ -164,9 +143,6 @@ export const checkAntigravityCliStatus = Effect.fn("checkAntigravityCliStatus")(
   const models = listed?.code === 0 ? parseAgyModels(listed.stdout) : [];
   if (models.length > 0) {
     const modelNameToSlug = parseAgyModelNameMap(listed!.stdout);
-    if (options?.onModelNameMap) {
-      yield* options.onModelNameMap(modelNameToSlug);
-    }
     const usageLimits = yield* readAntigravityCliUsageLimits(command, probeEnvironment, {
       modelNameToSlug,
     });

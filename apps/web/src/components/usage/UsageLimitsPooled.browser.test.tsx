@@ -10,9 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 import "~/index.css";
 
 import { render } from "../../../test/render";
-import { barColor } from "./UsageLimits";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
-import { PROVIDER_PRESENTATION } from "./usageProviders";
 
 const checkedAt = "2026-10-25T16:00:00.000Z";
 
@@ -103,55 +101,5 @@ describe("UsageLimitsPooled next refill", () => {
       <UsageLimitsPooled presentations={presentations} now={Date.parse("2026-10-25T18:00:00Z")} />,
     );
     await expect.element(screen.getByText(/^↻ \+\d+%$/)).not.toBeInTheDocument();
-  });
-});
-
-describe("UsageLimitsPooled Antigravity CLI", () => {
-  it("renders Antigravity CLI quota windows and uses the Antigravity bar color", async () => {
-    const agyProvider: ServerProvider = {
-      instanceId: ProviderInstanceId.make("antigravityCli"),
-      driver: ProviderDriverKind.make("antigravityCli"),
-      displayName: "Antigravity CLI",
-      enabled: true,
-      installed: true,
-      version: "1.5.25",
-      status: "ready",
-      auth: { status: "authenticated" },
-      checkedAt,
-      models: [],
-      slashCommands: [],
-      skills: [],
-      usageLimits: {
-        checkedAt,
-        windows: [
-          {
-            id: "gemini-next-v2",
-            label: "Gemini Pro Next",
-            kind: "session",
-            usedPercent: 15,
-            windowDurationMins: 1200,
-            resetsAt: "2026-10-26T10:00:00.000Z",
-          },
-        ],
-      },
-    };
-    const presentations = new Map([
-      [
-        EnvironmentId.make("desk"),
-        {
-          entry: { target: { label: "Desk" } },
-          serverConfig: { providers: [agyProvider] },
-        },
-      ],
-    ]);
-
-    expect(barColor(agyProvider.driver)).toBe(PROVIDER_PRESENTATION.antigravity.color);
-
-    await using screen = await render(
-      <UsageLimitsPooled presentations={presentations} now={Date.parse(checkedAt)} />,
-    );
-    await expect.element(screen.getByRole("heading", { name: "Antigravity CLI" })).toBeVisible();
-    await expect.element(screen.getByText("Gemini Pro Next")).toBeVisible();
-    await expect.element(screen.getByText("85%", { exact: true }).first()).toBeVisible();
   });
 });

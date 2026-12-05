@@ -1,21 +1,17 @@
 import type { ServerProviderUsageLimits, ServerProviderUsageWindow } from "@t3tools/contracts";
-import {
-  providerProbeEnvironment,
-  spawnAndCollect,
-} from "@t3tools/provider-core/server/snapshotProbe";
+import { providerProbeEnvironment } from "@t3tools/provider-core/server/snapshotProbe";
 import {
   clampPercent,
   makeUnavailableUsageLimits,
   makeUsageLimits,
 } from "@t3tools/provider-core/server/usageLimits";
-import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import * as ChildProcess from "effect/process/ChildProcess";
 
+import { runAgy } from "./process.ts";
 import { AGY_SIGNED_OUT_MESSAGE, isAgySignedOutOutput } from "./protocol.ts";
 
 const USAGE_TIMEOUT_MS = 15_000;
@@ -107,9 +103,10 @@ function resolveGroupModelIds(
   exactMap: ReadonlyMap<string, string>,
   lowerMap: ReadonlyMap<string, string>,
 ): ReadonlyArray<string> | undefined {
-  if (!description || exactMap.size === 0) return undefined;
+  if (!description) return undefined;
   const match = /^Models within this group:\s*(.+)$/i.exec(description.trim());
   if (!match?.[1]) return undefined;
+  if (exactMap.size === 0) return [];
   const slugs = new Set<string>();
   for (const part of match[1].split(",")) {
     const name = part.trim();
@@ -117,7 +114,7 @@ function resolveGroupModelIds(
     const slug = exactMap.get(name) ?? lowerMap.get(name.toLowerCase());
     if (slug) slugs.add(slug);
   }
-  return slugs.size > 0 ? [...slugs] : undefined;
+  return [...slugs];
 }
 
 function uniqueWindowId(baseId: string, seenIds: Set<string>): string {
@@ -217,19 +214,10 @@ export const readAntigravityCliUsageLimits = Effect.fn("readAntigravityCliUsageL
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const probeEnvironment = providerProbeEnvironment(environment);
 
-  const result = yield* Effect.gen(function* () {
-    const spawnCommand = yield* resolveSpawnCommand(command, ["usage", "--json"], {
-      env: probeEnvironment,
-    });
-    return yield* spawnAndCollect(
-      command,
-      ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-        env: probeEnvironment,
-        extendEnv: false,
-        shell: spawnCommand.shell,
-      }),
-    );
-  }).pipe(Effect.timeoutOption(USAGE_TIMEOUT_MS), Effect.result);
+  const result = yield* runAgy(command, ["usage", "--json"], probeEnvironment).pipe(
+    Effect.timeoutOption(USAGE_TIMEOUT_MS),
+    Effect.result,
+  );
 
   if (Result.isFailure(result) || Option.isNone(result.success)) {
     return makeUnavailableUsageLimits({
