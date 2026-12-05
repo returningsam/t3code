@@ -5,10 +5,11 @@
  *
  * @module provider-antigravity-cli/server/driver
  */
-import { TextGenerationError } from "@t3tools/contracts";
+import { type ServerProviderSkill, TextGenerationError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -31,8 +32,13 @@ import {
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import { AntigravityCliSettings } from "../settings.ts";
 import { ANTIGRAVITY_CLI_PROVIDER, makeAntigravityCliAdapterV2 } from "./adapter.ts";
-import { discoverAgySkills } from "./skills.ts";
-import { buildInitialAntigravityCliSnapshot, checkAntigravityCliStatus } from "./status.ts";
+import { DEFAULT_AGY_CLI_COMMAND_NAMES, buildAgyCliCommandNames } from "./protocol.ts";
+import { discoverAgySkills, discoverAgySkillsFromCli } from "./skills.ts";
+import {
+  buildInitialAntigravityCliSnapshot,
+  checkAntigravityCliStatus,
+  checkAntigravityCliUsageLimits,
+} from "./status.ts";
 
 const DRIVER = ANTIGRAVITY_CLI_PROVIDER;
 const decodeSettings = Schema.decodeSync(AntigravityCliSettings);
@@ -83,12 +89,37 @@ export const AntigravityCliDriver: ProviderDriver<AntigravityCliSettings, Antigr
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const processEnvironment = yield* mergeProviderInstanceEnvironment(environment);
-      const discoverSkills = (cwd: string) =>
+      const settings = { ...config, enabled } satisfies AntigravityCliSettings;
+      const cliCommandNamesRef = yield* Ref.make(DEFAULT_AGY_CLI_COMMAND_NAMES);
+      const cachedSkillsByCwd = new Map<string, ReadonlyArray<ServerProviderSkill>>();
+      const discoverFilesystemSkills = (cwd: string) =>
         discoverAgySkills(cwd, processEnvironment).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
         );
-      const settings = { ...config, enabled } satisfies AntigravityCliSettings;
+      const discoverSnapshotSkills = (cwd: string) =>
+        discoverAgySkillsFromCli({
+          binaryPath: settings.binaryPath,
+          cwd,
+          environment: processEnvironment,
+        }).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(Path.Path, path),
+          Effect.filterOrElse(
+            (cliSkills): cliSkills is ReadonlyArray<ServerProviderSkill> => cliSkills !== undefined,
+            () => discoverFilesystemSkills(cwd),
+          ),
+          Effect.tap((skills) =>
+            Effect.sync(() => {
+              cachedSkillsByCwd.set(cwd, skills);
+            }),
+          ),
+        );
+      const discoverTurnSkills = (cwd: string) =>
+        Effect.suspend(() => {
+          const cached = cachedSkillsByCwd.get(cwd);
+          return cached !== undefined ? Effect.succeed(cached) : discoverFilesystemSkills(cwd);
+        });
       const continuationIdentity = defaultProviderContinuationIdentity({
         driverKind: DRIVER,
         instanceId,
@@ -111,8 +142,14 @@ export const AntigravityCliDriver: ProviderDriver<AntigravityCliSettings, Antigr
         haveSettingsChanged: haveProviderSnapshotSettingsChanged,
         initialSnapshot: (current) =>
           buildInitialAntigravityCliSnapshot(current.provider).pipe(Effect.map(stampIdentity)),
-        checkProvider: checkAntigravityCliStatus(settings, processEnvironment).pipe(
+        checkProvider: checkAntigravityCliStatus(settings, processEnvironment, {
+          onHelpCommands: (commands) =>
+            Ref.set(cliCommandNamesRef, buildAgyCliCommandNames(commands)),
+        }).pipe(
           Effect.map(stampIdentity),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        ),
+        checkUsageLimits: checkAntigravityCliUsageLimits(settings, processEnvironment).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         ),
       }).pipe(
@@ -132,7 +169,9 @@ export const AntigravityCliDriver: ProviderDriver<AntigravityCliSettings, Antigr
         settings,
         environment: processEnvironment,
         models: snapshot.getSnapshot.pipe(Effect.map((current) => current.models)),
-        discoverSkills,
+        discoverSkills: discoverTurnSkills,
+        cliCommandNames: Ref.get(cliCommandNamesRef),
+        onUsageLimits: snapshot.applyUsageLimits,
       });
 
       return {
@@ -145,7 +184,7 @@ export const AntigravityCliDriver: ProviderDriver<AntigravityCliSettings, Antigr
         snapshot,
         snapshotForCwd: (cwd: string) =>
           enabled
-            ? Effect.all([snapshot.getSnapshot, discoverSkills(cwd)]).pipe(
+            ? Effect.all([snapshot.getSnapshot, discoverSnapshotSkills(cwd)]).pipe(
                 Effect.map(([machineSnapshot, skills]) => ({ ...machineSnapshot, skills })),
               )
             : snapshot.getSnapshot,

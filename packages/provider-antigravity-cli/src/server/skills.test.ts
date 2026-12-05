@@ -3,8 +3,27 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { discoverAgySkills, rewriteAgySkillMentions } from "./skills.ts";
+import {
+  discoverAgySkills,
+  discoverAgySkillsFromCli,
+  parseAgySkillsJson,
+  rewriteAgySkillMentions,
+} from "./skills.ts";
+
+const encoder = new TextEncoder();
+
+const readFixture = (name: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    return yield* fileSystem.readFileString(
+      yield* path.fromFileUrl(new URL(`./fixtures/${name}`, import.meta.url)),
+    );
+  });
 
 const writeSkill = Effect.fnUntraced(function* (directory: string, frontmatter: string) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -29,6 +48,7 @@ describe("discoverAgySkills", () => {
         path.join(config, "skills", "herd-review"),
         "name: herd-review\ndescription: >\n  Review a change\n  with subagents.",
       );
+      yield* writeSkill(path.join(home, ".agents", "skills", "global-agent"), "name: global-agent");
       yield* writeSkill(path.join(cwd, ".agents", "skills", "herd-review"), "name: herd-review");
       yield* writeSkill(path.join(cwd, ".agents", "skills", "release"), "description: Ship it");
       yield* fileSystem.makeDirectory(path.join(cwd, ".agents", "skills", "notes"));
@@ -48,6 +68,7 @@ describe("discoverAgySkills", () => {
       assert.deepEqual(
         skills.map((skill) => [skill.name, skill.scope, skill.description]),
         [
+          ["global-agent", "user", undefined],
           ["herd-review", "user", "Review a change with subagents."],
           ["release", "project", "Ship it"],
           ["wt:setup", "user", undefined],
@@ -91,4 +112,90 @@ describe("rewriteAgySkillMentions", () => {
       `/herd-review /wt:pr ${context}fix it with /herd-review`,
     );
   });
+
+  it("works alongside leading prompt-level slash commands", () => {
+    assert.equal(
+      rewriteAgySkillMentions("/goal $herd-review fix the bug", skills),
+      "/goal /herd-review fix the bug",
+    );
+    assert.equal(
+      rewriteAgySkillMentions("/compact keep $unslop notes", skills),
+      "/unslop /compact keep /unslop notes",
+    );
+  });
+});
+
+describe("parseAgySkillsJson and discoverAgySkillsFromCli", () => {
+  it.effect("parses built-in, user, project, plugin, and user-only skills from CLI JSON", () =>
+    Effect.gen(function* () {
+      const skills = yield* parseAgySkillsJson(
+        yield* readFixture("skills.json"),
+        "/workspace/project",
+      );
+      assert.deepEqual(
+        skills?.map((skill) => [skill.name, skill.scope, skill.userInvocationOnly]),
+        [
+          ["antigravity-guide", "system", undefined],
+          ["herd-review", "user", undefined],
+          ["release", "project", true],
+          ["wt:pr", "user", undefined],
+        ],
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "returns skills from agy -p /skills --output-format json and undefined on failure",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* readFixture("skills.json");
+        const okSpawner = ChildProcessSpawner.make(() =>
+          Effect.succeed(
+            ChildProcessSpawner.makeHandle({
+              pid: ChildProcessSpawner.ProcessId(999_999_997),
+              exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+              isRunning: Effect.succeed(false),
+              kill: () => Effect.void,
+              unref: Effect.succeed(Effect.void),
+              stdin: Sink.drain,
+              stdout: Stream.succeed(encoder.encode(fixture)),
+              stderr: Stream.empty,
+              all: Stream.empty,
+              getInputFd: () => Sink.drain,
+              getOutputFd: () => Stream.empty,
+            }),
+          ),
+        );
+        const discovered = yield* discoverAgySkillsFromCli({
+          binaryPath: "/fake/bin/agy",
+          cwd: "/workspace/project",
+          environment: {},
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, okSpawner));
+        assert.equal(discovered?.length, 4);
+
+        const failSpawner = ChildProcessSpawner.make(() =>
+          Effect.succeed(
+            ChildProcessSpawner.makeHandle({
+              pid: ChildProcessSpawner.ProcessId(999_999_996),
+              exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
+              isRunning: Effect.succeed(false),
+              kill: () => Effect.void,
+              unref: Effect.succeed(Effect.void),
+              stdin: Sink.drain,
+              stdout: Stream.empty,
+              stderr: Stream.succeed(encoder.encode("unknown command\n")),
+              all: Stream.empty,
+              getInputFd: () => Sink.drain,
+              getOutputFd: () => Stream.empty,
+            }),
+          ),
+        );
+        const fallback = yield* discoverAgySkillsFromCli({
+          binaryPath: "/fake/bin/agy",
+          cwd: "/workspace/project",
+          environment: {},
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, failSpawner));
+        assert.isUndefined(fallback);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

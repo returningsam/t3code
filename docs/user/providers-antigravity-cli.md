@@ -28,14 +28,36 @@ or thread titles.
 In a [project with several folders](./multi-repo-projects.md), agy works only in the thread's
 working folder.
 
+## Slash commands
+
+The composer offers two groups of agy slash commands:
+
+- **Conversation commands** (`/compact`, `/goal`, `/plan`, `/grill-me`, `/learn`, `/schedule`,
+  `/browser`) run inside the active agy conversation. Thread compaction uses `/compact`.
+- **CLI utility commands** (`/usage`, `/credits`, `/changelog`, `/skills`, `/agents`, `/hooks`,
+  `/permissions`, `/plugin`, `/config`, `/effort`, `/help`, plus aliases `/quota` and `/settings`)
+  run as standalone agy commands and return their output in the thread without interrupting the
+  conversation.
+
+T3 Code handles `/model`, `/clear`, and `/btw` natively in the composer. Terminal-only agy
+commands (`/statusline`, `/context`, `/title`, `/diff`, `/codesearch`, `/artifact`, `/copy`,
+`/keybindings`, `/tasks`, `/resume`, `/rewind`, `/fork`, `/rename`, `/add-dir`, `/open`,
+`/feedback`, `/voice`, `/remote-control`, `/mcp`, `/logout`, `/exit`) are not bridged.
+
 ## Skills
 
-The composer lists the skills agy loads: `~/.gemini/config/skills`,
-`~/.gemini/antigravity-cli/skills`, the project's `.gemini/skills`, `.agents/skills`, and
-`.agent/skills`, and the skills of enabled plugins in `~/.gemini/config/plugins`, named
-`<plugin>:<skill>`. See [commands and skills](./composer.md#commands-and-skills) for invoking
-them. agy loads a skill only when its `/name` opens the message, so T3 Code moves the skills you
-pick to the front when it sends.
+The composer lists the skills agy loads for the thread's folder: built-in skills, user skills
+(`~/.gemini/config/skills`, `~/.gemini/antigravity-cli/skills`, `~/.agents/skills`), project
+skills (`.gemini/skills`, `.agents/skills`, `.agent/skills`), and the skills of enabled plugins
+in `~/.gemini/config/plugins`, named `<plugin>:<skill>`. See
+[commands and skills](./composer.md#commands-and-skills) for invoking them. agy loads a skill
+only when its `/name` opens the message, so T3 Code moves the skills you pick to the front when
+it sends.
+
+## Quota and usage limits
+
+T3 Code reads agy's model quota limits and shows them in the Usage Limits view and
+`/usage-limits`. Running `/usage` or `/quota` in a thread also refreshes those limits.
 
 ## Permissions
 
