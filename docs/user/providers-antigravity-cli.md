@@ -9,7 +9,7 @@ use [Antigravity](./providers-antigravity.md) instead.
 
 1. Install the [Antigravity CLI](https://antigravity.google) on the machine that runs the
    T3 Code server. Run `agy` in a terminal there and sign in.
-2. Open **Settings -> Providers**, choose that environment, and enable **Antigravity CLI**.
+2. Open **Settings → Providers**, choose that environment, and enable **Antigravity CLI**.
 
 T3 Code requires agy 1.5.1 or newer for ACP support. Set **Binary path** if agy is not on the
 server's `PATH`. If the provider reports that agy is not signed in, run `agy` in a terminal on
@@ -23,7 +23,7 @@ model that agy lists at several effort levels appears once, with an effort picke
 Each thread is one agy conversation. T3 Code resumes it after a server restart, a model
 change, or **Stop**. Threads support live prompt steering, structured questions, subagents,
 native image and file attachments, T3 Code's MCP tools, and
-[projects with several folders](./multi-repo-projects.md).
+[projects with several folders](./multi-repo-projects.md) via ACP additional directories.
 
 T3 Code's Plan mode toggle and conversation rollback are unavailable on this provider, and
 this provider does not generate commit messages, pull request text, or thread titles.
@@ -57,7 +57,7 @@ it sends.
 
 ## Quota and usage limits
 
-T3 Code reads agy's model quota limits and shows them in [Usage -> Limits](./usage.md#subscription-limits) and
+T3 Code reads agy's model quota limits and shows them in [Usage → Limits](./usage.md#subscription-limits) and
 `/usage-limits`. Running `/usage` or `/quota` in a thread also refreshes those limits.
 
 ## Permissions
@@ -69,5 +69,6 @@ Antigravity CLI supports interactive approval prompts and all four
   not already allow.
 - **Auto-accept edits** allows file edits and T3 Code's MCP tools, and asks for other actions.
 - **Auto** lets agy review actions and asks for approval when review requires it, while
-  allowing T3 Code's MCP tools.
+  allowing T3 Code's MCP tools. If an account does not advertise native Auto mode, Auto falls
+  back to Supervised approval prompts.
 - **Full access** allows every action without approval prompts.

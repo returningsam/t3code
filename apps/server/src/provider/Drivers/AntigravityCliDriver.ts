@@ -86,8 +86,13 @@ export const AntigravityCliDriver = makeAntigravityCliDriver<
       processEnvironment,
       yield* HostProcess.HomeDirectory,
     );
+    const configuredGeminiHome = processEnvironment.GEMINI_HOME?.trim();
     const profileDirectory =
-      processEnvironment.GEMINI_HOME?.trim() || path.join(userHome, ".gemini");
+      configuredGeminiHome !== undefined && path.isAbsolute(configuredGeminiHome)
+        ? configuredGeminiHome
+        : userHome.length > 0
+          ? path.join(userHome, ".gemini")
+          : undefined;
     const customModelSlugs = new Set(
       settings.customModels.map((entry) => (typeof entry === "string" ? entry : entry.slug)),
     );
@@ -102,11 +107,7 @@ export const AntigravityCliDriver = makeAntigravityCliDriver<
           : { ...processEnvironment, ...threadEnvironment };
       const spawn = {
         command: settings.binaryPath,
-        args: [
-          "acp",
-          "--stdio",
-          ...(runtimeInput.extraRoots ?? []).flatMap((dir) => ["--add-dir", dir]),
-        ],
+        args: ["acp", "--stdio"],
         cwd: runtimeInput.cwd,
         env: mergedEnv,
         extendEnv: false as const,
@@ -119,28 +120,32 @@ export const AntigravityCliDriver = makeAntigravityCliDriver<
         spawn,
       }).pipe(Effect.provideService(SecureRandom.SecureRandom, random));
 
-      const startCompatible = Effect.fn("AntigravityCliDriver.startCompatible")(function* () {
-        const version = (yield* runtime.initialize()).agentInfo?.version;
-        if (version && !antigravityServesT3Code(version)) {
-          const refused = new ProviderSetupError({
-            instanceId,
-            operation: "runtime",
-            detail: `Antigravity CLI ${version} does not support ACP for T3 Code. Update agy to ${OPEN_MODEL_ACCESS_RELEASE.join(".")} or newer, then retry.`,
-          });
-          return yield* new AcpErrors.AcpTransportError({ detail: refused.detail, cause: refused });
-        }
-        return yield* runtime.start().pipe(
-          Effect.mapError((cause) =>
-            isSignedOutCause(cause)
-              ? new AcpErrors.AcpRequestError({
-                  code: -32000,
-                  errorMessage: AGY_SIGNED_OUT_MESSAGE,
-                  cause,
-                })
-              : cause,
-          ),
-        );
-      });
+      const startCompatible = Effect.fn("AntigravityCliDriver.startCompatible")(
+        function* () {
+          const version = (yield* runtime.initialize()).agentInfo?.version;
+          if (version && !antigravityServesT3Code(version)) {
+            const refused = new ProviderSetupError({
+              instanceId,
+              operation: "runtime",
+              detail: `Antigravity CLI ${version} does not support ACP for T3 Code. Update agy to ${OPEN_MODEL_ACCESS_RELEASE.join(".")} or newer, then retry.`,
+            });
+            return yield* new AcpErrors.AcpTransportError({
+              detail: refused.detail,
+              cause: refused,
+            });
+          }
+          return yield* runtime.start();
+        },
+        Effect.mapError((cause) =>
+          isSignedOutCause(cause)
+            ? new AcpErrors.AcpRequestError({
+                code: -32000,
+                errorMessage: AGY_SIGNED_OUT_MESSAGE,
+                cause,
+              })
+            : cause,
+        ),
+      );
 
       return {
         ...runtime,
@@ -157,12 +162,45 @@ export const AntigravityCliDriver = makeAntigravityCliDriver<
     const applyModelSelection: NonNullable<AntigravityAdapterV2Options["applyModelSelection"]> =
       Effect.fn("AntigravityCliDriver.applyModelSelection")(function* ({
         runtime,
+        startResult,
         modelSelection,
       }) {
         const configOptions = yield* runtime.getConfigOptions;
         const modelConfig = configOptions.find((option) => option.id === "model");
         const current = modelConfig?.type === "select" ? modelConfig.currentValue : undefined;
         if (modelSelection.model === AGY_DEFAULT_MODEL) {
+          const initialConfigOptions = startResult.sessionSetupResult.configOptions ?? [];
+          const initialModelConfig = initialConfigOptions.find((option) => option.id === "model");
+          const initialModel =
+            initialModelConfig?.type === "select" ? initialModelConfig.currentValue : undefined;
+          const initialThinking = antigravityThinkingConfig(initialConfigOptions);
+          if (initialModel !== undefined && current !== initialModel) {
+            yield* runtime.setModel(initialModel);
+            const updatedConfigOptions = yield* runtime.getConfigOptions;
+            const thinking = antigravityThinkingConfig(updatedConfigOptions);
+            if (thinking !== undefined && initialThinking?.currentValue !== undefined) {
+              const thinkingValues = thinking.options.flatMap((entry) =>
+                "value" in entry ? [entry.value] : entry.options.map((option) => option.value),
+              );
+              if (
+                thinkingValues.includes(initialThinking.currentValue) &&
+                initialThinking.currentValue !== thinking.currentValue
+              ) {
+                yield* runtime.setConfigOption(thinking.id, initialThinking.currentValue).pipe(
+                  Effect.catchIf(
+                    (cause) => isAcpRequestError(cause) && cause.code === -32602,
+                    (cause) =>
+                      Effect.logWarning("Antigravity CLI rejected thinking level.", {
+                        model: initialModel,
+                        effort: initialThinking.currentValue,
+                        cause,
+                      }),
+                  ),
+                );
+              }
+            }
+            return initialModel;
+          }
           return current;
         }
 
@@ -225,7 +263,7 @@ export const AntigravityCliDriver = makeAntigravityCliDriver<
           (current) => current.slashCommands?.some((command) => command.name === "goal") === true,
         ),
       ),
-      profileDirectory,
+      ...(profileDirectory === undefined ? {} : { profileDirectory }),
       appDataDirName: "antigravity-cli",
       ownedModelOptionIds: [AGY_EFFORT_OPTION],
       applyModelSelection,

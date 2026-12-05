@@ -68,6 +68,12 @@ const logPath = process.env.FAKE_AGY_LOG;
 const args = process.argv.slice(2);
 const version = process.env.FAKE_AGY_VERSION || "1.5.25";
 const authRequired = process.env.FAKE_AGY_AUTH_REQUIRED === "1";
+const initAuthError = process.env.FAKE_AGY_INIT_AUTH_ERROR === "1";
+const rejectThoughtLevel = process.env.FAKE_AGY_REJECT_THOUGHT_LEVEL === "1";
+const promptErrorCode = process.env.FAKE_AGY_PROMPT_ERROR_CODE
+  ? Number(process.env.FAKE_AGY_PROMPT_ERROR_CODE)
+  : undefined;
+const promptErrorMessage = process.env.FAKE_AGY_PROMPT_ERROR_MESSAGE || "Prompt failed";
 const askT3McpPermission = process.env.FAKE_AGY_ASK_T3_MCP === "1";
 
 function log(entry) {
@@ -262,6 +268,14 @@ rl.on("line", (line) => {
   }
 
   if (msg.method === "initialize") {
+    if (initAuthError) {
+      send({
+        jsonrpc: "2.0",
+        id: msg.id,
+        error: { code: -32000, message: "Please sign in first." },
+      });
+      return;
+    }
     send({
       jsonrpc: "2.0",
       id: msg.id,
@@ -272,7 +286,7 @@ rl.on("line", (line) => {
           loadSession: true,
           mcpCapabilities: { http: true },
           promptCapabilities: { image: true, audio: true, embeddedContext: true },
-          sessionCapabilities: { resume: {} },
+          sessionCapabilities: { resume: {}, additionalDirectories: {} },
         },
         authMethods: [{ id: "oauth-personal", name: "Log in with Google" }],
       },
@@ -321,6 +335,14 @@ rl.on("line", (line) => {
   }
 
   if (msg.method === "session/set_config_option") {
+    if (msg.params.configId === "thought_level" && rejectThoughtLevel) {
+      send({
+        jsonrpc: "2.0",
+        id: msg.id,
+        error: { code: -32602, message: "Unsupported thought level" },
+      });
+      return;
+    }
     if (msg.params.configId === "model") currentModel = msg.params.value;
     if (msg.params.configId === "thought_level") currentThought = msg.params.value;
     send({ jsonrpc: "2.0", id: msg.id, result: { configOptions: configOptions() } });
@@ -334,6 +356,14 @@ rl.on("line", (line) => {
   }
 
   if (msg.method === "session/prompt") {
+    if (promptErrorCode !== undefined) {
+      send({
+        jsonrpc: "2.0",
+        id: msg.id,
+        error: { code: promptErrorCode, message: promptErrorMessage },
+      });
+      return;
+    }
     const finishPrompt = () => {
       send({
         jsonrpc: "2.0",
@@ -387,6 +417,9 @@ const makeHarness = Effect.fn("makeAntigravityCliDriverHarness")(function* (
   options: {
     readonly version?: string;
     readonly authRequired?: boolean;
+    readonly initAuthError?: boolean;
+    readonly rejectThoughtLevel?: boolean;
+    readonly promptError?: { readonly code: number; readonly message: string };
     readonly askT3McpPermission?: boolean;
     readonly customModels?: ReadonlyArray<string>;
   } = {},
@@ -413,6 +446,14 @@ const makeHarness = Effect.fn("makeAntigravityCliDriverHarness")(function* (
       `export FAKE_AGY_LOG=${shellQuote(logPath)}`,
       `export FAKE_AGY_VERSION=${shellQuote(options.version ?? "1.5.25")}`,
       ...(options.authRequired ? ["export FAKE_AGY_AUTH_REQUIRED=1"] : []),
+      ...(options.initAuthError ? ["export FAKE_AGY_INIT_AUTH_ERROR=1"] : []),
+      ...(options.rejectThoughtLevel ? ["export FAKE_AGY_REJECT_THOUGHT_LEVEL=1"] : []),
+      ...(options.promptError === undefined
+        ? []
+        : [
+            `export FAKE_AGY_PROMPT_ERROR_CODE=${options.promptError.code}`,
+            `export FAKE_AGY_PROMPT_ERROR_MESSAGE=${shellQuote(options.promptError.message)}`,
+          ]),
       ...(options.askT3McpPermission ? ["export FAKE_AGY_ASK_T3_MCP=1"] : []),
       `exec ${shellQuote(nodePath)} ${shellQuote(scriptPath)} "$@"`,
     ].join("\n") + "\n",
@@ -546,7 +587,7 @@ const layerTest = ProviderHostLive.layer.pipe(
 
 it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
   it.effect.skipIf(windowsHost)(
-    "spawns agy acp --stdio with --add-dir, skips authenticate, preserves env, rewrites $skills, passes HTTP MCP, and runs /usage without ACP",
+    "spawns agy acp --stdio with additionalDirectories, skips authenticate, preserves env, rewrites $skills, passes HTTP MCP, restores default model, and runs /usage without ACP",
     () =>
       Effect.gen(function* () {
         const h = yield* makeHarness({ askT3McpPermission: true });
@@ -625,13 +666,29 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
           Stream.runDrain,
         );
 
+        // Switch back to AGY_DEFAULT_MODEL and verify the session's initial default model is restored.
+        yield* session.startTurn(
+          yield* h.makeTurnInput({
+            threadId,
+            providerThread,
+            text: "back to default",
+            runOrdinal: 3,
+            modelSelection: defaultSelection,
+            runtimePolicy,
+          }),
+        );
+        yield* session.events.pipe(
+          Stream.takeUntil((event) => event.type === "turn.terminal"),
+          Stream.runDrain,
+        );
+
         // Run one-shot /usage and verify quota limits refresh without sending to ACP.
         yield* session.startTurn(
           yield* h.makeTurnInput({
             threadId,
             providerThread,
             text: "/usage",
-            runOrdinal: 3,
+            runOrdinal: 4,
             modelSelection: opusMax,
             runtimePolicy,
           }),
@@ -651,7 +708,7 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
         const acpSpawn = entries.find(
           (entry) => entry.kind === "spawn" && entry.args?.[0] === "acp",
         );
-        expect(acpSpawn?.args).toEqual(["acp", "--stdio", "--add-dir", h.extraRoot]);
+        expect(acpSpawn?.args).toEqual(["acp", "--stdio"]);
         expect(acpSpawn?.env?.GEMINI_API_KEY).toBe("user-owned-key");
         expect(acpSpawn?.env?.CUSTOM_USER_VAR).toBe("preserved-value");
 
@@ -663,6 +720,7 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
         const newSessionRpc = entries.find(
           (entry) => entry.kind === "rpc" && entry.method === "session/new",
         );
+        expect(newSessionRpc?.params?.additionalDirectories).toEqual([h.extraRoot]);
         const mcpServers = (newSessionRpc?.params?.mcpServers ?? []) as ReadonlyArray<{
           readonly type?: string;
         }>;
@@ -681,20 +739,20 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
         const promptRpcs = entries.filter(
           (entry) => entry.kind === "rpc" && entry.method === "session/prompt",
         );
-        expect(promptRpcs).toHaveLength(2);
+        expect(promptRpcs).toHaveLength(3);
         const firstPromptText = JSON.stringify(promptRpcs[0]?.params?.prompt ?? []);
         expect(firstPromptText).toContain("/builtin-guide Use /builtin-guide please");
 
-        // Named model + effort applied model and thought_level.
-        expect(
-          entries.some(
+        // Named model + effort applied model and thought_level, and switching back to default restored gemini-3.8-flash.
+        const modelSetValues = entries
+          .filter(
             (entry) =>
               entry.kind === "rpc" &&
               entry.method === "session/set_config_option" &&
-              entry.params?.configId === "model" &&
-              entry.params?.value === "opus-5.5",
-          ),
-        ).toBe(true);
+              entry.params?.configId === "model",
+          )
+          .map((entry) => entry.params?.value);
+        expect(modelSetValues).toEqual(["opus-5.5", "gemini-3.8-flash"]);
         expect(
           entries.some(
             (entry) =>
@@ -828,5 +886,186 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
         expect(String(result.failure.cause)).toContain("1.5.1");
       }
     }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "remaps initialize() signed-out errors to AGY_SIGNED_OUT_MESSAGE",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ initAuthError: true });
+        const threadId = ThreadId.make("thread-agy-cli-init-auth");
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          cwd: h.cwd,
+        });
+        const selection = { instanceId: h.instanceId, model: AGY_DEFAULT_MODEL };
+        const result = yield* Effect.result(
+          h.instance.orchestrationAdapter.openSession({
+            threadId,
+            providerSessionId: ProviderSessionId.make("session-agy-cli-init-auth"),
+            modelSelection: selection,
+            runtimePolicy,
+          }),
+        );
+        expect(Result.isFailure(result)).toBe(true);
+        if (Result.isFailure(result)) {
+          expect(result.failure._tag).toBe("ProviderAdapterOpenSessionError");
+          expect(
+            result.failure._tag === "ProviderAdapterOpenSessionError"
+              ? result.failure.requiresSignIn
+              : undefined,
+          ).toBe(true);
+          expect(String(result.failure.cause)).toContain(AGY_SIGNED_OUT_MESSAGE);
+        }
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "catches rejected thought_level (-32602) without failing the turn",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ rejectThoughtLevel: true });
+        yield* h.instance.snapshot.refresh;
+        const threadId = ThreadId.make("thread-agy-cli-thought-reject");
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          cwd: h.cwd,
+        });
+        const opusMax = {
+          instanceId: h.instanceId,
+          model: "opus-5.5",
+          options: [{ id: "effort", value: "max" }],
+        };
+        const session = yield* h.instance.orchestrationAdapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("session-agy-cli-thought-reject"),
+          modelSelection: opusMax,
+          runtimePolicy,
+        });
+        const providerThread = yield* session.ensureThread({
+          threadId,
+          modelSelection: opusMax,
+          runtimePolicy,
+        });
+        yield* session.startTurn(
+          yield* h.makeTurnInput({
+            threadId,
+            providerThread,
+            text: "continue anyway",
+            runOrdinal: 1,
+            modelSelection: opusMax,
+            runtimePolicy,
+          }),
+        );
+        const events = yield* session.events.pipe(
+          Stream.takeUntil((event) => event.type === "turn.terminal"),
+          Stream.runCollect,
+        );
+        const terminal = events.find((event) => event.type === "turn.terminal");
+        expect(terminal?.type === "turn.terminal" ? terminal.status : undefined).toBe("completed");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "maps session/prompt errors via promptFailure (auth -32000 vs generic provider_error)",
+    () =>
+      Effect.gen(function* () {
+        const authHarness = yield* makeHarness({
+          promptError: { code: -32000, message: "Authentication required" },
+        });
+        const authThreadId = ThreadId.make("thread-agy-cli-prompt-auth");
+        const authPolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          cwd: authHarness.cwd,
+        });
+        const authSelection = { instanceId: authHarness.instanceId, model: AGY_DEFAULT_MODEL };
+        const authSession = yield* authHarness.instance.orchestrationAdapter.openSession({
+          threadId: authThreadId,
+          providerSessionId: ProviderSessionId.make("session-agy-cli-prompt-auth"),
+          modelSelection: authSelection,
+          runtimePolicy: authPolicy,
+        });
+        const authProviderThread = yield* authSession.ensureThread({
+          threadId: authThreadId,
+          modelSelection: authSelection,
+          runtimePolicy: authPolicy,
+        });
+        yield* authSession.startTurn(
+          yield* authHarness.makeTurnInput({
+            threadId: authThreadId,
+            providerThread: authProviderThread,
+            text: "hi",
+            runOrdinal: 1,
+            modelSelection: authSelection,
+            runtimePolicy: authPolicy,
+          }),
+        );
+        const authEvents = yield* authSession.events.pipe(
+          Stream.takeUntil((event) => event.type === "turn.terminal"),
+          Stream.runCollect,
+        );
+        const authTerminal = authEvents.find((event) => event.type === "turn.terminal");
+        expect(authTerminal?.type === "turn.terminal" ? authTerminal.status : undefined).toBe(
+          "failed",
+        );
+        expect(
+          authTerminal?.type === "turn.terminal" ? authTerminal.failure?.class : undefined,
+        ).toBe("permission_error");
+        expect(
+          authTerminal?.type === "turn.terminal" ? authTerminal.failure?.message : undefined,
+        ).toBe(AGY_SIGNED_OUT_MESSAGE);
+
+        const errHarness = yield* makeHarness({
+          promptError: { code: -32603, message: "Backend exploded" },
+        });
+        const errThreadId = ThreadId.make("thread-agy-cli-prompt-err");
+        const errPolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          cwd: errHarness.cwd,
+        });
+        const errSelection = { instanceId: errHarness.instanceId, model: AGY_DEFAULT_MODEL };
+        const errSession = yield* errHarness.instance.orchestrationAdapter.openSession({
+          threadId: errThreadId,
+          providerSessionId: ProviderSessionId.make("session-agy-cli-prompt-err"),
+          modelSelection: errSelection,
+          runtimePolicy: errPolicy,
+        });
+        const errProviderThread = yield* errSession.ensureThread({
+          threadId: errThreadId,
+          modelSelection: errSelection,
+          runtimePolicy: errPolicy,
+        });
+        yield* errSession.startTurn(
+          yield* errHarness.makeTurnInput({
+            threadId: errThreadId,
+            providerThread: errProviderThread,
+            text: "hi",
+            runOrdinal: 1,
+            modelSelection: errSelection,
+            runtimePolicy: errPolicy,
+          }),
+        );
+        const errEvents = yield* errSession.events.pipe(
+          Stream.takeUntil((event) => event.type === "turn.terminal"),
+          Stream.runCollect,
+        );
+        const errTerminal = errEvents.find((event) => event.type === "turn.terminal");
+        expect(errTerminal?.type === "turn.terminal" ? errTerminal.status : undefined).toBe(
+          "failed",
+        );
+        expect(errTerminal?.type === "turn.terminal" ? errTerminal.failure?.class : undefined).toBe(
+          "provider_error",
+        );
+        expect(errTerminal?.type === "turn.terminal" ? errTerminal.failure?.code : undefined).toBe(
+          "-32603",
+        );
+        expect(
+          errTerminal?.type === "turn.terminal" ? errTerminal.failure?.message : undefined,
+        ).toBe("Backend exploded");
+      }).pipe(Effect.scoped),
   );
 });

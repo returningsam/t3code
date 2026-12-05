@@ -53,8 +53,20 @@ const VERSION_TIMEOUT_MS = 4_000;
 const MODELS_TIMEOUT_MS = 15_000;
 const HELP_TIMEOUT_MS = 10_000;
 const USAGE_TIMEOUT_MS = 10_000;
+const MIN_ACP_VERSION = [1, 5, 1] as const;
 const UNSUPPORTED_USAGE_PATTERN =
   /unknown (?:sub)?command|unknown flag|flag provided but not defined|unrecognized/i;
+
+function isSupportedAgyAcpVersion(version: string | null): boolean {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version?.trim() ?? "");
+  if (match === null) return true;
+  const parsed = [Number(match[1]), Number(match[2]), Number(match[3])];
+  for (let index = 0; index < MIN_ACP_VERSION.length; index += 1) {
+    const diff = (parsed[index] ?? 0) - MIN_ACP_VERSION[index]!;
+    if (diff !== 0) return diff > 0;
+  }
+  return true;
+}
 
 const AGY_DEFAULT_MODEL_ENTRY: ServerProviderModel = {
   slug: AGY_DEFAULT_MODEL,
@@ -230,6 +242,15 @@ export const checkAntigravityCliStatus = Effect.fn("checkAntigravityCliStatus")(
     });
   }
   const version = parseCliVersionResult(versionResult.success.value);
+  if (version !== null && !isSupportedAgyAcpVersion(version)) {
+    return snapshot(settings, checkedAt, {
+      installed: true,
+      version,
+      status: "error",
+      auth: { status: "unknown" },
+      message: `Antigravity CLI ${version} does not support ACP for T3 Code. Update agy to ${MIN_ACP_VERSION.join(".")} or newer, then refresh.`,
+    });
+  }
 
   const modelsResult = yield* runAgy(command, ["models"], probeEnvironment).pipe(
     Effect.timeoutOption(MODELS_TIMEOUT_MS),

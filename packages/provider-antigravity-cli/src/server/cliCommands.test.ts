@@ -23,13 +23,18 @@ import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
+import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -173,7 +178,17 @@ const dummyCapabilities = {
   },
 } satisfies OrchestrationV2ProviderCapabilities;
 
-function makeBaseAdapter() {
+function makeBaseAdapter(
+  options: {
+    readonly onSessionClose?: (
+      emit: (event: ProviderAdapter.ProviderAdapterV2Event) => Effect.Effect<void>,
+      providerThread: OrchestrationV2ProviderThread,
+    ) => Effect.Effect<void>;
+    readonly onStartTurn?: (
+      turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
+    ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>;
+  } = {},
+) {
   const startedTurns: Array<ProviderAdapter.ProviderAdapterV2TurnInput> = [];
   const steeredTurns: Array<ProviderAdapter.ProviderAdapterV2SteerInput> = [];
   const interruptedTurns: Array<ProviderAdapter.ProviderAdapterV2InterruptInput> = [];
@@ -197,7 +212,6 @@ function makeBaseAdapter() {
         ProviderAdapter.ProviderAdapterV2Error | import("effect/Cause").Done
       >();
       baseEventsQueue = queue;
-      yield* Effect.addFinalizer(() => Queue.end(queue));
       const providerSession: OrchestrationV2ProviderSession = {
         id: input.providerSessionId,
         driver: ANTIGRAVITY_CLI_PROVIDER,
@@ -231,6 +245,17 @@ function makeBaseAdapter() {
         createdAt: now,
         updatedAt: now,
       };
+      yield* Effect.addFinalizer(() =>
+        Effect.gen(function* () {
+          if (options.onSessionClose) {
+            yield* options.onSessionClose(
+              (event) => Queue.offer(queue, event).pipe(Effect.asVoid),
+              providerThread,
+            );
+          }
+          yield* Queue.end(queue);
+        }),
+      );
       return {
         instanceId: INSTANCE_ID,
         driver: ANTIGRAVITY_CLI_PROVIDER,
@@ -240,8 +265,9 @@ function makeBaseAdapter() {
         ensureThread: () => Effect.succeed(providerThread),
         resumeThread: (args) => Effect.succeed(args.providerThread),
         startTurn: (turnInput) =>
-          Effect.sync(() => {
+          Effect.gen(function* () {
             startedTurns.push(turnInput);
+            if (options.onStartTurn) yield* options.onStartTurn(turnInput);
           }),
         steerTurn: (steerInput) =>
           Effect.sync(() => {
@@ -517,6 +543,18 @@ describe("withAntigravityCliCommands", () => {
             : undefined,
           AGY_SIGNED_OUT_MESSAGE,
         );
+        assert.equal(
+          signedOutTerminal?.type === "turn.terminal"
+            ? signedOutTerminal.failure?.class
+            : undefined,
+          "permission_error",
+        );
+        assert.equal(
+          signedOutTerminal?.type === "turn.terminal"
+            ? signedOutTerminal.failure?.retryable
+            : undefined,
+          false,
+        );
 
         mode = "truncated";
         yield* session.startTurn(
@@ -709,5 +747,276 @@ describe("withAntigravityCliCommands", () => {
         assert.equal(opened.failure._tag, "ProviderAdapterOpenSessionError");
       }
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("times out a hanging CLI command after 60 seconds and kills the child", () =>
+    Effect.gen(function* () {
+      const exitDeferred = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+      let killed = false;
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.succeed(
+          makeHandle({
+            exitDeferred,
+            onKill: () => {
+              killed = true;
+              return Effect.void;
+            },
+          }),
+        ),
+      );
+
+      const base = makeBaseAdapter();
+      const wrapped = yield* withAntigravityCliCommands(base.adapter, {
+        settings: { enabled: true, binaryPath: "/fake/bin/agy", customModels: [] },
+        environment: {},
+        models: Effect.succeed([]),
+        discoverSkills: () => Effect.succeed([]),
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+
+      const session = yield* wrapped.openSession({
+        threadId: THREAD_ID,
+        providerSessionId: SESSION_ID,
+        modelSelection: { instanceId: INSTANCE_ID, model: "default" },
+        runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          cwd: "/tmp",
+        }),
+      });
+      const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+      yield* Stream.runForEach(session.events, (event) => Queue.offer(events, event)).pipe(
+        Effect.ignore,
+        Effect.forkScoped,
+      );
+      const providerThread = yield* session.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: { instanceId: INSTANCE_ID, model: "default" },
+        runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          cwd: "/tmp",
+        }),
+      });
+
+      yield* session.startTurn(
+        yield* makeTurnInput({ providerThread, text: "/credits", runOrdinal: 1 }),
+      );
+      yield* TestClock.adjust("60 seconds");
+
+      let terminal: ProviderAdapter.ProviderAdapterV2Event | undefined;
+      while (true) {
+        const event = yield* Queue.take(events);
+        if (event.type === "turn.terminal") {
+          terminal = event;
+          break;
+        }
+      }
+      assert.isTrue(killed);
+      assert.equal(terminal?.type === "turn.terminal" ? terminal.status : undefined, "failed");
+      assert.include(
+        terminal?.type === "turn.terminal" ? (terminal.failure?.message ?? "") : "",
+        "timed out",
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "handles spawn failures, non-zero exit with empty stderr, and /usage JSON error on exit 0",
+    () =>
+      Effect.gen(function* () {
+        let mode: "spawn-fail" | "empty-stderr" | "usage-json-error" = "spawn-fail";
+        const spawner = ChildProcessSpawner.make(() => {
+          if (mode === "spawn-fail") {
+            return Effect.fail(
+              PlatformError.systemError({
+                _tag: "NotFound",
+                module: "ChildProcess",
+                method: "spawn",
+                description: "spawn agy ENOENT",
+              }),
+            );
+          }
+          if (mode === "empty-stderr") {
+            return Effect.succeed(makeHandle({ stdout: "", stderr: "", exitCode: 2 }));
+          }
+          return Effect.succeed(
+            makeHandle({
+              stdout: JSON.stringify({ status: "ERROR", error: "quota backend unavailable" }),
+              exitCode: 0,
+            }),
+          );
+        });
+
+        const base = makeBaseAdapter();
+        const wrapped = yield* withAntigravityCliCommands(base.adapter, {
+          settings: { enabled: true, binaryPath: "/fake/bin/agy", customModels: [] },
+          environment: {},
+          models: Effect.succeed([]),
+          discoverSkills: () => Effect.succeed([]),
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+
+        const session = yield* wrapped.openSession({
+          threadId: THREAD_ID,
+          providerSessionId: SESSION_ID,
+          modelSelection: { instanceId: INSTANCE_ID, model: "default" },
+          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            cwd: "/tmp",
+          }),
+        });
+        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        yield* Stream.runForEach(session.events, (event) => Queue.offer(events, event)).pipe(
+          Effect.ignore,
+          Effect.forkScoped,
+        );
+        const providerThread = yield* session.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: { instanceId: INSTANCE_ID, model: "default" },
+          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            cwd: "/tmp",
+          }),
+        });
+
+        const spawnFailure = yield* Effect.result(
+          session.startTurn(yield* makeTurnInput({ providerThread, text: "/help", runOrdinal: 1 })),
+        );
+        assert.isTrue(Result.isFailure(spawnFailure));
+        if (
+          Result.isFailure(spawnFailure) &&
+          spawnFailure.failure._tag === "ProviderAdapterTurnStartError"
+        ) {
+          assert.equal(spawnFailure.failure.refusedBeforePrompt, true);
+        }
+
+        const nextTerminal = Effect.gen(function* () {
+          while (true) {
+            const event = yield* Queue.take(events);
+            if (event.type === "turn.terminal") return event;
+          }
+        });
+
+        mode = "empty-stderr";
+        yield* session.startTurn(
+          yield* makeTurnInput({ providerThread, text: "/credits", runOrdinal: 2 }),
+        );
+        const emptyExit = yield* nextTerminal;
+        assert.equal(emptyExit.status, "failed");
+        assert.include(emptyExit.failure?.message ?? "", "exited with code 2");
+
+        mode = "usage-json-error";
+        yield* session.startTurn(
+          yield* makeTurnInput({ providerThread, text: "/usage", runOrdinal: 3 }),
+        );
+        const jsonErr = yield* nextTerminal;
+        assert.equal(jsonErr.status, "failed");
+        assert.equal(jsonErr.failure?.message, "quota backend unavailable");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "rejects concurrent turns immediately after base startTurn, reflects live providerSession updates, and drains shutdown events on close",
+    () =>
+      Effect.gen(function* () {
+        const spawner = ChildProcessSpawner.make(() =>
+          Effect.succeed(makeHandle({ stdout: "ok\n" })),
+        );
+        const shutdownTurnId = ProviderTurnId.make("provider-turn:base-shutdown");
+        const base = makeBaseAdapter({
+          onSessionClose: (emit, providerThread) =>
+            emit({
+              type: "turn.terminal",
+              driver: ANTIGRAVITY_CLI_PROVIDER,
+              providerThreadId: providerThread.id,
+              providerTurnId: shutdownTurnId,
+              runOrdinal: 1,
+              status: "interrupted",
+              failure: null,
+              threadDisposition: "reusable",
+            }),
+        });
+        const wrapped = yield* withAntigravityCliCommands(base.adapter, {
+          settings: { enabled: true, binaryPath: "/fake/bin/agy", customModels: [] },
+          environment: {},
+          models: Effect.succeed([]),
+          discoverSkills: () => Effect.succeed([]),
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+
+        const sessionScope = yield* Scope.make();
+        const session = yield* wrapped
+          .openSession({
+            threadId: THREAD_ID,
+            providerSessionId: SESSION_ID,
+            modelSelection: { instanceId: INSTANCE_ID, model: "default" },
+            runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+              runtimeMode: "approval-required",
+              interactionMode: "default",
+              cwd: "/tmp",
+            }),
+          })
+          .pipe(Scope.provide(sessionScope));
+
+        const received: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+        const collector = yield* Stream.runForEach(session.events, (event) =>
+          Effect.sync(() => {
+            received.push(event);
+          }),
+        ).pipe(Effect.forkScoped);
+
+        const providerThread = yield* session.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: { instanceId: INSTANCE_ID, model: "default" },
+          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            cwd: "/tmp",
+          }),
+        });
+
+        // Start a base ACP turn; before any event arrives from baseSession.events, a concurrent turn is refused.
+        yield* session.startTurn(
+          yield* makeTurnInput({ providerThread, text: "hello", runOrdinal: 1 }),
+        );
+        const concurrent = yield* Effect.result(
+          session.startTurn(
+            yield* makeTurnInput({ providerThread, text: "/credits", runOrdinal: 2 }),
+          ),
+        );
+        assert.isTrue(Result.isFailure(concurrent));
+        if (
+          Result.isFailure(concurrent) &&
+          concurrent.failure._tag === "ProviderAdapterTurnStartError"
+        ) {
+          assert.equal(concurrent.failure.refusedBeforePrompt, true);
+        }
+
+        // Live providerSession getter tracks updates from the base session.
+        const updatedAt = yield* DateTime.now;
+        yield* base.emitBaseEvent({
+          type: "provider_session.updated",
+          driver: ANTIGRAVITY_CLI_PROVIDER,
+          providerSession: {
+            ...session.providerSession,
+            status: "running",
+            model: "opus-5.5",
+            updatedAt,
+          },
+        });
+        // Close the session and verify the base adapter's shutdown turn.terminal event drains into events.
+        yield* Scope.close(sessionScope, Exit.void);
+        yield* Fiber.join(collector);
+
+        assert.equal(session.providerSession.model, "opus-5.5");
+        assert.isTrue(
+          received.some(
+            (event) =>
+              event.type === "turn.terminal" &&
+              event.providerTurnId === shutdownTurnId &&
+              event.status === "interrupted",
+          ),
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 });

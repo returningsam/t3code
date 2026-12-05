@@ -1174,7 +1174,11 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
       yield* fs.makeDirectory(childLogs, { recursive: true });
       yield* fs.writeFileString(
         path.join(rootInbox, "msg-1.json"),
-        JSON.stringify({ id: "msg-1", priority: "MESSAGE_PRIORITY_HIGH" }),
+        JSON.stringify({
+          id: "msg-1",
+          sender: "other-sender",
+          priority: "MESSAGE_PRIORITY_HIGH",
+        }),
       );
       yield* fs.writeFileString(
         path.join(childLogs, "transcript.jsonl"),
@@ -1212,6 +1216,57 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
         finalize: true,
       });
       expect(entries.map((entry) => entry.kind)).toEqual(["assistant_message"]);
+
+      const subagentsDir = path.join(
+        profile,
+        "antigravity-cli",
+        "brain",
+        ROOT,
+        ".system_generated",
+        "subagents",
+      );
+      const childInbox = path.join(
+        profile,
+        "antigravity-cli",
+        "brain",
+        CHILD,
+        ".system_generated",
+        "messages",
+      );
+      yield* fs.makeDirectory(subagentsDir, { recursive: true });
+      yield* fs.makeDirectory(childInbox, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(subagentsDir, `${CHILD}.json`),
+        JSON.stringify({ conversationId: CHILD, state: "SUBAGENT_STATE_RUNNING" }),
+      );
+      yield* fs.writeFileString(
+        path.join(childInbox, "launch.json"),
+        JSON.stringify({
+          sender: ROOT,
+          content: "Do work",
+          sourceMetadata: {
+            tool: {
+              conversationId: ROOT,
+              toolCall: { id: "call_cli_1", name: "invoke_subagent" },
+            },
+          },
+        }),
+      );
+      expect(
+        yield* readAntigravityChildrenAtWork({
+          profileDirectory: profile,
+          appDataDirName: "antigravity-cli",
+          rootSessionId: ROOT,
+          toolCallIds: ["call_cli_1"],
+        }),
+      ).toEqual(["call_cli_1"]);
+      expect(
+        yield* readAntigravityChildrenAtWork({
+          profileDirectory: profile,
+          rootSessionId: ROOT,
+          toolCallIds: ["call_cli_1"],
+        }),
+      ).toEqual([]);
     }),
   );
 });

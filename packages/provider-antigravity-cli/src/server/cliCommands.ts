@@ -134,19 +134,42 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
           cause: protocolError("Antigravity CLI is disabled"),
         });
       }
-      const baseSession = yield* baseAdapter.openSession(input);
-      const workScope = yield* Scope.fork(yield* Effect.scope);
-      const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
+      const sessionScope = yield* Effect.scope;
       const events = yield* Queue.unbounded<
         ProviderAdapter.ProviderAdapterV2Event,
         ProviderAdapter.ProviderAdapterV2Error | Cause.Done
       >();
+      const forwarderDone = yield* Deferred.make<void>();
+      let forwardedCount = 0;
+      // Registered before baseAdapter.openSession so LIFO close lets the base adapter
+      // emit its shutdown events before the forwarder stops and `events` ends.
+      const forwarderScope = yield* Scope.fork(sessionScope);
+      const drainForwarder = Effect.gen(function* () {
+        for (let attempt = 0; attempt < 32; attempt += 1) {
+          if (yield* Deferred.isDone(forwarderDone)) return;
+          const before = forwardedCount;
+          yield* Effect.yieldNow;
+          if (forwardedCount === before && attempt >= 2) return;
+        }
+      });
+      yield* Effect.addFinalizer(() =>
+        drainForwarder.pipe(
+          Effect.andThen(Scope.close(forwarderScope, Exit.void)),
+          Effect.andThen(Queue.end(events)),
+        ),
+      );
+
+      const baseSession = yield* baseAdapter.openSession(input);
+      const cliScope = yield* Scope.fork(sessionScope);
+      const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
       const permit = yield* Semaphore.make(1);
 
       let session: OrchestrationV2ProviderSession = baseSession.providerSession;
       let thread: OrchestrationV2ProviderThread | undefined;
       let activeCliTurn: ActiveCliTurn | undefined;
       let activeBaseTurnId: ProviderTurnId | undefined;
+      let pendingBaseAttemptId: string | undefined;
+      let pendingBaseRunOrdinal: number | undefined;
       let closed = false;
 
       const emit = (event: ProviderAdapter.ProviderAdapterV2Event) =>
@@ -268,10 +291,18 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
         yield* updateThread({ status: "idle" });
         yield* updateSession("ready", status === "failed" ? (detail ?? null) : null);
         if (status === "failed") {
-          const failure = makeProviderFailure({
-            class: "provider_error",
-            message: detail ?? "agy turn failed.",
-          });
+          const message = detail ?? "agy turn failed.";
+          const isSignedOut = message === AGY_SIGNED_OUT_MESSAGE || isAgySignedOutOutput(message);
+          const failure = isSignedOut
+            ? makeProviderFailure({
+                class: "permission_error",
+                message: AGY_SIGNED_OUT_MESSAGE,
+                retryable: false,
+              })
+            : makeProviderFailure({
+                class: "provider_error",
+                message,
+              });
           const failureItem = makeProviderFailureTurnItem({
             driver: DRIVER,
             threadId: turn.input.threadId,
@@ -314,37 +345,61 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
 
       yield* baseSession.events.pipe(
         Stream.runForEach((event) =>
-          Effect.gen(function* () {
-            if (event.type === "provider_session.updated") {
-              session = event.providerSession;
-            } else if (event.type === "provider_thread.updated") {
-              thread = event.providerThread;
-            } else if (event.type === "provider_turn.updated") {
-              if (event.providerTurn.status === "running") {
-                activeBaseTurnId = event.providerTurn.id;
-              } else if (activeBaseTurnId === event.providerTurn.id) {
-                activeBaseTurnId = undefined;
+          permit.withPermits(1)(
+            Effect.gen(function* () {
+              if (event.type === "provider_session.updated") {
+                if (activeCliTurn !== undefined) {
+                  session = {
+                    ...event.providerSession,
+                    status: "running",
+                    model: session.model,
+                  };
+                  return;
+                }
+                session = event.providerSession;
+              } else if (event.type === "provider_thread.updated") {
+                thread = event.providerThread;
+              } else if (event.type === "provider_turn.updated") {
+                if (event.providerTurn.runAttemptId === pendingBaseAttemptId) {
+                  pendingBaseAttemptId = undefined;
+                  pendingBaseRunOrdinal = undefined;
+                }
+                if (event.providerTurn.status === "running") {
+                  activeBaseTurnId = event.providerTurn.id;
+                } else if (activeBaseTurnId === event.providerTurn.id) {
+                  activeBaseTurnId = undefined;
+                }
+              } else if (event.type === "turn.terminal") {
+                if (activeBaseTurnId === event.providerTurnId) {
+                  activeBaseTurnId = undefined;
+                }
+                if (
+                  pendingBaseRunOrdinal !== undefined &&
+                  event.runOrdinal === pendingBaseRunOrdinal
+                ) {
+                  pendingBaseAttemptId = undefined;
+                  pendingBaseRunOrdinal = undefined;
+                }
               }
-            } else if (
-              event.type === "turn.terminal" &&
-              activeBaseTurnId === event.providerTurnId
-            ) {
-              activeBaseTurnId = undefined;
-            }
-            yield* Queue.offer(events, event);
-          }),
+              yield* Queue.offer(events, event);
+              forwardedCount += 1;
+            }),
+          ),
         ),
         Effect.matchCauseEffect({
           onFailure: (cause) =>
             Cause.hasInterruptsOnly(cause) ? Effect.void : Queue.failCause(events, cause),
           onSuccess: () => Queue.end(events),
         }),
-        Effect.forkIn(workScope),
+        Effect.ensuring(Deferred.succeed(forwarderDone, undefined).pipe(Effect.asVoid)),
+        Effect.forkIn(forwarderScope),
       );
 
+      // Runs first on session close: cancels any active CLI command before baseSession closes.
       yield* Effect.addFinalizer(() =>
         permit.withPermits(1)(
           Effect.gen(function* () {
+            closed = true;
             if (activeCliTurn !== undefined) {
               const turn = activeCliTurn;
               turn.interruptRequested = true;
@@ -352,8 +407,6 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
               yield* turn.cleanup;
               yield* finishCliTurn(turn, "cancelled");
             }
-            closed = true;
-            yield* Queue.end(events);
           }),
         ),
       );
@@ -381,7 +434,8 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
           model,
           effort,
         });
-        const commandScope = yield* Scope.fork(workScope);
+        const turnCwd = turnInput.runtimePolicy.cwd ?? cwd;
+        const commandScope = yield* Scope.fork(cliScope);
         const child = yield* Effect.gen(function* () {
           const command = options.settings.binaryPath;
           const wrapped = yield* agentScope.wrap({
@@ -397,7 +451,7 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
           return yield* spawner
             .spawn(
               ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-                cwd,
+                cwd: turnCwd,
                 env: options.environment,
                 extendEnv: false,
                 shell: spawnCommand.shell,
@@ -550,14 +604,13 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
                 }),
               ),
           ),
-          Effect.forkIn(workScope),
+          Effect.forkIn(cliScope),
         );
       });
 
       const wrapTurnStartError = (
         turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
         cause: unknown,
-        promptSent: boolean,
       ) =>
         new ProviderAdapter.ProviderAdapterTurnStartError({
           driver: DRIVER,
@@ -565,27 +618,38 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
           providerThreadId: turnInput.providerThread.id,
           runId: turnInput.runId,
           cause,
-          ...(promptSent ? {} : { refusedBeforePrompt: true }),
+          refusedBeforePrompt: true,
         });
 
-      const startTurn: ProviderAdapter.ProviderAdapterV2SessionRuntime["startTurn"] = (
-        turnInput,
-      ) => {
-        let promptSent = false;
-        return permit.withPermits(1)(
+      const clearPendingBaseTurn = (attemptId: string) =>
+        permit.withPermits(1)(
+          Effect.sync(() => {
+            if (pendingBaseAttemptId === attemptId) {
+              pendingBaseAttemptId = undefined;
+              pendingBaseRunOrdinal = undefined;
+            }
+          }),
+        );
+
+      const startTurn: ProviderAdapter.ProviderAdapterV2SessionRuntime["startTurn"] = Effect.fn(
+        "AntigravityCliCommands.startTurn",
+      )(function* (turnInput) {
+        const target = yield* permit.withPermits(1)(
           Effect.gen(function* () {
             if (closed) {
               return yield* wrapTurnStartError(
                 turnInput,
                 protocolError("The Antigravity CLI session is closed"),
-                false,
               );
             }
-            if (activeCliTurn !== undefined || activeBaseTurnId !== undefined) {
+            if (
+              activeCliTurn !== undefined ||
+              activeBaseTurnId !== undefined ||
+              pendingBaseAttemptId !== undefined
+            ) {
               return yield* wrapTurnStartError(
                 turnInput,
                 protocolError("agy already has an active turn"),
-                false,
               );
             }
             const cliCommandNames = yield* (
@@ -601,24 +665,37 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
                 : undefined;
             if (cliCommand !== undefined) {
               yield* startCliCommandTurn(turnInput, cliCommand).pipe(
-                Effect.mapError((cause) => wrapTurnStartError(turnInput, cause, promptSent)),
+                Effect.mapError((cause) => wrapTurnStartError(turnInput, cause)),
               );
-              promptSent = true;
-              return;
+              return "cli" as const;
             }
-            yield* baseSession.startTurn(turnInput);
+            pendingBaseAttemptId = turnInput.attemptId;
+            pendingBaseRunOrdinal = turnInput.runOrdinal;
+            return "base" as const;
           }),
         );
-      };
+        if (target === "base") {
+          yield* baseSession
+            .startTurn(turnInput)
+            .pipe(Effect.onError(() => clearPendingBaseTurn(turnInput.attemptId)));
+        }
+      });
 
-      const { subscribeEvents: _subscribeEvents, ...restBaseSession } = baseSession;
+      const {
+        subscribeEvents: _subscribeEvents,
+        providerSession: _providerSession,
+        ...restBaseSession
+      } = baseSession;
       const baseCompactThread = baseSession.compactThread;
 
       return {
         ...restBaseSession,
+        get providerSession() {
+          return session;
+        },
         events: Stream.fromQueue(events),
-        ensureThread: (args) =>
-          permit.withPermits(1)(
+        ensureThread: Effect.fn("AntigravityCliCommands.ensureThread")(function* (args) {
+          yield* permit.withPermits(1)(
             Effect.gen(function* () {
               if (closed) {
                 return yield* new ProviderAdapter.ProviderAdapterEnsureThreadError({
@@ -634,13 +711,18 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
                   cause: protocolError("Cannot change threads during an agy turn"),
                 });
               }
-              const ensured = yield* baseSession.ensureThread(args);
-              thread = ensured;
-              return ensured;
             }),
-          ),
-        resumeThread: (args) =>
-          permit.withPermits(1)(
+          );
+          const ensured = yield* baseSession.ensureThread(args);
+          yield* permit.withPermits(1)(
+            Effect.sync(() => {
+              thread = ensured;
+            }),
+          );
+          return ensured;
+        }),
+        resumeThread: Effect.fn("AntigravityCliCommands.resumeThread")(function* (args) {
+          yield* permit.withPermits(1)(
             Effect.gen(function* () {
               if (closed) {
                 return yield* new ProviderAdapter.ProviderAdapterResumeThreadError({
@@ -658,35 +740,49 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
                   cause: protocolError("Cannot resume a thread during an agy turn"),
                 });
               }
-              const resumed = yield* baseSession.resumeThread(args);
-              thread = resumed;
-              return resumed;
             }),
-          ),
+          );
+          const resumed = yield* baseSession.resumeThread(args);
+          yield* permit.withPermits(1)(
+            Effect.sync(() => {
+              thread = resumed;
+            }),
+          );
+          return resumed;
+        }),
         startTurn,
         ...(baseCompactThread === undefined
           ? {}
           : {
-              compactThread: (turnInput) =>
-                permit.withPermits(1)(
-                  Effect.gen(function* () {
-                    if (closed) {
-                      return yield* wrapTurnStartError(
-                        turnInput,
-                        protocolError("The Antigravity CLI session is closed"),
-                        false,
-                      );
-                    }
-                    if (activeCliTurn !== undefined) {
-                      return yield* wrapTurnStartError(
-                        turnInput,
-                        protocolError("agy already has an active turn"),
-                        false,
-                      );
-                    }
-                    yield* baseCompactThread(turnInput);
-                  }),
-                ),
+              compactThread: Effect.fn("AntigravityCliCommands.compactThread")(
+                function* (turnInput) {
+                  yield* permit.withPermits(1)(
+                    Effect.gen(function* () {
+                      if (closed) {
+                        return yield* wrapTurnStartError(
+                          turnInput,
+                          protocolError("The Antigravity CLI session is closed"),
+                        );
+                      }
+                      if (
+                        activeCliTurn !== undefined ||
+                        activeBaseTurnId !== undefined ||
+                        pendingBaseAttemptId !== undefined
+                      ) {
+                        return yield* wrapTurnStartError(
+                          turnInput,
+                          protocolError("agy already has an active turn"),
+                        );
+                      }
+                      pendingBaseAttemptId = turnInput.attemptId;
+                      pendingBaseRunOrdinal = turnInput.runOrdinal;
+                    }),
+                  );
+                  yield* baseCompactThread(turnInput).pipe(
+                    Effect.onError(() => clearPendingBaseTurn(turnInput.attemptId)),
+                  );
+                },
+              ),
             }),
         steerTurn: Effect.fn("AntigravityCliCommands.steerTurn")(function* (args) {
           if (
