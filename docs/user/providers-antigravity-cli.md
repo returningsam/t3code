@@ -22,7 +22,7 @@ model that agy lists at several effort levels appears once, with an effort picke
 
 Each thread is one agy conversation. T3 Code resumes it after a server restart, a model
 change, or **Stop**. Attachments reach agy as saved file paths that the agent opens with its
-tools. Plan mode and rewinding a conversation are unavailable, agents on this provider cannot
+tools. T3 Code's Plan mode toggle and rewinding a conversation are unavailable, agents on this provider cannot
 use T3 Code's MCP tools, and this provider does not write commit messages, pull request text,
 or thread titles.
 In a [project with several folders](./multi-repo-projects.md), agy works only in the thread's
@@ -33,11 +33,12 @@ working folder.
 The composer offers two groups of agy slash commands:
 
 - **Conversation commands** (`/compact`, `/goal`, `/plan`, `/grill-me`, `/learn`, `/schedule`,
-  `/browser`) run inside the active agy conversation. Thread compaction uses `/compact`.
+  `/browser`) run inside the active agy conversation. Thread compaction uses `/compact`, and
+  `/plan` runs agy's own planning prompt even though T3 Code's Plan mode toggle is unavailable.
 - **CLI utility commands** (`/usage`, `/credits`, `/changelog`, `/skills`, `/agents`, `/hooks`,
-  `/permissions`, `/plugin`, `/config`, `/effort`, `/help`, plus aliases `/quota` and `/settings`)
-  run as standalone agy commands and return their output in the thread without interrupting the
-  conversation.
+  `/permissions`, `/plugin`, `/config`, `/effort`, `/help`) run as standalone agy commands and
+  return their output in the thread without interrupting the conversation. Typing `/quota` or
+  `/settings` runs `/usage` or `/config`.
 
 T3 Code handles `/model`, `/clear`, and `/btw` natively in the composer. Terminal-only agy
 commands (`/statusline`, `/context`, `/title`, `/diff`, `/codesearch`, `/artifact`, `/copy`,

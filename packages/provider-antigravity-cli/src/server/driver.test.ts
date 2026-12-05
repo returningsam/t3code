@@ -90,6 +90,17 @@ describe("AntigravityCliDriver", () => {
         config: { enabled: true, binaryPath: "/fake/bin/agy", customModels: [] },
       }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 
+      const pendingSnapshot = yield* (
+        instance.snapshotForCwd?.("/workspace/project") ?? instance.snapshot.getSnapshot
+      );
+      assert.equal(pendingSnapshot.status, "warning");
+      assert.equal(
+        "slashCommandsPending" in pendingSnapshot
+          ? pendingSnapshot.slashCommandsPending
+          : undefined,
+        true,
+      );
+
       const refreshed = yield* instance.snapshot.refresh;
       assert.equal(refreshed.status, "ready");
       assert.include(
@@ -101,6 +112,10 @@ describe("AntigravityCliDriver", () => {
       const cliSnapshot = yield* (
         instance.snapshotForCwd?.("/workspace/project") ?? instance.snapshot.getSnapshot
       );
+      assert.equal(
+        "slashCommandsPending" in cliSnapshot ? cliSnapshot.slashCommandsPending : undefined,
+        false,
+      );
       assert.deepEqual(
         cliSnapshot.skills.map((skill) => [skill.name, skill.scope]),
         [
@@ -110,6 +125,9 @@ describe("AntigravityCliDriver", () => {
           ["wt:pr", "user"],
         ],
       );
+
+      assert.isDefined(instance.invalidateCaches);
+      yield* instance.invalidateCaches ?? Effect.void;
 
       failSkillsCli = true;
       const fallbackSnapshot = yield* (

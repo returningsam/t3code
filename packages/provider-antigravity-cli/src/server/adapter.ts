@@ -15,7 +15,7 @@ import {
 } from "@t3tools/contracts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
-import type * as Cause from "effect/Cause";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -29,6 +29,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
+import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
 import {
   makeProviderFailure,
   makeProviderFailureTurnItem,
@@ -38,7 +39,6 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
-import { collectStreamAsString } from "@t3tools/provider-core/server/snapshotProbe";
 import type { AntigravityCliSettings } from "../settings.ts";
 import { spawnAgy, type AgyProcess } from "./process.ts";
 import {
@@ -66,6 +66,9 @@ const DRIVER = ANTIGRAVITY_CLI_PROVIDER;
 const STREAM_FLUSH_MS = 50;
 const START_TIMEOUT = "60 seconds";
 const STOP_TIMEOUT = "5 seconds";
+const CLI_COMMAND_MAX_STDOUT_BYTES = 1_048_576;
+const CLI_COMMAND_MAX_STDERR_BYTES = 65_536;
+const CLI_OUTPUT_TRUNCATED_MARKER = "\n\n[Output truncated]";
 
 const AntigravityCliCapabilitiesV2 = {
   runtimePolicy: { enforcement: "native" },
@@ -168,7 +171,7 @@ export interface AntigravityCliAdapterOptions {
   readonly environment: NodeJS.ProcessEnv;
   /** The provider's current models, which carry each model's default effort. */
   readonly models: Effect.Effect<ReadonlyArray<ServerProviderModel>>;
-  /** Re-read on every send, since skills change mid-session. */
+  /** Re-read filesystem skills on send, merged with cached CLI-discovered built-in skills. */
   readonly discoverSkills: (cwd: string) => Effect.Effect<ReadonlyArray<ServerProviderSkill>>;
   /** Lowercase CLI-answered command names and aliases run via one-shot `agy --print`. */
   readonly cliCommandNames?: Effect.Effect<ReadonlySet<string>>;
@@ -902,20 +905,33 @@ export const makeAntigravityCliAdapterV2 = Effect.fn("makeAntigravityCliAdapterV
 
         yield* Effect.all(
           [
-            collectStreamAsString(child.stdout),
-            collectStreamAsString(child.stderr),
+            collectUint8StreamText({
+              stream: child.stdout,
+              maxBytes: CLI_COMMAND_MAX_STDOUT_BYTES,
+              truncatedMarker: isUsageCommand ? undefined : CLI_OUTPUT_TRUNCATED_MARKER,
+            }),
+            collectUint8StreamText({
+              stream: child.stderr,
+              maxBytes: CLI_COMMAND_MAX_STDERR_BYTES,
+              truncatedMarker: CLI_OUTPUT_TRUNCATED_MARKER,
+            }),
             child.exitCode.pipe(Effect.map(Number)),
           ],
           { concurrency: "unbounded" },
         ).pipe(
-          Effect.flatMap(([stdout, stderr, exitCode]) =>
+          Effect.flatMap(([stdoutResult, stderrResult, exitCode]) =>
             permit.withPermits(1)(
               Effect.gen(function* () {
+                const stdout = stdoutResult.text;
+                const stderr = stderrResult.text;
                 yield* Scope.close(commandScope, Exit.void);
                 if (closed || active !== turn) return;
                 if (turn.interruptRequested) return yield* finish(turn, "interrupted");
                 if (exitCode !== 0) {
-                  const detail = stderr.trim() || stdout.trim();
+                  const parsedUsageError = isUsageCommand
+                    ? parseAgyUsageResponse(stdout, DateTime.formatIso(yield* DateTime.now))?.error
+                    : undefined;
+                  const detail = parsedUsageError || stderr.trim() || stdout.trim();
                   return yield* finish(
                     turn,
                     "failed",
@@ -966,18 +982,20 @@ export const makeAntigravityCliAdapterV2 = Effect.fn("makeAntigravityCliAdapterV
               }),
             ),
           ),
-          Effect.catchCause(() =>
-            permit.withPermits(1)(
-              Effect.gen(function* () {
-                yield* Scope.close(commandScope, Exit.void);
-                if (closed || active !== turn) return;
-                yield* finish(
-                  turn,
-                  turn.interruptRequested ? "interrupted" : "failed",
-                  turn.interruptRequested ? undefined : `agy ${cliCommand.commandText} failed.`,
-                );
-              }),
-            ),
+          Effect.catchCauseIf(
+            (cause) => !Cause.hasInterruptsOnly(cause),
+            () =>
+              permit.withPermits(1)(
+                Effect.gen(function* () {
+                  yield* Scope.close(commandScope, Exit.void);
+                  if (closed || active !== turn) return;
+                  yield* finish(
+                    turn,
+                    turn.interruptRequested ? "interrupted" : "failed",
+                    turn.interruptRequested ? undefined : `agy ${cliCommand.commandText} failed.`,
+                  );
+                }),
+              ),
           ),
           Effect.forkIn(workScope),
         );

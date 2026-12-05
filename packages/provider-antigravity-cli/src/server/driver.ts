@@ -5,7 +5,12 @@
  *
  * @module provider-antigravity-cli/server/driver
  */
-import { type ServerProviderSkill, TextGenerationError } from "@t3tools/contracts";
+import {
+  PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS,
+  type ServerProviderSkill,
+  TextGenerationError,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -42,10 +47,23 @@ import {
 
 const DRIVER = ANTIGRAVITY_CLI_PROVIDER;
 const decodeSettings = Schema.decodeSync(AntigravityCliSettings);
+const MAX_CACHED_SKILL_CWDS = 32;
 const MAINTENANCE_CAPABILITIES = makeManualOnlyProviderMaintenanceCapabilities({
   provider: DRIVER,
   packageName: null,
 });
+
+function mergeAgySkills(
+  primary: ReadonlyArray<ServerProviderSkill>,
+  secondary: ReadonlyArray<ServerProviderSkill>,
+): ReadonlyArray<ServerProviderSkill> {
+  const byName = new Map<string, ServerProviderSkill>();
+  for (const skill of primary) byName.set(skill.name, skill);
+  for (const skill of secondary) {
+    if (!byName.has(skill.name)) byName.set(skill.name, skill);
+  }
+  return [...byName.values()].sort((left, right) => left.name.localeCompare(right.name));
+}
 
 export type AntigravityCliDriverEnv =
   | ChildProcessSpawner.ChildProcessSpawner
@@ -91,35 +109,68 @@ export const AntigravityCliDriver: ProviderDriver<AntigravityCliSettings, Antigr
       const processEnvironment = yield* mergeProviderInstanceEnvironment(environment);
       const settings = { ...config, enabled } satisfies AntigravityCliSettings;
       const cliCommandNamesRef = yield* Ref.make(DEFAULT_AGY_CLI_COMMAND_NAMES);
-      const cachedSkillsByCwd = new Map<string, ReadonlyArray<ServerProviderSkill>>();
+      const cachedCliSkillsByCwd = new Map<
+        string,
+        { readonly skills: ReadonlyArray<ServerProviderSkill>; readonly expiresAtMs: number }
+      >();
+      const rememberCliSkills = (
+        key: string,
+        skills: ReadonlyArray<ServerProviderSkill>,
+        nowMs: number,
+      ) => {
+        cachedCliSkillsByCwd.delete(key);
+        cachedCliSkillsByCwd.set(key, {
+          skills,
+          expiresAtMs: nowMs + PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS,
+        });
+        while (cachedCliSkillsByCwd.size > MAX_CACHED_SKILL_CWDS) {
+          const oldest = cachedCliSkillsByCwd.keys().next().value;
+          if (oldest === undefined) break;
+          cachedCliSkillsByCwd.delete(oldest);
+        }
+      };
+      const readCachedCliSkills = (key: string, nowMs: number) => {
+        const entry = cachedCliSkillsByCwd.get(key);
+        if (entry === undefined) return undefined;
+        if (nowMs >= entry.expiresAtMs) {
+          cachedCliSkillsByCwd.delete(key);
+          return undefined;
+        }
+        return entry.skills;
+      };
       const discoverFilesystemSkills = (cwd: string) =>
         discoverAgySkills(cwd, processEnvironment).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
         );
-      const discoverSnapshotSkills = (cwd: string) =>
-        discoverAgySkillsFromCli({
-          binaryPath: settings.binaryPath,
-          cwd,
-          environment: processEnvironment,
-        }).pipe(
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-          Effect.provideService(Path.Path, path),
-          Effect.filterOrElse(
-            (cliSkills): cliSkills is ReadonlyArray<ServerProviderSkill> => cliSkills !== undefined,
-            () => discoverFilesystemSkills(cwd),
-          ),
-          Effect.tap((skills) =>
-            Effect.sync(() => {
-              cachedSkillsByCwd.set(cwd, skills);
-            }),
-          ),
-        );
-      const discoverTurnSkills = (cwd: string) =>
-        Effect.suspend(() => {
-          const cached = cachedSkillsByCwd.get(cwd);
-          return cached !== undefined ? Effect.succeed(cached) : discoverFilesystemSkills(cwd);
-        });
+      const discoverSnapshotSkills = Effect.fn("AntigravityCliDriver.discoverSnapshotSkills")(
+        function* (cwd: string) {
+          const key = path.resolve(cwd);
+          const cliSkills = yield* discoverAgySkillsFromCli({
+            binaryPath: settings.binaryPath,
+            cwd,
+            environment: processEnvironment,
+          }).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          );
+          if (cliSkills !== undefined) {
+            const nowMs = yield* Clock.currentTimeMillis;
+            rememberCliSkills(key, cliSkills, nowMs);
+            return cliSkills;
+          }
+          return yield* discoverFilesystemSkills(cwd);
+        },
+      );
+      const discoverTurnSkills = Effect.fn("AntigravityCliDriver.discoverTurnSkills")(function* (
+        cwd: string,
+      ) {
+        const nowMs = yield* Clock.currentTimeMillis;
+        const fresh = yield* discoverFilesystemSkills(cwd);
+        const cached = readCachedCliSkills(path.resolve(cwd), nowMs);
+        return cached === undefined ? fresh : mergeAgySkills(fresh, cached);
+      });
       const continuationIdentity = defaultProviderContinuationIdentity({
         driverKind: DRIVER,
         instanceId,
@@ -182,10 +233,17 @@ export const AntigravityCliDriver: ProviderDriver<AntigravityCliSettings, Antigr
         accentColor,
         enabled,
         snapshot,
+        invalidateCaches: Effect.sync(() => {
+          cachedCliSkillsByCwd.clear();
+        }),
         snapshotForCwd: (cwd: string) =>
           enabled
             ? Effect.all([snapshot.getSnapshot, discoverSnapshotSkills(cwd)]).pipe(
-                Effect.map(([machineSnapshot, skills]) => ({ ...machineSnapshot, skills })),
+                Effect.map(([machineSnapshot, skills]) => ({
+                  ...machineSnapshot,
+                  skills,
+                  slashCommandsPending: machineSnapshot.status !== "ready",
+                })),
               )
             : snapshot.getSnapshot,
         orchestrationAdapter,

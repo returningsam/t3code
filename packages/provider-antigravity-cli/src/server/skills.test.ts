@@ -141,7 +141,91 @@ describe("parseAgySkillsJson and discoverAgySkillsFromCli", () => {
           ["wt:pr", "user", undefined],
         ],
       );
+
+      const nullSkills = yield* parseAgySkillsJson(
+        JSON.stringify({ status: "SUCCESS", command: { name: "skills", data: { skills: null } } }),
+        "/workspace/project",
+      );
+      assert.deepEqual(nullSkills, []);
+
+      const dotdotDirSkills = yield* parseAgySkillsJson(
+        JSON.stringify({
+          status: "SUCCESS",
+          command: {
+            name: "skills",
+            data: {
+              skills: [{ name: "dotdot", path: "/workspace/project/..skills/dotdot/SKILL.md" }],
+            },
+          },
+        }),
+        "/workspace/project",
+      );
+      assert.deepEqual(
+        dotdotDirSkills?.map((skill) => [skill.name, skill.scope]),
+        [["dotdot", "project"]],
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("classifies project skills inside a symlinked workspace cwd", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.makeTempDirectoryScoped();
+      const realWorkspace = path.join(root, "real-workspace");
+      const linkWorkspace = path.join(root, "link-workspace");
+      yield* fileSystem.makeDirectory(realWorkspace, { recursive: true });
+      yield* fileSystem.symlink(realWorkspace, linkWorkspace);
+      const canonicalWorkspace = yield* fileSystem.realPath(realWorkspace);
+      const canonicalSkillPath = path.join(
+        canonicalWorkspace,
+        ".agents",
+        "skills",
+        "local",
+        "SKILL.md",
+      );
+
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(999_999_995),
+            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.succeed(
+              encoder.encode(
+                JSON.stringify({
+                  status: "SUCCESS",
+                  command: {
+                    name: "skills",
+                    data: {
+                      skills: [{ name: "local", path: canonicalSkillPath }],
+                    },
+                  },
+                }),
+              ),
+            ),
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          }),
+        ),
+      );
+
+      const discovered = yield* discoverAgySkillsFromCli({
+        binaryPath: "/fake/bin/agy",
+        cwd: linkWorkspace,
+        environment: {},
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+
+      assert.deepEqual(
+        discovered?.map((skill) => [skill.name, skill.scope]),
+        [["local", "project"]],
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect(

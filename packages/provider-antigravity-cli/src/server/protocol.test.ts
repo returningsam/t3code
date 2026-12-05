@@ -180,14 +180,64 @@ describe("agy slash commands", () => {
       assert.notInclude(names, "btw");
       assert.notInclude(names, "side");
 
-      const interceptNames = buildAgyCliCommandNames(cliCommands);
+      const interceptNames = buildAgyCliCommandNames([
+        ...(cliCommands ?? []),
+        { name: "compact", aliases: ["plan"], description: "Conversation command" },
+      ]);
       assert.isTrue(interceptNames.has("usage"));
       assert.isTrue(interceptNames.has("quota"));
       assert.isTrue(interceptNames.has("config"));
       assert.isTrue(interceptNames.has("settings"));
       assert.isFalse(interceptNames.has("model"));
+      assert.isFalse(interceptNames.has("compact"));
+      assert.isFalse(interceptNames.has("plan"));
     }),
   );
+
+  it("handles Go nil slices serialized as JSON null in /help and usage payloads", () => {
+    const help = parseAgyHelpCommands(
+      JSON.stringify({
+        status: "SUCCESS",
+        command: {
+          name: "help",
+          data: {
+            commands: [{ name: "usage", aliases: null, description: null }],
+          },
+        },
+      }),
+    );
+    assert.deepEqual(help, [{ name: "usage", aliases: [] }]);
+
+    const usage = parseAgyUsageResponse(
+      JSON.stringify({
+        status: "SUCCESS",
+        command: {
+          name: "usage",
+          data: {
+            groups: [
+              { name: "Empty Group", buckets: null },
+              {
+                name: "Pipe | Group\nLine2",
+                buckets: [
+                  {
+                    id: "b1",
+                    name: "20h | Limit\nExtra",
+                    window: "20h",
+                    remaining_fraction: 0.75,
+                    reset_time: "2026-12-05T22:00:00Z",
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+      "2026-12-05T16:00:00.000Z",
+    );
+    assert.equal(usage?.limits.windows.length, 1);
+    const markdown = formatAgyUsageMarkdown(usage?.groups ?? []);
+    assert.include(markdown, "| Pipe \\| Group Line2 | 20h \\| Limit Extra | 75% |");
+  });
 
   it("matches CLI-answered commands including aliases and respects inline handoff context", () => {
     const names = buildAgyCliCommandNames();

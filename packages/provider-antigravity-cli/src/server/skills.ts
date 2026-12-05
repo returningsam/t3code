@@ -26,27 +26,33 @@ const MAX_SKILL_BYTES = 1_000_000;
 const SKILLS_CLI_TIMEOUT_MS = 10_000;
 
 const AgySkillsResponse = Schema.Struct({
-  status: Schema.optional(Schema.String),
+  status: Schema.optional(Schema.NullOr(Schema.String)),
   command: Schema.optional(
-    Schema.Struct({
-      name: Schema.optional(Schema.String),
-      data: Schema.optional(
-        Schema.Struct({
-          skills: Schema.optional(
-            Schema.Array(
-              Schema.Struct({
-                name: Schema.String,
-                description: Schema.optional(Schema.String),
-                path: Schema.String,
-                builtin: Schema.optional(Schema.Boolean),
-                plugin: Schema.optional(Schema.String),
-                model_invocable: Schema.optional(Schema.Boolean),
-              }),
-            ),
+    Schema.NullOr(
+      Schema.Struct({
+        name: Schema.optional(Schema.NullOr(Schema.String)),
+        data: Schema.optional(
+          Schema.NullOr(
+            Schema.Struct({
+              skills: Schema.optional(
+                Schema.NullOr(
+                  Schema.Array(
+                    Schema.Struct({
+                      name: Schema.String,
+                      description: Schema.optional(Schema.NullOr(Schema.String)),
+                      path: Schema.String,
+                      builtin: Schema.optional(Schema.NullOr(Schema.Boolean)),
+                      plugin: Schema.optional(Schema.NullOr(Schema.String)),
+                      model_invocable: Schema.optional(Schema.NullOr(Schema.Boolean)),
+                    }),
+                  ),
+                ),
+              ),
+            }),
           ),
-        }),
-      ),
-    }),
+        ),
+      }),
+    ),
   ),
 });
 const decodeAgySkillsResponse = Schema.decodeUnknownOption(
@@ -55,7 +61,12 @@ const decodeAgySkillsResponse = Schema.decodeUnknownOption(
 
 const isPathInside = (path: Path.Path, candidate: string, root: string): boolean => {
   const relative = path.relative(path.resolve(root), path.resolve(candidate));
-  return relative.length > 0 && !relative.startsWith("..") && !path.isAbsolute(relative);
+  return (
+    relative.length > 0 &&
+    relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  );
 };
 
 /** Parses `agy -p /skills --output-format json`. */
@@ -65,13 +76,16 @@ export const parseAgySkillsJson = Effect.fn("parseAgySkillsJson")(function* (
 ): Effect.fn.Return<ReadonlyArray<ServerProviderSkill> | undefined, never, Path.Path> {
   const path = yield* Path.Path;
   const parsed = Option.getOrUndefined(decodeAgySkillsResponse(output.trim()));
-  if (parsed === undefined || (parsed.status !== undefined && parsed.status !== "SUCCESS")) {
+  if (
+    parsed === undefined ||
+    (parsed.status !== undefined && parsed.status !== null && parsed.status !== "SUCCESS")
+  ) {
     return undefined;
   }
   const raw = parsed.command?.data?.skills;
   if (raw === undefined) return undefined;
   const skillsByName = new Map<string, ServerProviderSkill>();
-  for (const entry of raw) {
+  for (const entry of raw ?? []) {
     const name = entry.name.trim();
     const skillPath = entry.path.trim();
     if (name.length === 0 || skillPath.length === 0 || skillsByName.has(name)) continue;
@@ -104,8 +118,9 @@ export const discoverAgySkillsFromCli = Effect.fn("discoverAgySkillsFromCli")(fu
 }): Effect.fn.Return<
   ReadonlyArray<ServerProviderSkill> | undefined,
   never,
-  ChildProcessSpawner.ChildProcessSpawner | Path.Path
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
 > {
+  const fileSystem = yield* FileSystem.FileSystem;
   const probeEnvironment = providerProbeEnvironment(options.environment);
   const args = ["-p", "/skills", "--output-format", "json"];
   const collected = yield* resolveSpawnCommand(options.binaryPath, args, {
@@ -127,7 +142,10 @@ export const discoverAgySkillsFromCli = Effect.fn("discoverAgySkillsFromCli")(fu
   );
   if (Result.isFailure(collected) || Option.isNone(collected.success)) return undefined;
   if (collected.success.value.code !== 0) return undefined;
-  return yield* parseAgySkillsJson(collected.success.value.stdout, options.cwd);
+  const canonicalCwd = yield* fileSystem
+    .realPath(options.cwd)
+    .pipe(Effect.orElseSucceed(() => options.cwd));
+  return yield* parseAgySkillsJson(collected.success.value.stdout, canonicalCwd);
 });
 
 const decodePluginManifest = Schema.decodeUnknownEffect(

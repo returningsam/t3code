@@ -124,18 +124,31 @@ const probeAgyUsageLimits = Effect.fn("AntigravityCliStatus.probeAgyUsageLimits"
     });
   }
   const collected = usageResult.success.value;
+  const combinedOutput = `${collected.stdout}\n${collected.stderr}`;
   if (collected.code !== 0) {
-    if (UNSUPPORTED_USAGE_PATTERN.test(`${collected.stdout}\n${collected.stderr}`)) {
+    if (UNSUPPORTED_USAGE_PATTERN.test(combinedOutput)) {
       return undefined;
     }
+    const parsedError = parseAgyUsageResponse(collected.stdout, checkedAt)?.error;
     return makeUnavailableUsageLimits({
       checkedAt,
       reason: "probeFailed",
-      message: "agy could not read quota usage.",
+      message: isAgySignedOutOutput(combinedOutput)
+        ? AGY_SIGNED_OUT_MESSAGE
+        : (parsedError ?? "agy could not read quota usage."),
     });
   }
   const parsed = parseAgyUsageResponse(collected.stdout, checkedAt);
-  if (parsed === undefined) return undefined;
+  if (parsed === undefined) {
+    if (UNSUPPORTED_USAGE_PATTERN.test(combinedOutput)) return undefined;
+    return makeUnavailableUsageLimits({
+      checkedAt,
+      reason: "probeFailed",
+      message: isAgySignedOutOutput(combinedOutput)
+        ? AGY_SIGNED_OUT_MESSAGE
+        : "agy could not read quota usage.",
+    });
+  }
   if (parsed.status !== undefined && parsed.status !== "SUCCESS") {
     return makeUnavailableUsageLimits({
       checkedAt,

@@ -175,6 +175,37 @@ describe("checkAntigravityCliStatus", () => {
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, errorSpawner),
         );
         assert.equal(failed?.unavailable?.reason, "probeFailed");
+
+        const jsonErrorSpawner = ChildProcessSpawner.make(() =>
+          Effect.succeed(
+            handle({
+              stdout: JSON.stringify({ status: "ERROR", error: "quota backend unavailable" }),
+              exitCode: 1,
+            }),
+          ),
+        );
+        const jsonFailed = yield* checkAntigravityCliUsageLimits(settings, {}).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, jsonErrorSpawner),
+        );
+        assert.equal(jsonFailed?.unavailable?.reason, "probeFailed");
+        assert.equal(jsonFailed?.unavailable?.message, "quota backend unavailable");
+
+        const signedOutSpawner = ChildProcessSpawner.make(() =>
+          Effect.succeed(handle({ stderr: "Error: Please sign in first.\n", exitCode: 1 })),
+        );
+        const signedOut = yield* checkAntigravityCliUsageLimits(settings, {}).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, signedOutSpawner),
+        );
+        assert.equal(signedOut?.unavailable?.reason, "probeFailed");
+        assert.include(signedOut?.unavailable?.message ?? "", "Run `agy` in a terminal");
+
+        const malformedOkSpawner = ChildProcessSpawner.make(() =>
+          Effect.succeed(handle({ stdout: "not json\n", exitCode: 0 })),
+        );
+        const malformedOk = yield* checkAntigravityCliUsageLimits(settings, {}).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, malformedOkSpawner),
+        );
+        assert.equal(malformedOk?.unavailable?.reason, "probeFailed");
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

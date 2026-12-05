@@ -10,6 +10,7 @@ import {
   type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
 } from "@t3tools/contracts";
+import { COMPACT_SLASH_COMMAND } from "@t3tools/provider-core/server/snapshotProbe";
 import { clampPercent, makeUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import { createModelCapabilities, getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import * as DateTime from "effect/DateTime";
@@ -292,8 +293,7 @@ export function agyDeniedActionsNotice(
 /** Conversation-level slash commands handled inside agy's stream-json session. */
 export const AGY_PROMPT_SLASH_COMMANDS: ReadonlyArray<ServerProviderSlashCommand> = [
   {
-    name: "compact",
-    description: "Compact the conversation now (summarize history to free up the context window)",
+    ...COMPACT_SLASH_COMMAND,
     input: { hint: "Optional instructions" },
   },
   {
@@ -324,6 +324,9 @@ export const AGY_PROMPT_SLASH_COMMANDS: ReadonlyArray<ServerProviderSlashCommand
 
 // T3 Code owns these commands in the composer; advertising them would duplicate or mutate global agy state.
 const T3_OWNED_SLASH_COMMANDS = new Set(["model", "clear", "btw", "side"]);
+const PROMPT_SLASH_COMMAND_NAMES = new Set(
+  AGY_PROMPT_SLASH_COMMANDS.map((command) => command.name.toLowerCase()),
+);
 
 export interface AgyCliCommand {
   readonly name: string;
@@ -353,13 +356,15 @@ export function buildAgyCliCommandNames(
   cliCommands: ReadonlyArray<AgyCliCommand> = DEFAULT_AGY_CLI_COMMANDS,
 ): ReadonlySet<string> {
   const names = new Set<string>();
+  const isExcluded = (name: string) =>
+    T3_OWNED_SLASH_COMMANDS.has(name) || PROMPT_SLASH_COMMAND_NAMES.has(name);
   for (const command of cliCommands) {
     const canonical = command.name.trim().toLowerCase();
-    if (canonical.length === 0 || T3_OWNED_SLASH_COMMANDS.has(canonical)) continue;
+    if (canonical.length === 0 || isExcluded(canonical)) continue;
     names.add(canonical);
     for (const alias of command.aliases) {
       const normalized = alias.trim().toLowerCase();
-      if (normalized.length > 0 && !T3_OWNED_SLASH_COMMANDS.has(normalized)) {
+      if (normalized.length > 0 && !isExcluded(normalized)) {
         names.add(normalized);
       }
     }
@@ -370,24 +375,30 @@ export function buildAgyCliCommandNames(
 export const DEFAULT_AGY_CLI_COMMAND_NAMES = buildAgyCliCommandNames(DEFAULT_AGY_CLI_COMMANDS);
 
 const AgyHelpResponse = Schema.Struct({
-  status: Schema.optional(Schema.String),
+  status: Schema.optional(Schema.NullOr(Schema.String)),
   command: Schema.optional(
-    Schema.Struct({
-      name: Schema.optional(Schema.String),
-      data: Schema.optional(
-        Schema.Struct({
-          commands: Schema.optional(
-            Schema.Array(
-              Schema.Struct({
-                name: Schema.String,
-                aliases: Schema.optional(Schema.Array(Schema.String)),
-                description: Schema.optional(Schema.String),
-              }),
-            ),
+    Schema.NullOr(
+      Schema.Struct({
+        name: Schema.optional(Schema.NullOr(Schema.String)),
+        data: Schema.optional(
+          Schema.NullOr(
+            Schema.Struct({
+              commands: Schema.optional(
+                Schema.NullOr(
+                  Schema.Array(
+                    Schema.Struct({
+                      name: Schema.String,
+                      aliases: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
+                      description: Schema.optional(Schema.NullOr(Schema.String)),
+                    }),
+                  ),
+                ),
+              ),
+            }),
           ),
-        }),
-      ),
-    }),
+        ),
+      }),
+    ),
   ),
 });
 const decodeAgyHelpResponse = Schema.decodeUnknownOption(Schema.fromJsonString(AgyHelpResponse));
@@ -395,14 +406,17 @@ const decodeAgyHelpResponse = Schema.decodeUnknownOption(Schema.fromJsonString(A
 /** Parses `agy -p /help --output-format json`. */
 export function parseAgyHelpCommands(output: string): ReadonlyArray<AgyCliCommand> | undefined {
   const parsed = Option.getOrUndefined(decodeAgyHelpResponse(output.trim()));
-  if (parsed === undefined || (parsed.status !== undefined && parsed.status !== "SUCCESS")) {
+  if (
+    parsed === undefined ||
+    (parsed.status !== undefined && parsed.status !== null && parsed.status !== "SUCCESS")
+  ) {
     return undefined;
   }
   const raw = parsed.command?.data?.commands;
   if (raw === undefined) return undefined;
   const commands: Array<AgyCliCommand> = [];
   const seen = new Set<string>();
-  for (const entry of raw) {
+  for (const entry of raw ?? []) {
     const name = entry.name.trim().toLowerCase();
     if (name.length === 0 || seen.has(name)) continue;
     seen.add(name);
@@ -476,42 +490,46 @@ export function agyPrintCommandArgs(
 }
 
 const AgyUsageBucket = Schema.Struct({
-  id: Schema.optional(Schema.String),
-  name: Schema.optional(Schema.String),
-  description: Schema.optional(Schema.String),
-  window: Schema.optional(Schema.String),
-  remaining_fraction: Schema.optional(Schema.Number),
-  reset_time: Schema.optional(Schema.String),
+  id: Schema.optional(Schema.NullOr(Schema.String)),
+  name: Schema.optional(Schema.NullOr(Schema.String)),
+  description: Schema.optional(Schema.NullOr(Schema.String)),
+  window: Schema.optional(Schema.NullOr(Schema.String)),
+  remaining_fraction: Schema.optional(Schema.NullOr(Schema.Number)),
+  reset_time: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
 const AgyUsageGroup = Schema.Struct({
   name: Schema.String,
-  description: Schema.optional(Schema.String),
-  buckets: Schema.optional(Schema.Array(AgyUsageBucket)),
+  description: Schema.optional(Schema.NullOr(Schema.String)),
+  buckets: Schema.optional(Schema.NullOr(Schema.Array(AgyUsageBucket))),
 });
 export type AgyUsageGroup = typeof AgyUsageGroup.Type;
 
 const AgyUsageResponse = Schema.Struct({
-  status: Schema.optional(Schema.String),
-  response: Schema.optional(Schema.String),
-  error: Schema.optional(Schema.String),
+  status: Schema.optional(Schema.NullOr(Schema.String)),
+  response: Schema.optional(Schema.NullOr(Schema.String)),
+  error: Schema.optional(Schema.NullOr(Schema.String)),
   command: Schema.optional(
-    Schema.Struct({
-      name: Schema.optional(Schema.String),
-      data: Schema.optional(
-        Schema.Struct({
-          groups: Schema.optional(Schema.Array(AgyUsageGroup)),
-        }),
-      ),
-    }),
+    Schema.NullOr(
+      Schema.Struct({
+        name: Schema.optional(Schema.NullOr(Schema.String)),
+        data: Schema.optional(
+          Schema.NullOr(
+            Schema.Struct({
+              groups: Schema.optional(Schema.NullOr(Schema.Array(AgyUsageGroup))),
+            }),
+          ),
+        ),
+      }),
+    ),
   ),
 });
 const decodeAgyUsageResponse = Schema.decodeUnknownOption(Schema.fromJsonString(AgyUsageResponse));
 
 const WINDOW_DURATION_PATTERN = /^(\d+)\s*([mhdw])$/i;
 
-export function parseAgyWindowDurationMins(window: string | undefined): number | undefined {
-  const match = window === undefined ? null : WINDOW_DURATION_PATTERN.exec(window.trim());
+export function parseAgyWindowDurationMins(window: string | null | undefined): number | undefined {
+  const match = window == null ? null : WINDOW_DURATION_PATTERN.exec(window.trim());
   if (!match) return undefined;
   const value = Number(match[1]);
   if (!Number.isInteger(value) || value <= 0) return undefined;
@@ -537,7 +555,7 @@ function usageWindowKind(durationMins: number | undefined): ServerProviderUsageW
   return "other";
 }
 
-function parseIsoTimestamp(value: string | undefined): string | undefined {
+function parseIsoTimestamp(value: string | null | undefined): string | undefined {
   const trimmed = value?.trim();
   if (!trimmed) return undefined;
   const parsed = DateTime.make(trimmed);
@@ -559,7 +577,7 @@ export function parseAgyUsageResponse(
 ): ParsedAgyUsageResponse | undefined {
   const parsed = Option.getOrUndefined(decodeAgyUsageResponse(output.trim()));
   if (parsed === undefined) return undefined;
-  if (parsed.status !== undefined && parsed.status !== "SUCCESS") {
+  if (parsed.status !== undefined && parsed.status !== null && parsed.status !== "SUCCESS") {
     return {
       status: parsed.status,
       error: parsed.error?.trim() || undefined,
@@ -570,9 +588,10 @@ export function parseAgyUsageResponse(
   }
   const groups = parsed.command?.data?.groups;
   if (groups === undefined) return undefined;
+  const nonNullGroups = groups ?? [];
   const windows: Array<ServerProviderUsageWindow> = [];
   const seenIds = new Set<string>();
-  for (const group of groups) {
+  for (const group of nonNullGroups) {
     const groupName = group.name.trim();
     if (groupName.length === 0) continue;
     const buckets = group.buckets ?? [];
@@ -603,12 +622,16 @@ export function parseAgyUsageResponse(
     }
   }
   return {
-    status: parsed.status,
+    status: parsed.status ?? undefined,
     error: undefined,
     responseText: parsed.response?.trim() || undefined,
-    groups,
+    groups: nonNullGroups,
     limits: makeUsageLimits({ checkedAt, windows }),
   };
+}
+
+function escapeMarkdownTableCell(value: string): string {
+  return value.replaceAll("|", "\\|").replace(/\r?\n/g, " ");
 }
 
 /** Formats parsed `agy usage --json` groups as a readable Markdown table. */
@@ -624,7 +647,9 @@ export function formatAgyUsageMarkdown(groups: ReadonlyArray<AgyUsageGroup>): st
           ? `${clampPercent(Math.round(bucket.remaining_fraction * 100))}%`
           : "-";
       const resets = bucket.reset_time?.trim() || "-";
-      rows.push(`| ${groupName} | ${limit} | ${remaining} | ${resets} |`);
+      rows.push(
+        `| ${escapeMarkdownTableCell(groupName)} | ${escapeMarkdownTableCell(limit)} | ${remaining} | ${escapeMarkdownTableCell(resets)} |`,
+      );
     }
   }
   if (rows.length === 0) return "No quota usage reported.";
