@@ -67,6 +67,12 @@ describe("checkAntigravityCliStatus", () => {
         supportsTextGeneration: false,
       });
       assert.equal(snapshot.auth.status, "authenticated");
+      assert.deepEqual(snapshot.supportedRuntimeModes, [
+        "approval-required",
+        "auto-accept-edits",
+        "auto",
+        "full-access",
+      ]);
       assert.deepEqual(
         snapshot.models.map((model) => model.slug),
         ["default", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-high", "opus-5.5"],

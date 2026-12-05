@@ -44,7 +44,7 @@ import {
 const PRESENTATION = {
   displayName: "Antigravity CLI",
   showInteractionModeToggle: false,
-  supportedRuntimeModes: ["approval-required", "full-access"],
+  supportedRuntimeModes: ["approval-required", "auto-accept-edits", "auto", "full-access"],
   requiresNewThreadForModelChange: false,
   supportsConversationRollback: false,
 } as const;
