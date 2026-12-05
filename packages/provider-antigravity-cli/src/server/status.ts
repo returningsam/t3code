@@ -9,10 +9,12 @@ import type {
   ServerProviderSlashCommand,
   ServerProviderUsageLimits,
 } from "@t3tools/contracts";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as ChildProcess from "effect/process/ChildProcess";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
@@ -21,12 +23,12 @@ import {
   parseCliVersionResult,
   providerModelsFromSettings,
   providerProbeEnvironment,
+  spawnAndCollect,
   type ProviderProbeResult,
   type ServerProviderDraft,
 } from "@t3tools/provider-core/server/snapshotProbe";
 import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import type { AntigravityCliSettings } from "../settings.ts";
-import { runAgy } from "./process.ts";
 import {
   AGY_DEFAULT_MODEL,
   AGY_SIGNED_OUT_MESSAGE,
@@ -43,7 +45,7 @@ import {
 const PRESENTATION = {
   displayName: "Antigravity CLI",
   showInteractionModeToggle: false,
-  supportedRuntimeModes: ["approval-required", "full-access"],
+  supportedRuntimeModes: ["approval-required", "auto-accept-edits", "auto", "full-access"],
   requiresNewThreadForModelChange: false,
   supportsConversationRollback: false,
 } as const;
@@ -52,8 +54,20 @@ const VERSION_TIMEOUT_MS = 4_000;
 const MODELS_TIMEOUT_MS = 15_000;
 const HELP_TIMEOUT_MS = 10_000;
 const USAGE_TIMEOUT_MS = 8_000;
+const MIN_ACP_VERSION = [1, 5, 1] as const;
 const UNSUPPORTED_USAGE_PATTERN =
   /unknown (?:command|subcommand|flag|option)|unrecognized (?:command|subcommand|flag|option|arguments?)|unexpected argument|flags? provided but not defined|no such command/i;
+
+function isSupportedAgyAcpVersion(version: string | null): boolean {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version?.trim() ?? "");
+  if (match === null) return true;
+  const parsed = [Number(match[1]), Number(match[2]), Number(match[3])];
+  for (let index = 0; index < MIN_ACP_VERSION.length; index += 1) {
+    const diff = (parsed[index] ?? 0) - MIN_ACP_VERSION[index]!;
+    if (diff !== 0) return diff > 0;
+  }
+  return true;
+}
 
 const AGY_DEFAULT_MODEL_ENTRY: ServerProviderModel = {
   slug: AGY_DEFAULT_MODEL,
@@ -88,6 +102,22 @@ const snapshot = (
     probe,
   }),
   supportsTextGeneration: false,
+});
+
+const runAgy = Effect.fn("AntigravityCliStatus.runAgy")(function* (
+  command: string,
+  args: ReadonlyArray<string>,
+  environment: NodeJS.ProcessEnv,
+) {
+  const spawnCommand = yield* resolveSpawnCommand(command, args, { env: environment });
+  return yield* spawnAndCollect(
+    command,
+    ChildProcess.make(spawnCommand.command, spawnCommand.args, {
+      env: environment,
+      extendEnv: false,
+      shell: spawnCommand.shell,
+    }),
+  );
 });
 
 const probeAgyUsageLimits = Effect.fn("AntigravityCliStatus.probeAgyUsageLimits")(function* (
@@ -195,6 +225,15 @@ export const checkAntigravityCliStatus = Effect.fn("checkAntigravityCliStatus")(
     });
   }
   const version = parseCliVersionResult(versionResult.success.value);
+  if (version !== null && !isSupportedAgyAcpVersion(version)) {
+    return snapshot(settings, checkedAt, {
+      installed: true,
+      version,
+      status: "error",
+      auth: { status: "unknown" },
+      message: `Antigravity CLI ${version} does not support ACP for T3 Code. Update agy to ${MIN_ACP_VERSION.join(".")} or newer, then refresh.`,
+    });
+  }
 
   const modelsResult = yield* runAgy(command, ["models"], probeEnvironment).pipe(
     Effect.timeoutOption(MODELS_TIMEOUT_MS),
