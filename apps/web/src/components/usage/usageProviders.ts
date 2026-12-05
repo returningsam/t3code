@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@t3tools/contracts";
+import type { ServerProvider, UsageProviderKind } from "@t3tools/contracts";
 
 import { ProviderDriverKind } from "@t3tools/contracts";
 
@@ -50,6 +50,20 @@ export const PROVIDER_PRESENTATION = {
 } satisfies Record<UsageProviderKind, UsageProviderPresentation>;
 
 export const PROVIDER_ORDER = Object.keys(PROVIDER_PRESENTATION) as UsageProviderKind[];
+
+const DRIVER_TO_USAGE_PROVIDER: Readonly<Record<string, UsageProviderKind>> = {
+  ...Object.fromEntries(
+    Object.entries(PROVIDER_PRESENTATION).map(([kind, entry]) => [
+      entry.driverKind,
+      kind as UsageProviderKind,
+    ]),
+  ),
+  antigravityCli: "antigravity",
+};
+
+export function usageProviderKind(driver: ServerProvider["driver"]): UsageProviderKind | null {
+  return DRIVER_TO_USAGE_PROVIDER[driver] ?? null;
+}
 
 export function providersWithUsage(
   totals: readonly {

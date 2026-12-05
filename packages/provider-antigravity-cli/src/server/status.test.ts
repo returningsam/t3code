@@ -181,6 +181,9 @@ describe("checkAntigravityCliStatus", () => {
       assert.notInclude(slashNames, "model");
       assert.equal(snapshot.usageLimits?.windows.length, 3);
       assert.equal(snapshot.usageLimits?.windows[1]?.label, "Gemini Pro");
+      assert.deepEqual(snapshot.usageLimits?.windows[0]?.modelIds, ["opus-5.5"]);
+      assert.deepEqual(snapshot.usageLimits?.windows[1]?.modelIds, []);
+      assert.deepEqual(snapshot.usageLimits?.windows[2]?.modelIds, ["opus-5.5"]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -188,13 +191,19 @@ describe("checkAntigravityCliStatus", () => {
     "omits usageLimits on older agy without usage subcommand and reports probeFailed on errors",
     () =>
       Effect.gen(function* () {
-        const unsupportedSpawner = ChildProcessSpawner.make(() =>
-          Effect.succeed(handle({ stderr: 'Error: unknown command "usage"\n', exitCode: 1 })),
-        );
-        const unsupported = yield* checkAntigravityCliUsageLimits(settings, {}).pipe(
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, unsupportedSpawner),
-        );
-        assert.isUndefined(unsupported);
+        for (const stderr of [
+          'Error: unexpected argument "usage".\n',
+          "Error: flags provided but not defined: -json\n",
+          'Error: unknown command "usage"\n',
+        ]) {
+          const unsupportedSpawner = ChildProcessSpawner.make(() =>
+            Effect.succeed(handle({ stderr, exitCode: 2 })),
+          );
+          const unsupported = yield* checkAntigravityCliUsageLimits(settings, {}).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, unsupportedSpawner),
+          );
+          assert.isUndefined(unsupported);
+        }
 
         const errorSpawner = ChildProcessSpawner.make(() =>
           Effect.succeed(handle({ stderr: "network timeout\n", exitCode: 1 })),
@@ -234,6 +243,22 @@ describe("checkAntigravityCliStatus", () => {
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, malformedOkSpawner),
         );
         assert.equal(malformedOk?.unavailable?.reason, "probeFailed");
+
+        const emptyGroupsSpawner = ChildProcessSpawner.make(() =>
+          Effect.succeed(
+            handle({
+              stdout: JSON.stringify({
+                status: "SUCCESS",
+                command: { name: "usage", data: { groups: [] } },
+              }),
+              exitCode: 0,
+            }),
+          ),
+        );
+        const emptyGroups = yield* checkAntigravityCliUsageLimits(settings, {}).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, emptyGroupsSpawner),
+        );
+        assert.equal(emptyGroups?.unavailable?.reason, "probeFailed");
 
         const signedOutOkSpawner = ChildProcessSpawner.make(() =>
           Effect.succeed(

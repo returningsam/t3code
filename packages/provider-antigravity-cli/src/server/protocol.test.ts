@@ -14,6 +14,7 @@ import {
   isAgySignedOutOutput,
   matchAgyCliCommand,
   parseAgyHelpCommands,
+  parseAgyModelNameMap,
   parseAgyModels,
   parseAgyUsageResponse,
   parseAgyWindowDurationMins,
@@ -219,6 +220,7 @@ describe("agy slash commands", () => {
 describe("agy usage limits", () => {
   it("parses window durations", () => {
     assert.equal(parseAgyWindowDurationMins("45m"), 45);
+    assert.equal(parseAgyWindowDurationMins("1h30m"), 90);
     assert.equal(parseAgyWindowDurationMins("5h"), 300);
     assert.equal(parseAgyWindowDurationMins("20h"), 1200);
     assert.equal(parseAgyWindowDurationMins("7d"), 10080);
@@ -266,7 +268,51 @@ describe("agy usage limits", () => {
     }),
   );
 
-  it("returns undefined for non-JSON usage output", () => {
+  it("returns undefined for non-JSON or non-usage command output", () => {
     assert.isUndefined(parseAgyUsageResponse("not json", "2026-12-05T16:00:00.000Z"));
+    assert.isUndefined(
+      parseAgyUsageResponse(
+        JSON.stringify({ status: "SUCCESS", command: { name: "other", data: { groups: [] } } }),
+        "2026-12-05T16:00:00.000Z",
+      ),
+    );
+  });
+
+  it("maps group modelIds from agy models output and deduplicates bucket ids", () => {
+    const modelNameToSlug = parseAgyModelNameMap(
+      ["auto\tGemini Pro Next", "opus-5.5-high\tClaude Opus 5.5 (High)"].join("\n"),
+    );
+    const parsed = parseAgyUsageResponse(
+      JSON.stringify({
+        status: "SUCCESS",
+        command: {
+          name: "usage",
+          data: {
+            groups: [
+              {
+                name: "Third-Party",
+                description: "Models within this group: Claude Opus 5.5 (High), Missing Model",
+                buckets: [
+                  { id: "shared", window: "5h", remaining_fraction: 0.75 },
+                  { id: "shared", window: "7d", remaining_fraction: 0.5 },
+                ],
+              },
+              {
+                name: "Renamed Group",
+                description: "Applies to: Gemini Pro Next",
+                buckets: [{ id: "renamed", window: "20h", remaining_fraction: 0.9 }],
+              },
+            ],
+          },
+        },
+      }),
+      "2026-12-05T16:00:00.000Z",
+      { modelNameToSlug },
+    );
+    assert.isDefined(parsed);
+    const byId = new Map(parsed.limits.windows.map((window) => [window.id, window]));
+    assert.deepEqual(byId.get("shared")?.modelIds, ["opus-5.5"]);
+    assert.deepEqual(byId.get("shared-2")?.modelIds, ["opus-5.5"]);
+    assert.deepEqual(byId.get("renamed")?.modelIds, []);
   });
 });

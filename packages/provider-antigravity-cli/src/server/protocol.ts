@@ -140,6 +140,23 @@ export function parseAgyModels(output: string): ReadonlyArray<ServerProviderMode
   });
 }
 
+/** Maps display names from `agy models` to the collapsed model slug used by T3 Code. */
+export function parseAgyModelNameMap(output: string): ReadonlyMap<string, string> {
+  const map = new Map<string, string>();
+  for (const line of output.split(/\r?\n/)) {
+    const tab = line.indexOf("\t");
+    if (tab <= 0) continue;
+    const slug = line.slice(0, tab).trim();
+    const name = line.slice(tab + 1).trim();
+    if (slug.length === 0 || name.length === 0) continue;
+    const variant = agyEffortVariant(slug, name);
+    const resolvedSlug = variant?.base ?? slug;
+    if (!map.has(name)) map.set(name, resolvedSlug);
+    if (variant !== undefined && !map.has(variant.name)) map.set(variant.name, resolvedSlug);
+  }
+  return map;
+}
+
 export const AGY_SIGNED_OUT_MESSAGE =
   "agy is not signed in. Run `agy` in a terminal on this machine to sign in.";
 
@@ -382,25 +399,57 @@ const AgyUsageResponse = Schema.Struct({
 });
 const decodeAgyUsageResponse = Schema.decodeUnknownOption(Schema.fromJsonString(AgyUsageResponse));
 
-const WINDOW_DURATION_PATTERN = /^(\d+)\s*([mhdw])$/i;
+const DURATION_UNIT_MINUTES: Record<string, number> = {
+  w: 7 * 24 * 60,
+  d: 24 * 60,
+  h: 60,
+  m: 1,
+};
 
 export function parseAgyWindowDurationMins(window: string | null | undefined): number | undefined {
-  const match = window == null ? null : WINDOW_DURATION_PATTERN.exec(window.trim());
-  if (!match) return undefined;
-  const value = Number(match[1]);
-  if (!Number.isInteger(value) || value <= 0) return undefined;
-  switch ((match[2] ?? "").toLowerCase()) {
-    case "m":
-      return value;
-    case "h":
-      return value * 60;
-    case "d":
-      return value * 24 * 60;
-    case "w":
-      return value * 7 * 24 * 60;
-    default:
-      return undefined;
+  const trimmed = window?.trim();
+  if (!trimmed || !/^(?:\d+\s*[wdhm]\s*)+$/i.test(trimmed)) return undefined;
+  let total = 0;
+  for (const match of trimmed.matchAll(/(\d+)\s*([wdhm])/gi)) {
+    const amount = Number(match[1]);
+    const multiplier = DURATION_UNIT_MINUTES[(match[2] ?? "").toLowerCase()];
+    if (!Number.isSafeInteger(amount) || multiplier === undefined) return undefined;
+    total += amount * multiplier;
   }
+  return Number.isSafeInteger(total) && total > 0 ? total : undefined;
+}
+
+function resolveGroupModelIds(
+  description: string | null | undefined,
+  exactMap: ReadonlyMap<string, string>,
+  lowerMap: ReadonlyMap<string, string>,
+): ReadonlyArray<string> | undefined {
+  const trimmed = description?.trim();
+  if (!trimmed) return undefined;
+  const match = /^Models within this group:\s*(.+)$/i.exec(trimmed);
+  if (!match?.[1] || exactMap.size === 0) return [];
+  const slugs = new Set<string>();
+  for (const part of match[1].split(",")) {
+    const name = part.trim();
+    if (name.length === 0) continue;
+    const slug = exactMap.get(name) ?? lowerMap.get(name.toLowerCase());
+    if (slug) slugs.add(slug);
+  }
+  return [...slugs];
+}
+
+function uniqueWindowId(baseId: string, seenIds: Set<string>): string {
+  if (!seenIds.has(baseId)) {
+    seenIds.add(baseId);
+    return baseId;
+  }
+  let suffix = 2;
+  while (seenIds.has(`${baseId}-${suffix}`)) {
+    suffix += 1;
+  }
+  const unique = `${baseId}-${suffix}`;
+  seenIds.add(unique);
+  return unique;
 }
 
 function usageWindowKind(durationMins: number | undefined): ServerProviderUsageWindow["kind"] {
@@ -429,6 +478,7 @@ export interface ParsedAgyUsageResponse {
 export function parseAgyUsageResponse(
   output: string,
   checkedAt: string,
+  options?: { readonly modelNameToSlug?: ReadonlyMap<string, string> },
 ): ParsedAgyUsageResponse | undefined {
   const parsed = Option.getOrUndefined(decodeAgyUsageResponse(output.trim()));
   if (parsed === undefined) return undefined;
@@ -440,15 +490,34 @@ export function parseAgyUsageResponse(
       limits: makeUsageLimits({ checkedAt, windows: [] }),
     };
   }
+  if (
+    parsed.command?.name !== undefined &&
+    parsed.command.name !== null &&
+    parsed.command.name !== "usage"
+  ) {
+    return undefined;
+  }
   const groups = parsed.command?.data?.groups;
   if (groups === undefined) return undefined;
   const nonNullGroups = groups ?? [];
+  const exactModelMap = options?.modelNameToSlug;
+  const lowerModelMap = new Map<string, string>();
+  if (exactModelMap !== undefined) {
+    for (const [name, slug] of exactModelMap) {
+      const lowered = name.toLowerCase();
+      if (!lowerModelMap.has(lowered)) lowerModelMap.set(lowered, slug);
+    }
+  }
   const windows: Array<ServerProviderUsageWindow> = [];
   const seenIds = new Set<string>();
   for (const group of nonNullGroups) {
     const groupName = group.name.trim();
     if (groupName.length === 0) continue;
     const buckets = group.buckets ?? [];
+    const modelIds =
+      exactModelMap === undefined
+        ? undefined
+        : resolveGroupModelIds(group.description, exactModelMap, lowerModelMap);
     for (const [index, bucket] of buckets.entries()) {
       if (
         typeof bucket.remaining_fraction !== "number" ||
@@ -459,17 +528,17 @@ export function parseAgyUsageResponse(
       const rawId =
         bucket.id?.trim() ||
         `${groupName}:${bucket.name?.trim() || bucket.window?.trim() || index}`;
-      if (seenIds.has(rawId)) continue;
-      seenIds.add(rawId);
+      const id = uniqueWindowId(rawId, seenIds);
       const windowDurationMins = parseAgyWindowDurationMins(bucket.window);
       const suffix = bucket.window?.trim() || bucket.name?.trim();
       const label = buckets.length > 1 && suffix ? `${groupName} (${suffix})` : groupName;
       const resetsAt = parseIsoTimestamp(bucket.reset_time);
       windows.push({
-        id: rawId,
+        id,
         kind: usageWindowKind(windowDurationMins),
         label,
         usedPercent: clampPercent(Math.round((1 - bucket.remaining_fraction) * 100)),
+        ...(modelIds === undefined ? {} : { modelIds }),
         ...(resetsAt === undefined ? {} : { resetsAt }),
         ...(windowDurationMins === undefined ? {} : { windowDurationMins }),
       });
