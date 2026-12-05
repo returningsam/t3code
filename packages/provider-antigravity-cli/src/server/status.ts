@@ -9,12 +9,10 @@ import type {
   ServerProviderSlashCommand,
   ServerProviderUsageLimits,
 } from "@t3tools/contracts";
-import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-import * as ChildProcess from "effect/process/ChildProcess";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
@@ -23,12 +21,12 @@ import {
   parseCliVersionResult,
   providerModelsFromSettings,
   providerProbeEnvironment,
-  spawnAndCollect,
   type ProviderProbeResult,
   type ServerProviderDraft,
 } from "@t3tools/provider-core/server/snapshotProbe";
 import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import type { AntigravityCliSettings } from "../settings.ts";
+import { runAgy } from "./process.ts";
 import {
   AGY_DEFAULT_MODEL,
   AGY_SIGNED_OUT_MESSAGE,
@@ -36,6 +34,7 @@ import {
   buildAgySlashCommands,
   isAgySignedOutOutput,
   parseAgyHelpCommands,
+  parseAgyModelNameMap,
   parseAgyModels,
   parseAgyUsageResponse,
   type AgyCliCommand,
@@ -52,9 +51,9 @@ const PRESENTATION = {
 const VERSION_TIMEOUT_MS = 4_000;
 const MODELS_TIMEOUT_MS = 15_000;
 const HELP_TIMEOUT_MS = 10_000;
-const USAGE_TIMEOUT_MS = 10_000;
+const USAGE_TIMEOUT_MS = 8_000;
 const UNSUPPORTED_USAGE_PATTERN =
-  /unknown (?:sub)?command|unknown flag|flag provided but not defined|unrecognized/i;
+  /unknown (?:command|subcommand|flag|option)|unrecognized (?:command|subcommand|flag|option|arguments?)|unexpected argument|flags? provided but not defined|no such command/i;
 
 const AGY_DEFAULT_MODEL_ENTRY: ServerProviderModel = {
   slug: AGY_DEFAULT_MODEL,
@@ -91,37 +90,20 @@ const snapshot = (
   supportsTextGeneration: false,
 });
 
-const runAgy = Effect.fn("AntigravityCliStatus.runAgy")(function* (
-  command: string,
-  args: ReadonlyArray<string>,
-  environment: NodeJS.ProcessEnv,
-) {
-  const spawnCommand = yield* resolveSpawnCommand(command, args, { env: environment });
-  return yield* spawnAndCollect(
-    command,
-    ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-      env: environment,
-      extendEnv: false,
-      shell: spawnCommand.shell,
-    }),
-  );
-});
-
 const probeAgyUsageLimits = Effect.fn("AntigravityCliStatus.probeAgyUsageLimits")(function* (
   command: string,
   probeEnvironment: NodeJS.ProcessEnv,
   checkedAt: string,
+  options?: { readonly modelNameToSlug?: ReadonlyMap<string, string> },
 ) {
+  const probeFailed = (message = "agy could not read quota usage.") =>
+    makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed", message });
   const usageResult = yield* runAgy(command, ["usage", "--json"], probeEnvironment).pipe(
     Effect.timeoutOption(USAGE_TIMEOUT_MS),
     Effect.result,
   );
   if (Result.isFailure(usageResult) || Option.isNone(usageResult.success)) {
-    return makeUnavailableUsageLimits({
-      checkedAt,
-      reason: "probeFailed",
-      message: "agy could not read quota usage.",
-    });
+    return probeFailed();
   }
   const collected = usageResult.success.value;
   const combinedOutput = `${collected.stdout}\n${collected.stderr}`;
@@ -130,35 +112,19 @@ const probeAgyUsageLimits = Effect.fn("AntigravityCliStatus.probeAgyUsageLimits"
       return undefined;
     }
     const parsedError = parseAgyUsageResponse(collected.stdout, checkedAt)?.error;
-    return makeUnavailableUsageLimits({
-      checkedAt,
-      reason: "probeFailed",
-      message: isAgySignedOutOutput(combinedOutput)
-        ? AGY_SIGNED_OUT_MESSAGE
-        : (parsedError ?? "agy could not read quota usage."),
-    });
+    return probeFailed(isAgySignedOutOutput(combinedOutput) ? AGY_SIGNED_OUT_MESSAGE : parsedError);
   }
-  const parsed = parseAgyUsageResponse(collected.stdout, checkedAt);
+  const parsed = parseAgyUsageResponse(collected.stdout, checkedAt, options);
   if (parsed === undefined) {
     if (UNSUPPORTED_USAGE_PATTERN.test(combinedOutput)) return undefined;
-    return makeUnavailableUsageLimits({
-      checkedAt,
-      reason: "probeFailed",
-      message: isAgySignedOutOutput(combinedOutput)
-        ? AGY_SIGNED_OUT_MESSAGE
-        : "agy could not read quota usage.",
-    });
+    return probeFailed(isAgySignedOutOutput(combinedOutput) ? AGY_SIGNED_OUT_MESSAGE : undefined);
   }
   if (parsed.status !== undefined && parsed.status !== "SUCCESS") {
-    return makeUnavailableUsageLimits({
-      checkedAt,
-      reason: "probeFailed",
-      message: isAgySignedOutOutput(parsed.error ?? combinedOutput)
-        ? AGY_SIGNED_OUT_MESSAGE
-        : (parsed.error ?? "agy could not read quota usage."),
-    });
+    return probeFailed(
+      isAgySignedOutOutput(parsed.error ?? combinedOutput) ? AGY_SIGNED_OUT_MESSAGE : parsed.error,
+    );
   }
-  return parsed.limits;
+  return parsed.limits.windows.length > 0 ? parsed.limits : probeFailed();
 });
 
 export const checkAntigravityCliUsageLimits = Effect.fn("checkAntigravityCliUsageLimits")(
@@ -179,7 +145,6 @@ export const checkAntigravityCliUsageLimits = Effect.fn("checkAntigravityCliUsag
     );
   },
 );
-
 export const buildInitialAntigravityCliSnapshot = (settings: AntigravityCliSettings) =>
   Effect.map(DateTime.now, (now) =>
     snapshot(settings, DateTime.formatIso(now), {
@@ -250,6 +215,7 @@ export const checkAntigravityCliStatus = Effect.fn("checkAntigravityCliStatus")(
   }
   const models = listed?.code === 0 ? parseAgyModels(listed.stdout) : [];
   if (models.length > 0) {
+    const modelNameToSlug = parseAgyModelNameMap(listed!.stdout);
     const [helpCommands, usageLimits] = yield* Effect.all(
       [
         runAgy(command, ["-p", "/help", "--output-format", "json"], probeEnvironment).pipe(
@@ -263,7 +229,7 @@ export const checkAntigravityCliStatus = Effect.fn("checkAntigravityCliStatus")(
               : undefined,
           ),
         ),
-        probeAgyUsageLimits(command, probeEnvironment, checkedAt),
+        probeAgyUsageLimits(command, probeEnvironment, checkedAt, { modelNameToSlug }),
       ],
       { concurrency: "unbounded" },
     );

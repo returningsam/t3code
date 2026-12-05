@@ -1,6 +1,17 @@
+import { ProviderDriverKind } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { rankProvidersByMetric } from "./usageProviders";
+import { rankProvidersByMetric, usageProviderKind } from "./usageProviders";
+
+describe("usageProviderKind", () => {
+  it("maps standard driver kinds and antigravityCli to their usage provider kind", () => {
+    expect(usageProviderKind(ProviderDriverKind.make("codex"))).toBe("codex");
+    expect(usageProviderKind(ProviderDriverKind.make("claudeAgent"))).toBe("claude");
+    expect(usageProviderKind(ProviderDriverKind.make("antigravity"))).toBe("antigravity");
+    expect(usageProviderKind(ProviderDriverKind.make("antigravityCli"))).toBe("antigravity");
+    expect(usageProviderKind(ProviderDriverKind.make("unknownDriver"))).toBeNull();
+  });
+});
 
 describe("rankProvidersByMetric", () => {
   it("ranks by the selected metric, highest first", () => {
