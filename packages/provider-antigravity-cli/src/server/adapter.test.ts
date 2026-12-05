@@ -911,6 +911,104 @@ describe("AntigravityCliAdapterV2", () => {
   );
 
   it.effect(
+    "extracts /usage JSON errors, caps oversized CLI output, and times out hung commands",
+    () =>
+      Effect.gen(function* () {
+        const reports: Array<ProviderUsageLimitsReport> = [];
+        const hungGate = yield* Deferred.make<void>();
+        let hungKilled = false;
+        let usageCall = 0;
+        const oversizedStdout = "a".repeat(1_100_000);
+        const oversizedStderr = "e".repeat(70_000);
+        const oversizedUsageJson = `{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"${"x".repeat(1_100_000)}"}]}}}`;
+        const fake = yield* makeFakeAgy(yield* readFixture("two-turns.ndjson"), {
+          onPrintCommand: (args) => {
+            const commandText = flagValue(args, "--print");
+            if (commandText === "/usage") {
+              usageCall += 1;
+              if (usageCall === 1) {
+                return {
+                  stdout: JSON.stringify({ status: "ERROR", error: "quota backend down" }),
+                  exitCode: 1,
+                };
+              }
+              if (usageCall === 2) {
+                return {
+                  stdout: JSON.stringify({ status: "ERROR", error: "account quota locked" }),
+                  exitCode: 0,
+                };
+              }
+              return { stdout: oversizedUsageJson, exitCode: 0 };
+            }
+            if (commandText === "/changelog") return { stdout: oversizedStdout, exitCode: 0 };
+            if (commandText === "/credits") return { stderr: oversizedStderr, exitCode: 1 };
+            if (commandText === "/hooks") {
+              return {
+                waitUntil: hungGate,
+                onKill: () => {
+                  hungKilled = true;
+                },
+              };
+            }
+            return { stdout: "" };
+          },
+        });
+        const { runtime, untilTerminal, ensureThread } = yield* openRuntime(
+          fake,
+          undefined,
+          undefined,
+          (report) => Effect.sync(() => void reports.push(report)),
+        );
+        const providerThread = yield* ensureThread();
+
+        yield* startTurn(runtime, providerThread, { text: "/usage", runOrdinal: 1 });
+        const nonZeroErr = yield* untilTerminal;
+        assert.equal(terminalOf(nonZeroErr)?.status, "failed");
+        assert.equal(terminalOf(nonZeroErr)?.failure?.message, "quota backend down");
+
+        yield* startTurn(runtime, providerThread, { text: "/usage", runOrdinal: 2 });
+        const zeroErr = yield* untilTerminal;
+        assert.equal(terminalOf(zeroErr)?.status, "failed");
+        assert.equal(terminalOf(zeroErr)?.failure?.message, "account quota locked");
+
+        yield* startTurn(runtime, providerThread, { text: "/usage", runOrdinal: 3 });
+        const hugeUsage = yield* untilTerminal;
+        assert.equal(terminalOf(hugeUsage)?.status, "failed");
+        assert.include(terminalOf(hugeUsage)?.failure?.message ?? "", "exceeded the size limit");
+        assert.equal(reports.length, 0);
+
+        yield* startTurn(runtime, providerThread, { text: "/changelog", runOrdinal: 4 });
+        const bigText = yield* untilTerminal;
+        assert.equal(terminalOf(bigText)?.status, "completed");
+        const bigMessage = turnItems(bigText).find((item) => item.type === "assistant_message");
+        const bigMessageText = bigMessage?.type === "assistant_message" ? bigMessage.text : "";
+        assert.isTrue(bigMessageText.endsWith("[Output truncated]"));
+        assert.isBelow(bigMessageText.length, oversizedStdout.length);
+
+        yield* startTurn(runtime, providerThread, { text: "/credits", runOrdinal: 5 });
+        const bigErr = yield* untilTerminal;
+        assert.equal(terminalOf(bigErr)?.status, "failed");
+        const bigErrMessage = terminalOf(bigErr)?.failure?.message ?? "";
+        assert.isAtMost(bigErrMessage.length, 4_096);
+        const failedSession = bigErr.findLast((event) => event.type === "provider_session.updated");
+        const lastError =
+          failedSession?.type === "provider_session.updated"
+            ? (failedSession.providerSession.lastError ?? "")
+            : "";
+        assert.isTrue(lastError.endsWith("[Output truncated]"));
+        assert.isBelow(lastError.length, oversizedStderr.length);
+
+        yield* startTurn(runtime, providerThread, { text: "/hooks", runOrdinal: 6 });
+        const timeoutFiber = yield* Effect.forkChild(untilTerminal);
+        yield* TestClock.adjust("60 seconds");
+        const timedOut = yield* Fiber.join(timeoutFiber);
+        assert.equal(terminalOf(timedOut)?.status, "failed");
+        assert.include(terminalOf(timedOut)?.failure?.message ?? "", "timed out");
+        assert.isTrue(hungKilled);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect(
     "interrupts a running one-shot CLI command without killing the persistent agy process",
     () =>
       Effect.gen(function* () {

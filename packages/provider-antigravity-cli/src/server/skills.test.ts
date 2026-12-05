@@ -97,7 +97,7 @@ describe("rewriteAgySkillMentions", () => {
     assert.equal(rewriteAgySkillMentions("$wt:pr fix the bug", skills), "/wt:pr fix the bug");
     assert.equal(
       rewriteAgySkillMentions("$unslop then $herd-review and $unslop", skills),
-      "/herd-review /unslop then /herd-review and /unslop",
+      "/unslop /herd-review then /herd-review and /unslop",
     );
   });
 
@@ -109,7 +109,7 @@ describe("rewriteAgySkillMentions", () => {
     );
     assert.equal(
       rewriteAgySkillMentions(`${context}/wt:pr fix it with $herd-review`, skills, context.length),
-      `/herd-review /wt:pr ${context}fix it with /herd-review`,
+      `/wt:pr /herd-review ${context}fix it with /herd-review`,
     );
   });
 
@@ -119,8 +119,12 @@ describe("rewriteAgySkillMentions", () => {
       "/goal /herd-review fix the bug",
     );
     assert.equal(
+      rewriteAgySkillMentions("/goal fix the PR using $herd-review", skills),
+      "/goal /herd-review fix the PR using /herd-review",
+    );
+    assert.equal(
       rewriteAgySkillMentions("/compact keep $unslop notes", skills),
-      "/unslop /compact keep /unslop notes",
+      "/compact /unslop keep /unslop notes",
     );
   });
 });

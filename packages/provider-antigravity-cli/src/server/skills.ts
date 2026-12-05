@@ -271,14 +271,19 @@ export function rewriteAgySkillMentions(
     if (!mentioned.includes(name)) mentioned.push(name);
     return `${prefix}/${name}`;
   });
+  const leadingPrefix = LEADING_COMMANDS_PATTERN.exec(rewritten)?.[0] ?? "";
   const leading = new Set(
-    (LEADING_COMMANDS_PATTERN.exec(rewritten)?.[0] ?? "")
+    leadingPrefix
       .split(/\s+/u)
       .filter(Boolean)
       .map((command) => command.slice(1)),
   );
   const missing = mentioned.filter((name) => !leading.has(name));
-  return missing.length === 0
-    ? rewritten
-    : `${missing.map((name) => `/${name}`).join(" ")} ${rewritten}`;
+  if (missing.length === 0) return rewritten;
+  const hoisted = missing.map((name) => `/${name}`).join(" ");
+  if (leadingPrefix === "") return `${hoisted} ${rewritten}`;
+  const tail = rewritten.slice(leadingPrefix.length);
+  return tail.length === 0
+    ? `${leadingPrefix.trimEnd()} ${hoisted}`
+    : `${leadingPrefix.trimEnd()} ${hoisted} ${tail}`;
 }

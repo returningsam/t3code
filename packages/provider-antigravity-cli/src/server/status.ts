@@ -153,7 +153,9 @@ const probeAgyUsageLimits = Effect.fn("AntigravityCliStatus.probeAgyUsageLimits"
     return makeUnavailableUsageLimits({
       checkedAt,
       reason: "probeFailed",
-      message: parsed.error ?? "agy could not read quota usage.",
+      message: isAgySignedOutOutput(parsed.error ?? combinedOutput)
+        ? AGY_SIGNED_OUT_MESSAGE
+        : (parsed.error ?? "agy could not read quota usage."),
     });
   }
   return parsed.limits;

@@ -206,6 +206,20 @@ describe("checkAntigravityCliStatus", () => {
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, malformedOkSpawner),
         );
         assert.equal(malformedOk?.unavailable?.reason, "probeFailed");
+
+        const signedOutOkSpawner = ChildProcessSpawner.make(() =>
+          Effect.succeed(
+            handle({
+              stdout: JSON.stringify({ status: "ERROR", error: "Please sign in to check quota." }),
+              exitCode: 0,
+            }),
+          ),
+        );
+        const signedOutOk = yield* checkAntigravityCliUsageLimits(settings, {}).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, signedOutOkSpawner),
+        );
+        assert.equal(signedOutOk?.unavailable?.reason, "probeFailed");
+        assert.include(signedOutOk?.unavailable?.message ?? "", "Run `agy` in a terminal");
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

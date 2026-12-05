@@ -14,8 +14,10 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
@@ -113,14 +115,31 @@ export const AntigravityCliDriver: ProviderDriver<AntigravityCliSettings, Antigr
         string,
         { readonly skills: ReadonlyArray<ServerProviderSkill>; readonly expiresAtMs: number }
       >();
+      const pendingSlashCommandCwds = new Set<string>();
+      const workspaceRescansQueue = yield* Effect.acquireRelease(
+        Queue.unbounded<string>(),
+        Queue.shutdown,
+      );
+      const canonicalCwdKey = (cwd: string) =>
+        fileSystem.realPath(cwd).pipe(Effect.orElseSucceed(() => path.resolve(cwd)));
+      const rememberPendingCwd = (cwd: string) => {
+        pendingSlashCommandCwds.delete(cwd);
+        pendingSlashCommandCwds.add(cwd);
+        while (pendingSlashCommandCwds.size > MAX_CACHED_SKILL_CWDS) {
+          const oldest = pendingSlashCommandCwds.values().next().value;
+          if (oldest === undefined) break;
+          pendingSlashCommandCwds.delete(oldest);
+        }
+      };
       const rememberCliSkills = (
         key: string,
         skills: ReadonlyArray<ServerProviderSkill>,
         nowMs: number,
       ) => {
+        const builtinSkills = skills.filter((skill) => skill.scope === "system");
         cachedCliSkillsByCwd.delete(key);
         cachedCliSkillsByCwd.set(key, {
-          skills,
+          skills: builtinSkills,
           expiresAtMs: nowMs + PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS,
         });
         while (cachedCliSkillsByCwd.size > MAX_CACHED_SKILL_CWDS) {
@@ -145,7 +164,7 @@ export const AntigravityCliDriver: ProviderDriver<AntigravityCliSettings, Antigr
         );
       const discoverSnapshotSkills = Effect.fn("AntigravityCliDriver.discoverSnapshotSkills")(
         function* (cwd: string) {
-          const key = path.resolve(cwd);
+          const key = yield* canonicalCwdKey(cwd);
           const cliSkills = yield* discoverAgySkillsFromCli({
             binaryPath: settings.binaryPath,
             cwd,
@@ -167,8 +186,11 @@ export const AntigravityCliDriver: ProviderDriver<AntigravityCliSettings, Antigr
         cwd: string,
       ) {
         const nowMs = yield* Clock.currentTimeMillis;
-        const fresh = yield* discoverFilesystemSkills(cwd);
-        const cached = readCachedCliSkills(path.resolve(cwd), nowMs);
+        const [fresh, key] = yield* Effect.all([
+          discoverFilesystemSkills(cwd),
+          canonicalCwdKey(cwd),
+        ]);
+        const cached = readCachedCliSkills(key, nowMs);
         return cached === undefined ? fresh : mergeAgySkills(fresh, cached);
       });
       const continuationIdentity = defaultProviderContinuationIdentity({
@@ -215,6 +237,20 @@ export const AntigravityCliDriver: ProviderDriver<AntigravityCliSettings, Antigr
         ),
       );
 
+      yield* snapshot.streamChanges.pipe(
+        Stream.runForEach((next) =>
+          next.status !== "ready" || pendingSlashCommandCwds.size === 0
+            ? Effect.void
+            : Effect.suspend(() => {
+                const pending = [...pendingSlashCommandCwds];
+                pendingSlashCommandCwds.clear();
+                return Queue.offerAll(workspaceRescansQueue, pending).pipe(Effect.asVoid);
+              }),
+        ),
+        Effect.ignore,
+        Effect.forkScoped,
+      );
+
       const orchestrationAdapter = yield* makeAntigravityCliAdapterV2({
         instanceId,
         settings,
@@ -233,17 +269,23 @@ export const AntigravityCliDriver: ProviderDriver<AntigravityCliSettings, Antigr
         accentColor,
         enabled,
         snapshot,
+        workspaceRescans: Stream.fromQueue(workspaceRescansQueue),
         invalidateCaches: Effect.sync(() => {
           cachedCliSkillsByCwd.clear();
         }),
         snapshotForCwd: (cwd: string) =>
           enabled
             ? Effect.all([snapshot.getSnapshot, discoverSnapshotSkills(cwd)]).pipe(
-                Effect.map(([machineSnapshot, skills]) => ({
-                  ...machineSnapshot,
-                  skills,
-                  slashCommandsPending: machineSnapshot.status !== "ready",
-                })),
+                Effect.map(([machineSnapshot, skills]) => {
+                  const slashCommandsPending = machineSnapshot.status !== "ready";
+                  if (slashCommandsPending) rememberPendingCwd(cwd);
+                  else pendingSlashCommandCwds.delete(cwd);
+                  return {
+                    ...machineSnapshot,
+                    skills,
+                    slashCommandsPending,
+                  };
+                }),
               )
             : snapshot.getSnapshot,
         orchestrationAdapter,

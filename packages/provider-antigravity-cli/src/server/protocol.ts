@@ -507,7 +507,6 @@ export type AgyUsageGroup = typeof AgyUsageGroup.Type;
 
 const AgyUsageResponse = Schema.Struct({
   status: Schema.optional(Schema.NullOr(Schema.String)),
-  response: Schema.optional(Schema.NullOr(Schema.String)),
   error: Schema.optional(Schema.NullOr(Schema.String)),
   command: Schema.optional(
     Schema.NullOr(
@@ -565,7 +564,6 @@ function parseIsoTimestamp(value: string | null | undefined): string | undefined
 export interface ParsedAgyUsageResponse {
   readonly status: string | undefined;
   readonly error: string | undefined;
-  readonly responseText: string | undefined;
   readonly groups: ReadonlyArray<AgyUsageGroup>;
   readonly limits: ServerProviderUsageLimits;
 }
@@ -581,7 +579,6 @@ export function parseAgyUsageResponse(
     return {
       status: parsed.status,
       error: parsed.error?.trim() || undefined,
-      responseText: parsed.response?.trim() || undefined,
       groups: [],
       limits: makeUsageLimits({ checkedAt, windows: [] }),
     };
@@ -624,7 +621,6 @@ export function parseAgyUsageResponse(
   return {
     status: parsed.status ?? undefined,
     error: undefined,
-    responseText: parsed.response?.trim() || undefined,
     groups: nonNullGroups,
     limits: makeUsageLimits({ checkedAt, windows }),
   };

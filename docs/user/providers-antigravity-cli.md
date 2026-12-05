@@ -37,8 +37,8 @@ The composer offers two groups of agy slash commands:
   `/plan` runs agy's own planning prompt even though T3 Code's Plan mode toggle is unavailable.
 - **CLI utility commands** (`/usage`, `/credits`, `/changelog`, `/skills`, `/agents`, `/hooks`,
   `/permissions`, `/plugin`, `/config`, `/effort`, `/help`) run as standalone agy commands and
-  return their output in the thread without interrupting the conversation. Typing `/quota` or
-  `/settings` runs `/usage` or `/config`.
+  return their output in the thread without adding them to the agy conversation. Typing `/quota`
+  or `/settings` runs `/usage` or `/config`.
 
 T3 Code handles `/model`, `/clear`, and `/btw` natively in the composer. Terminal-only agy
 commands (`/statusline`, `/context`, `/title`, `/diff`, `/codesearch`, `/artifact`, `/copy`,
@@ -57,7 +57,7 @@ it sends.
 
 ## Quota and usage limits
 
-T3 Code reads agy's model quota limits and shows them in the Usage Limits view and
+T3 Code reads agy's model quota limits and shows them in [Usage → Limits](./usage.md#subscription-limits) and
 `/usage-limits`. Running `/usage` or `/quota` in a thread also refreshes those limits.
 
 ## Permissions

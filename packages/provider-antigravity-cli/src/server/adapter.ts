@@ -66,6 +66,7 @@ const DRIVER = ANTIGRAVITY_CLI_PROVIDER;
 const STREAM_FLUSH_MS = 50;
 const START_TIMEOUT = "60 seconds";
 const STOP_TIMEOUT = "5 seconds";
+const CLI_COMMAND_TIMEOUT = "60 seconds";
 const CLI_COMMAND_MAX_STDOUT_BYTES = 1_048_576;
 const CLI_COMMAND_MAX_STDERR_BYTES = 65_536;
 const CLI_OUTPUT_TRUNCATED_MARKER = "\n\n[Output truncated]";
@@ -919,14 +920,28 @@ export const makeAntigravityCliAdapterV2 = Effect.fn("makeAntigravityCliAdapterV
           ],
           { concurrency: "unbounded" },
         ).pipe(
-          Effect.flatMap(([stdoutResult, stderrResult, exitCode]) =>
+          Effect.timeoutOption(CLI_COMMAND_TIMEOUT),
+          Effect.flatMap((completed) =>
             permit.withPermits(1)(
               Effect.gen(function* () {
-                const stdout = stdoutResult.text;
-                const stderr = stderrResult.text;
+                if (Option.isNone(completed)) {
+                  yield* turn.kill;
+                  yield* Scope.close(commandScope, Exit.void);
+                  if (closed || active !== turn) return;
+                  return yield* finish(
+                    turn,
+                    turn.interruptRequested ? "interrupted" : "failed",
+                    turn.interruptRequested
+                      ? undefined
+                      : `agy ${cliCommand.commandText} timed out.`,
+                  );
+                }
                 yield* Scope.close(commandScope, Exit.void);
                 if (closed || active !== turn) return;
                 if (turn.interruptRequested) return yield* finish(turn, "interrupted");
+                const [stdoutResult, stderrResult, exitCode] = completed.value;
+                const stdout = stdoutResult.text;
+                const stderr = stderrResult.text;
                 if (exitCode !== 0) {
                   const parsedUsageError = isUsageCommand
                     ? parseAgyUsageResponse(stdout, DateTime.formatIso(yield* DateTime.now))?.error
@@ -958,6 +973,12 @@ export const makeAntigravityCliAdapterV2 = Effect.fn("makeAntigravityCliAdapterV
                         .pipe(Effect.ignore);
                     }
                     outputText = formatAgyUsageMarkdown(parsed.groups);
+                  } else if (stdoutResult.truncated) {
+                    return yield* finish(
+                      turn,
+                      "failed",
+                      `agy ${cliCommand.commandText} output exceeded the size limit.`,
+                    );
                   } else {
                     outputText = stdout.trim() || "No quota usage reported.";
                   }
