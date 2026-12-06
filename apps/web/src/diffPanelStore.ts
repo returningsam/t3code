@@ -1,10 +1,17 @@
 import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/shell";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { RunId, ScopedThreadRef, ThreadId, TurnItemId } from "@t3tools/contracts";
+import {
+  trimAsciiWhitespace,
+  type RunId,
+  type ScopedThreadRef,
+  type ThreadId,
+  type TurnItemId,
+} from "@t3tools/contracts";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+import { withNewFilesFolded } from "./lib/diffCollapse";
 import { resolveStorage } from "./lib/storage";
 import { reconcileNestedRepositorySelection } from "./nestedRepositories.logic";
 
@@ -40,6 +47,8 @@ interface DiffPanelStoreState {
    * persisted, and opening Changes from its row shows them all again.
    */
   nestedRepositoriesByThreadKey: Record<string, ReadonlyArray<string>>;
+  /** A tracked repository the Git scopes read instead of the thread's folder. */
+  gitRepositoryPathByThreadKey: Record<string, string>;
   selectGitScope: (ref: ScopedThreadRef, scope: "branch" | "unstaged") => void;
   /** Shows only these nested repositories in the Changes view, or all of them when empty. */
   selectNestedRepositories: (ref: ScopedThreadRef, repositories: ReadonlyArray<string>) => void;
@@ -49,13 +58,15 @@ interface DiffPanelStoreState {
   selectToolCall: (ref: ScopedThreadRef, target: ToolCallDiffTarget) => void;
   selectTurn: (ref: ScopedThreadRef, turnId: RunId, filePath?: string) => void;
   selectTurnRepository: (ref: ScopedThreadRef, turnId: RunId, repository: string | null) => void;
-  selectCommit: (ref: ScopedThreadRef, sha: string) => void;
+  /** Records the checkout the commit came from; null is the thread's folder. */
+  selectCommit: (ref: ScopedThreadRef, sha: string, repositoryPath: string | null) => void;
+  selectGitRepository: (ref: ScopedThreadRef, repositoryPath: string | null) => void;
   reconcileTurnSelection: (ref: ScopedThreadRef, availableTurnIds: ReadonlyArray<RunId>) => void;
   removeThread: (ref: ScopedThreadRef) => void;
 }
 
 function normalizeBaseRef(baseRef: string | null): string | null {
-  const normalized = baseRef?.trim();
+  const normalized = baseRef === null ? null : trimAsciiWhitespace(baseRef);
   return normalized ? normalized : null;
 }
 
@@ -78,12 +89,22 @@ function branchBaseRef(
     : (state.branchBaseRefByThreadKey[threadKey] ?? null);
 }
 
+function withGitRepositoryPath(
+  byThreadKey: Record<string, string>,
+  threadKey: string,
+  repositoryPath: string | null,
+): Record<string, string> {
+  const { [threadKey]: _previous, ...rest } = byThreadKey;
+  return repositoryPath === null ? rest : { ...rest, [threadKey]: repositoryPath };
+}
+
 export const useDiffPanelStore = create<DiffPanelStoreState>()(
   persist(
     (set, get) => ({
       byThreadKey: {},
       branchBaseRefByThreadKey: {},
       nestedRepositoriesByThreadKey: {},
+      gitRepositoryPathByThreadKey: {},
       selectGitScope: (ref, scope) =>
         set((state) => {
           const threadKey = scopedThreadKey(ref);
@@ -198,7 +219,7 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
             },
           };
         }),
-      selectCommit: (ref, sha) =>
+      selectCommit: (ref, sha, repositoryPath) =>
         set((state) => {
           const threadKey = scopedThreadKey(ref);
           const baseRef = branchBaseRef(state, threadKey);
@@ -208,8 +229,21 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
               [threadKey]: { kind: "commit", sha, baseRef },
             },
             branchBaseRefByThreadKey: { ...state.branchBaseRefByThreadKey, [threadKey]: baseRef },
+            gitRepositoryPathByThreadKey: withGitRepositoryPath(
+              state.gitRepositoryPathByThreadKey,
+              threadKey,
+              repositoryPath,
+            ),
           };
         }),
+      selectGitRepository: (ref, repositoryPath) =>
+        set((state) => ({
+          gitRepositoryPathByThreadKey: withGitRepositoryPath(
+            state.gitRepositoryPathByThreadKey,
+            scopedThreadKey(ref),
+            repositoryPath,
+          ),
+        })),
       reconcileTurnSelection: (ref, availableTurnIds) =>
         set((state) => {
           const threadKey = scopedThreadKey(ref);
@@ -235,13 +269,16 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
           if (
             !(threadKey in state.byThreadKey) &&
             !(threadKey in state.branchBaseRefByThreadKey) &&
-            !(threadKey in state.nestedRepositoriesByThreadKey)
+            !(threadKey in state.nestedRepositoriesByThreadKey) &&
+            !(threadKey in state.gitRepositoryPathByThreadKey)
           ) {
             return state;
           }
           const { [threadKey]: _removed, ...byThreadKey } = state.byThreadKey;
           const { [threadKey]: _removedBaseRef, ...branchBaseRefByThreadKey } =
             state.branchBaseRefByThreadKey;
+          const { [threadKey]: _removedRepository, ...gitRepositoryPathByThreadKey } =
+            state.gitRepositoryPathByThreadKey;
           return {
             byThreadKey,
             branchBaseRefByThreadKey,
@@ -250,6 +287,7 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
               threadKey,
               [],
             ),
+            gitRepositoryPathByThreadKey,
           };
         }),
     }),
@@ -262,6 +300,7 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
       partialize: (state) => ({
         byThreadKey: state.byThreadKey,
         branchBaseRefByThreadKey: state.branchBaseRefByThreadKey,
+        gitRepositoryPathByThreadKey: state.gitRepositoryPathByThreadKey,
       }),
     },
   ),
@@ -269,8 +308,11 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
 
 interface DiffPanelSessionStoreState {
   collapsedFileKeysByScopeKey: Record<string, ReadonlySet<string>>;
+  // Every file present at a fold change; a file outside it starts folded as the default says.
+  knownFileKeysByScopeKey: Record<string, ReadonlySet<string>>;
   updateCollapsedFileKeys: (
     scopeKey: string,
+    fileKeys: ReadonlyArray<string>,
     defaults: ReadonlySet<string>,
     update: (current: ReadonlySet<string>) => ReadonlySet<string>,
   ) => void;
@@ -283,13 +325,23 @@ interface DiffPanelSessionStoreState {
 // changing reload defaults.
 export const useDiffPanelSessionStore = create<DiffPanelSessionStoreState>()((set) => ({
   collapsedFileKeysByScopeKey: {},
-  updateCollapsedFileKeys: (scopeKey, defaults, update) =>
+  knownFileKeysByScopeKey: {},
+  updateCollapsedFileKeys: (scopeKey, fileKeys, defaults, update) =>
     set((state) => {
-      const current = state.collapsedFileKeysByScopeKey[scopeKey] ?? defaults;
+      const current = withNewFilesFolded(
+        state.collapsedFileKeysByScopeKey[scopeKey],
+        state.knownFileKeysByScopeKey[scopeKey],
+        defaults,
+      );
       const next = update(current);
       if (next === current) return state;
+      const known = state.knownFileKeysByScopeKey[scopeKey] ?? [];
       return {
         collapsedFileKeysByScopeKey: { ...state.collapsedFileKeysByScopeKey, [scopeKey]: next },
+        knownFileKeysByScopeKey: {
+          ...state.knownFileKeysByScopeKey,
+          [scopeKey]: new Set([...known, ...fileKeys]),
+        },
       };
     }),
   ignoreWhitespace: null,
@@ -317,6 +369,13 @@ export function selectThreadBranchBaseRef(
   ref: ScopedThreadRef | null | undefined,
 ): string | null {
   return ref ? branchBaseRef(state, scopedThreadKey(ref)) : null;
+}
+
+export function selectThreadGitRepositoryPath(
+  state: Pick<DiffPanelStoreState, "gitRepositoryPathByThreadKey">,
+  ref: ScopedThreadRef | null | undefined,
+): string | null {
+  return ref ? (state.gitRepositoryPathByThreadKey[scopedThreadKey(ref)] ?? null) : null;
 }
 
 export function resolveToolCallDiffTarget(
