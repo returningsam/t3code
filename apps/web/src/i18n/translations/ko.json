@@ -5563,6 +5563,15 @@
   "b493dfbf4be54572": "파일 위치를 표시할 수 없습니다",
   "1526b2291263031f": "링크를 열 수 없습니다.",
   "0e9bcadb0926d4dd": "시스템 설정을 열 수 없습니다.",
+  "83e731c4e9978857": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " repositories"]
+      }
+    ]
+  ],
   "1fa5fc7da32a345d": "Open VSX에서 잘못된 형식의 테마 정보를 반환했습니다.",
   "c2e3c3c3b63ea680": "Open VSX의 응답이 너무 오래 걸렸습니다.",
   "027f403ccd41459f": "지금은 Open VSX 검색을 사용할 수 없습니다.",
@@ -6433,6 +6442,15 @@
   "8fa199f02cb1cd36": "커밋되지 않은 변경 사항을 불러오는 중...",
   "77db329b7ed9ed27": "커밋을 불러오는 중...",
   "3f0383fb3807f7e0": "변경 사항을 불러오는 중...",
+  "a3716744a957f440": [
+    "Showing ",
+    ["shown"],
+    " of ",
+    ["changed"],
+    " repositories with changes, most recently edited first."
+  ],
+  "6655640e377adfe6": "This preview exceeds the size limit. Changes shown are incomplete. Totals include all changes.",
+  "c935146ed628e321": "This preview exceeds the size limit. Changes shown are incomplete.",
   "6a04fa75dce373d6": "이 선택 항목의 변경된 파일 내용을 사용할 수 없습니다.",
   "9f481f15058d36fd": ["변경 사항 범위: ", ["scope"]],
   "796b2a85a59aadcf": ["커밋 ", ["sha"], " 열기"],
@@ -6448,6 +6466,7 @@
     ]
   ],
   "01359bf5088f7f59": ["저장소: ", ["name"]],
+  "620a5ad0927ae9ad": ["Repositories: ", ["label"]],
   "6cfcdaa99562f1c4": [["head"], "을(를) ", ["base"], "와(과) 비교"],
   "8b9b279bf2affa77": ["비교 대상 변경. 현재 ", ["base"]],
   "cc12394d7d358d10": [["ref"], "의 원격 버전 사용"],
@@ -6811,6 +6830,17 @@
   "dd0d376a9100cb49": [["name"], "의 Git 작업"],
   "2baafdd458681dbe": "Git 작업",
   "ef55448144914e38": "Git 작업 옵션",
+  "001bf254958d180d": ["Changes in ", ["path"]],
+  "4f8edd161e453f0d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more repository"],
+        "other": [["count"], " more repositories"]
+      }
+    ]
+  ],
   "8f4547d7366e4b98": "(분리된 HEAD)",
   "3e3cc42a6d8bb601": "모든 파일 포함",
   "0e45d94d1401d20c": ["(", ["total"], "개 중 ", ["selected"], "개)"],
@@ -7923,6 +7953,11 @@
   "0a9ab095e055f9f1": "이 Mac은 Apple Silicon을 사용하지만 T3 Code는 아직 Rosetta에서 Intel 빌드로 실행 중입니다. 사용 가능한 업데이트를 다운로드하여 네이티브 Apple Silicon 빌드로 전환하세요.",
   "f7fa423b8e364a86": "이 Mac은 Apple Silicon을 사용하지만 T3 Code는 아직 Rosetta에서 Intel 빌드로 실행 중입니다. 다운로드한 Apple Silicon 빌드를 설치하려면 다시 시작하세요.",
   "8f474b265b1c1c18": "이 Mac은 Apple Silicon을 사용하지만 T3 Code는 아직 Rosetta에서 Intel 빌드로 실행 중입니다. 다음 앱 업데이트 때 네이티브 Apple Silicon 빌드로 교체됩니다.",
+  "9ccc60a3f4d9a4c5": [
+    "Restart queued for update ",
+    ["version"],
+    " until agents finish. Click to restart now or cancel."
+  ],
   "58403ab5a809153d": [
     "업데이트 ",
     ["version"],
@@ -14007,6 +14042,9 @@
   "4aafe1baf113088a": "스택 병합",
   "8fbfc09ab7f1109c": "스택 불러오는 중…",
   "eced1f84abab0149": "이 풀 리퀘스트는 더 이상 스택에 없습니다.",
+  "77d8ea6e190757fc": "Deploying",
+  "75528f672c49dcab": "Ready",
+  "d00bb7be471b6d80": "Failed",
   "5a1271fb492ed596": "댓글 남김",
   "d68811ce81b1937b": "대기 중",
   "bffbde386696893e": "설명을 저장할 수 없습니다",
@@ -14034,6 +14072,7 @@
   ],
   "b834492b2dc4da77": "검토 무시됨",
   "71bd2e95345758b0": "검토자",
+  "ab2700365669d570": "Preview",
   "cc01216ec16e1229": [
     [
       "term",
@@ -16894,6 +16933,8 @@
   "beb08f0a87c17a7a": "프로젝트 이름을 바꾸지 못했습니다",
   "fcd608ad734737d9": "프로젝트 아이콘을 업데이트하지 못했습니다",
   "e74d12d1f5e705c4": ["\"", ["title"], "\"을(를) 제거하지 못했습니다"],
+  "ad39d2538b3d8d2c": ["New folder for ", ["title"]],
+  "eab54a40a85c19ad": ["Change folder of checkout ", ["path"]],
   "f6847180c0cc3391": ["체크아웃 ", ["path"], " 제거"],
   "4e7cdd98c9610cee": "제거",
   "8ae0bbf23e82945a": "체크아웃",

@@ -66,12 +66,14 @@ const makeHandle = (output: {
   exitCode?: number;
   exitDeferred?: Deferred.Deferred<ChildProcessSpawner.ExitCode>;
   onKill?: () => Effect.Effect<void>;
-}) =>
-  ChildProcessSpawner.makeHandle({
+}) => {
+  const exitCode = output.exitDeferred
+    ? Deferred.await(output.exitDeferred)
+    : Effect.succeed(ChildProcessSpawner.ExitCode(output.exitCode ?? 0));
+  return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(999_999_992),
-    exitCode: output.exitDeferred
-      ? Deferred.await(output.exitDeferred)
-      : Effect.succeed(ChildProcessSpawner.ExitCode(output.exitCode ?? 0)),
+    exitCode,
+    exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code })),
     isRunning: Effect.succeed(output.exitDeferred !== undefined),
     kill: () => output.onKill?.() ?? Effect.void,
     unref: Effect.succeed(Effect.void),
@@ -84,6 +86,7 @@ const makeHandle = (output: {
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
   });
+};
 
 const dummyCapabilities = {
   runtimePolicy: { enforcement: "native" },

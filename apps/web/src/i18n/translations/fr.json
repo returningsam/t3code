@@ -6029,6 +6029,15 @@
   "b493dfbf4be54572": "Impossible d’afficher le fichier",
   "1526b2291263031f": "Impossible d’ouvrir le lien.",
   "0e9bcadb0926d4dd": "Impossible d’ouvrir les Réglages Système.",
+  "83e731c4e9978857": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " repositories"]
+      }
+    ]
+  ],
   "1fa5fc7da32a345d": "Open VSX a renvoyé des détails de thème mal formés.",
   "c2e3c3c3b63ea680": "Open VSX a mis trop de temps à répondre.",
   "027f403ccd41459f": "La recherche Open VSX est indisponible pour le moment.",
@@ -6940,6 +6949,15 @@
   "8fa199f02cb1cd36": "Chargement des modifications non commitées...",
   "77db329b7ed9ed27": "Chargement du commit...",
   "3f0383fb3807f7e0": "Chargement des modifications...",
+  "a3716744a957f440": [
+    "Showing ",
+    ["shown"],
+    " of ",
+    ["changed"],
+    " repositories with changes, most recently edited first."
+  ],
+  "6655640e377adfe6": "This preview exceeds the size limit. Changes shown are incomplete. Totals include all changes.",
+  "c935146ed628e321": "This preview exceeds the size limit. Changes shown are incomplete.",
   "6a04fa75dce373d6": "Le contenu des fichiers du diff n’est pas disponible pour cette sélection.",
   "9f481f15058d36fd": ["Portée du diff : ", ["scope"]],
   "796b2a85a59aadcf": ["Ouvrir le commit ", ["sha"]],
@@ -6956,6 +6974,7 @@
     ]
   ],
   "01359bf5088f7f59": ["Dépôt : ", ["name"]],
+  "620a5ad0927ae9ad": ["Repositories: ", ["label"]],
   "6cfcdaa99562f1c4": ["Comparaison de ", ["head"], " avec ", ["base"]],
   "8b9b279bf2affa77": ["Changer la cible de comparaison. Actuellement ", ["base"]],
   "cc12394d7d358d10": ["Utiliser la version distante de ", ["ref"]],
@@ -7320,6 +7339,17 @@
   "dd0d376a9100cb49": ["Actions Git pour ", ["name"]],
   "2baafdd458681dbe": "Actions Git",
   "ef55448144914e38": "Options des actions Git",
+  "001bf254958d180d": ["Changes in ", ["path"]],
+  "4f8edd161e453f0d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more repository"],
+        "other": [["count"], " more repositories"]
+      }
+    ]
+  ],
   "8f4547d7366e4b98": "(HEAD détachée)",
   "3e3cc42a6d8bb601": "Inclure tous les fichiers",
   "0e45d94d1401d20c": ["(", ["selected"], " sur ", ["total"], ")"],
@@ -8536,6 +8566,11 @@
   "0a9ab095e055f9f1": "Ce Mac est équipé d’Apple Silicon, mais T3 Code exécute encore la version Intel sous Rosetta. Téléchargez la mise à jour disponible pour passer à la version native Apple Silicon.",
   "f7fa423b8e364a86": "Ce Mac est équipé d’Apple Silicon, mais T3 Code exécute encore la version Intel sous Rosetta. Redémarrez pour installer la version Apple Silicon téléchargée.",
   "8f474b265b1c1c18": "Ce Mac est équipé d’Apple Silicon, mais T3 Code exécute encore la version Intel sous Rosetta. La prochaine mise à jour de l’app la remplacera par la version native Apple Silicon.",
+  "9ccc60a3f4d9a4c5": [
+    "Restart queued for update ",
+    ["version"],
+    " until agents finish. Click to restart now or cancel."
+  ],
   "58403ab5a809153d": [
     "La mise à jour ",
     ["version"],
@@ -14900,6 +14935,9 @@
   "4aafe1baf113088a": "Fusionner la pile",
   "8fbfc09ab7f1109c": "Chargement de la pile…",
   "eced1f84abab0149": "Cette pull request ne fait plus partie d’une pile.",
+  "77d8ea6e190757fc": "Deploying",
+  "75528f672c49dcab": "Ready",
+  "d00bb7be471b6d80": "Failed",
   "5a1271fb492ed596": "Commentée",
   "d68811ce81b1937b": "En attente",
   "bffbde386696893e": "Impossible d’enregistrer la description",
@@ -14935,6 +14973,7 @@
   ],
   "b834492b2dc4da77": "Revue rejetée",
   "71bd2e95345758b0": "Relecteurs",
+  "ab2700365669d570": "Preview",
   "cc01216ec16e1229": [
     "Description de la ",
     [
@@ -17934,6 +17973,8 @@
   "beb08f0a87c17a7a": "Échec du renommage du projet",
   "fcd608ad734737d9": "Échec de la mise à jour de l’icône du projet",
   "e74d12d1f5e705c4": ["Échec de la suppression de « ", ["title"], " »"],
+  "ad39d2538b3d8d2c": ["New folder for ", ["title"]],
+  "eab54a40a85c19ad": ["Change folder of checkout ", ["path"]],
   "f6847180c0cc3391": ["Supprimer le checkout ", ["path"]],
   "4e7cdd98c9610cee": "Supprimer",
   "8ae0bbf23e82945a": "Checkouts",

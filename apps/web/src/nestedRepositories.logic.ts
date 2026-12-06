@@ -1,5 +1,5 @@
 import type { VcsNestedRepositoryChanges } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg, part, plural } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 
@@ -81,5 +81,10 @@ export function nestedRepositorySelectionLabel(
 ): string {
   if (selected.length === 0) return resolve(msg("All repositories"));
   if (selected.length === 1) return selected[0]!;
-  return resolve(msg("{count, plural, other {{count} repositories}}", { count: selected.length }));
+  return resolve(
+    msg`${plural(
+      { count: selected.length },
+      { other: part`${{ count: selected.length }} repositories` },
+    )}`,
+  );
 }

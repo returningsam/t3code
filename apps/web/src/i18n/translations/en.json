@@ -5886,6 +5886,15 @@
   "b493dfbf4be54572": "Unable to reveal file",
   "1526b2291263031f": "Unable to open link.",
   "0e9bcadb0926d4dd": "Unable to open System Settings.",
+  "83e731c4e9978857": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " repositories"]
+      }
+    ]
+  ],
   "1fa5fc7da32a345d": "Open VSX returned malformed theme details.",
   "c2e3c3c3b63ea680": "Open VSX took too long to respond.",
   "027f403ccd41459f": "Open VSX search is unavailable right now.",
@@ -6758,6 +6767,15 @@
   "8fa199f02cb1cd36": "Loading uncommitted changes...",
   "77db329b7ed9ed27": "Loading commit...",
   "3f0383fb3807f7e0": "Loading changes...",
+  "a3716744a957f440": [
+    "Showing ",
+    ["shown"],
+    " of ",
+    ["changed"],
+    " repositories with changes, most recently edited first."
+  ],
+  "6655640e377adfe6": "This preview exceeds the size limit. Changes shown are incomplete. Totals include all changes.",
+  "c935146ed628e321": "This preview exceeds the size limit. Changes shown are incomplete.",
   "6a04fa75dce373d6": "Diff file contents are unavailable for this selection.",
   "9f481f15058d36fd": ["Diff scope: ", ["scope"]],
   "796b2a85a59aadcf": ["Open commit ", ["sha"]],
@@ -6774,6 +6792,7 @@
     ]
   ],
   "01359bf5088f7f59": ["Repository: ", ["name"]],
+  "620a5ad0927ae9ad": ["Repositories: ", ["label"]],
   "6cfcdaa99562f1c4": ["Comparing ", ["head"], " against ", ["base"]],
   "8b9b279bf2affa77": ["Change comparison target. Currently ", ["base"]],
   "cc12394d7d358d10": ["Use remote version of ", ["ref"]],
@@ -7139,6 +7158,17 @@
   "dd0d376a9100cb49": ["Git actions for ", ["name"]],
   "2baafdd458681dbe": "Git actions",
   "ef55448144914e38": "Git action options",
+  "001bf254958d180d": ["Changes in ", ["path"]],
+  "4f8edd161e453f0d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more repository"],
+        "other": [["count"], " more repositories"]
+      }
+    ]
+  ],
   "8f4547d7366e4b98": "(detached HEAD)",
   "3e3cc42a6d8bb601": "Include all files",
   "0e45d94d1401d20c": ["(", ["selected"], " of ", ["total"], ")"],
@@ -8347,6 +8377,11 @@
   "0a9ab095e055f9f1": "This Mac has Apple Silicon, but T3 Code is still running the Intel build under Rosetta. Download the available update to switch to the native Apple Silicon build.",
   "f7fa423b8e364a86": "This Mac has Apple Silicon, but T3 Code is still running the Intel build under Rosetta. Restart to install the downloaded Apple Silicon build.",
   "8f474b265b1c1c18": "This Mac has Apple Silicon, but T3 Code is still running the Intel build under Rosetta. The next app update will replace it with the native Apple Silicon build.",
+  "9ccc60a3f4d9a4c5": [
+    "Restart queued for update ",
+    ["version"],
+    " until agents finish. Click to restart now or cancel."
+  ],
   "58403ab5a809153d": ["Update ", ["version"], " did not apply. Click to retry."],
   "5bfbd8914c1139f8": ["Download failed for ", ["version"], ". Click to retry."],
   "2e6c772c4d4be938": "Update available ready to download",
@@ -14642,6 +14677,9 @@
   "4aafe1baf113088a": "Merge stack",
   "8fbfc09ab7f1109c": "Loading stack…",
   "eced1f84abab0149": "This pull request is no longer in a stack.",
+  "77d8ea6e190757fc": "Deploying",
+  "75528f672c49dcab": "Ready",
+  "d00bb7be471b6d80": "Failed",
   "5a1271fb492ed596": "Commented",
   "d68811ce81b1937b": "Pending",
   "bffbde386696893e": "Could not save the description",
@@ -14671,6 +14709,7 @@
   ],
   "b834492b2dc4da77": "Review dismissed",
   "71bd2e95345758b0": "Reviewers",
+  "ab2700365669d570": "Preview",
   "cc01216ec16e1229": [
     [
       "term",
@@ -17632,6 +17671,8 @@
   "beb08f0a87c17a7a": "Failed to rename project",
   "fcd608ad734737d9": "Failed to update project icon",
   "e74d12d1f5e705c4": ["Failed to remove \"", ["title"], "\""],
+  "ad39d2538b3d8d2c": ["New folder for ", ["title"]],
+  "eab54a40a85c19ad": ["Change folder of checkout ", ["path"]],
   "f6847180c0cc3391": ["Remove checkout ", ["path"]],
   "4e7cdd98c9610cee": "Remove",
   "8ae0bbf23e82945a": "Checkouts",

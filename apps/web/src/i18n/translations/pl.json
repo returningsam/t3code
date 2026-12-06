@@ -6716,6 +6716,15 @@
   "b493dfbf4be54572": "Nie można pokazać pliku",
   "1526b2291263031f": "Nie można otworzyć linku.",
   "0e9bcadb0926d4dd": "Nie można otworzyć ustawień systemowych.",
+  "83e731c4e9978857": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " repositories"]
+      }
+    ]
+  ],
   "1fa5fc7da32a345d": "Open VSX zwróciło nieprawidłowe szczegóły motywu.",
   "c2e3c3c3b63ea680": "Open VSX zbyt długo nie odpowiadało.",
   "027f403ccd41459f": "Wyszukiwanie Open VSX jest teraz niedostępne.",
@@ -7635,6 +7644,15 @@
   "8fa199f02cb1cd36": "Wczytywanie niezcommitowanych zmian...",
   "77db329b7ed9ed27": "Wczytywanie commita...",
   "3f0383fb3807f7e0": "Wczytywanie zmian...",
+  "a3716744a957f440": [
+    "Showing ",
+    ["shown"],
+    " of ",
+    ["changed"],
+    " repositories with changes, most recently edited first."
+  ],
+  "6655640e377adfe6": "This preview exceeds the size limit. Changes shown are incomplete. Totals include all changes.",
+  "c935146ed628e321": "This preview exceeds the size limit. Changes shown are incomplete.",
   "6a04fa75dce373d6": "Zawartość pliku diff jest niedostępna dla tego zaznaczenia.",
   "9f481f15058d36fd": ["Zakres diff: ", ["scope"]],
   "796b2a85a59aadcf": ["Otwórz commit ", ["sha"]],
@@ -7653,6 +7671,7 @@
     ]
   ],
   "01359bf5088f7f59": ["Repozytorium: ", ["name"]],
+  "620a5ad0927ae9ad": ["Repositories: ", ["label"]],
   "6cfcdaa99562f1c4": ["Porównywanie ", ["head"], " z ", ["base"]],
   "8b9b279bf2affa77": ["Zmień cel porównania. Obecnie ", ["base"]],
   "cc12394d7d358d10": ["Użyj wersji remote dla ", ["ref"]],
@@ -8022,6 +8041,17 @@
   "dd0d376a9100cb49": ["Działania git dla ", ["name"]],
   "2baafdd458681dbe": "Działania git",
   "ef55448144914e38": "Opcje działań git",
+  "001bf254958d180d": ["Changes in ", ["path"]],
+  "4f8edd161e453f0d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more repository"],
+        "other": [["count"], " more repositories"]
+      }
+    ]
+  ],
   "8f4547d7366e4b98": "(odłączony HEAD)",
   "3e3cc42a6d8bb601": "Uwzględnij wszystkie pliki",
   "0e45d94d1401d20c": ["(", ["selected"], " z ", ["total"], ")"],
@@ -9392,6 +9422,11 @@
   "0a9ab095e055f9f1": "Ten Mac ma Apple Silicon, ale T3 Code nadal uruchamia wersję Intel pod Rosettą. Pobierz dostępną aktualizację, aby przełączyć się na natywną wersję Apple Silicon.",
   "f7fa423b8e364a86": "Ten Mac ma Apple Silicon, ale T3 Code nadal uruchamia wersję Intel pod Rosettą. Uruchom ponownie, aby zainstalować pobraną wersję Apple Silicon.",
   "8f474b265b1c1c18": "Ten Mac ma Apple Silicon, ale T3 Code nadal uruchamia wersję Intel pod Rosettą. Następna aktualizacja aplikacji zastąpi ją natywną wersją Apple Silicon.",
+  "9ccc60a3f4d9a4c5": [
+    "Restart queued for update ",
+    ["version"],
+    " until agents finish. Click to restart now or cancel."
+  ],
   "58403ab5a809153d": [
     "Aktualizacja ",
     ["version"],
@@ -16120,6 +16155,9 @@
   "4aafe1baf113088a": "Scal stack",
   "8fbfc09ab7f1109c": "Wczytywanie stacku…",
   "eced1f84abab0149": "Ten pull request nie znajduje się już w stacku.",
+  "77d8ea6e190757fc": "Deploying",
+  "75528f672c49dcab": "Ready",
+  "d00bb7be471b6d80": "Failed",
   "5a1271fb492ed596": "Skomentowano",
   "d68811ce81b1937b": "Oczekujące",
   "bffbde386696893e": "Nie udało się zapisać opisu",
@@ -16153,6 +16191,7 @@
   ],
   "b834492b2dc4da77": "Odrzucono przegląd",
   "71bd2e95345758b0": "Recenzenci",
+  "ab2700365669d570": "Preview",
   "cc01216ec16e1229": [
     "Opis ",
     [
@@ -19271,6 +19310,8 @@
   "beb08f0a87c17a7a": "Nie udało się zmienić nazwy projektu",
   "fcd608ad734737d9": "Nie udało się zaktualizować ikony projektu",
   "e74d12d1f5e705c4": ["Nie udało się usunąć \"", ["title"], "\""],
+  "ad39d2538b3d8d2c": ["New folder for ", ["title"]],
+  "eab54a40a85c19ad": ["Change folder of checkout ", ["path"]],
   "f6847180c0cc3391": ["Usuń checkout ", ["path"]],
   "4e7cdd98c9610cee": "Usuń",
   "8ae0bbf23e82945a": "Checkouty",

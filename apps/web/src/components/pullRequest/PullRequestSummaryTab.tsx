@@ -117,10 +117,10 @@ import { changeRequestTermKind } from "./changeRequestTerm";
 import { WorkflowRunsAbout } from "../workflows/WorkflowRunsAbout";
 
 const DEPLOYMENT_STATUS_LABEL = {
-  pending: msg("Deploying", { $context: "preview deployment status" }),
-  success: msg("Ready", { $context: "preview deployment status" }),
-  failure: msg("Failed", { $context: "preview deployment status" }),
-} as const satisfies Record<PullRequestDeployment["status"], string>;
+  pending: msg({ context: "preview deployment status" })`Deploying`,
+  success: msg({ context: "preview deployment status" })`Ready`,
+  failure: msg({ context: "preview deployment status" })`Failed`,
+} as const satisfies Record<PullRequestDeployment["status"], string | Msg>;
 
 function reviewerKey(login: string): string {
   return login.toLowerCase();
@@ -1106,7 +1106,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
           {detail.deployments !== undefined && detail.deployments.length > 0 ? (
             <PullRequestMetaRow
               icon={<GlobeIcon className="size-3.5" />}
-              label={gt("Preview", { $context: "pull request preview deployments" })}
+              label={gt({ context: "pull request preview deployments" })`Preview`}
             >
               <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                 {detail.deployments.map((deployment) => (

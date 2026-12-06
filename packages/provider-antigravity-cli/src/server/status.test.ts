@@ -27,9 +27,11 @@ const readFixture = (name: string) =>
 const handle = (output: { stdout?: string; stderr?: string; exitCode?: number }) => {
   const bytes = (value: string | undefined) =>
     value === undefined ? Stream.empty : Stream.succeed(encoder.encode(value));
+  const code = ChildProcessSpawner.ExitCode(output.exitCode ?? 0);
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(999_999_998),
-    exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(output.exitCode ?? 0)),
+    exitCode: Effect.succeed(code),
+    exitStatus: Effect.succeed({ _tag: "Exited", code }),
     isRunning: Effect.succeed(false),
     kill: () => Effect.void,
     unref: Effect.succeed(Effect.void),

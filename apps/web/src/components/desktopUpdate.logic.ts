@@ -128,10 +128,7 @@ export function getDesktopUpdateButtonTooltip(
 ): string {
   if (state.installWhenIdle) {
     return resolve(
-      msg(
-        "Restart queued for update {version} until agents finish. Click to restart now or cancel.",
-        { version: state.downloadedVersion },
-      ),
+      msg`Restart queued for update ${{ version: state.downloadedVersion }} until agents finish. Click to restart now or cancel.`,
     );
   }
   if (

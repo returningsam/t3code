@@ -27,6 +27,7 @@ import {
   OrchestrationV2ThreadProjectionJson,
   ScheduledTaskId,
   type ServerProvider,
+  ServerSettingsError,
   ThreadId,
   TextGenerationError,
   VcsProcessExitError,

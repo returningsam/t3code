@@ -5415,6 +5415,15 @@
   "b493dfbf4be54572": "无法在文件管理器中显示文件",
   "1526b2291263031f": "无法打开链接。",
   "0e9bcadb0926d4dd": "无法打开系统设置。",
+  "83e731c4e9978857": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " repositories"]
+      }
+    ]
+  ],
   "1fa5fc7da32a345d": "Open VSX 返回了格式错误的主题详情。",
   "c2e3c3c3b63ea680": "Open VSX 响应超时。",
   "027f403ccd41459f": "Open VSX 搜索当前不可用。",
@@ -6260,6 +6269,15 @@
   "8fa199f02cb1cd36": "正在加载未提交的改动…",
   "77db329b7ed9ed27": "正在加载提交…",
   "3f0383fb3807f7e0": "正在加载改动…",
+  "a3716744a957f440": [
+    "Showing ",
+    ["shown"],
+    " of ",
+    ["changed"],
+    " repositories with changes, most recently edited first."
+  ],
+  "6655640e377adfe6": "This preview exceeds the size limit. Changes shown are incomplete. Totals include all changes.",
+  "c935146ed628e321": "This preview exceeds the size limit. Changes shown are incomplete.",
   "6a04fa75dce373d6": "此选择没有可用的差异文件内容。",
   "9f481f15058d36fd": ["差异范围：", ["scope"]],
   "796b2a85a59aadcf": ["打开提交 ", ["sha"]],
@@ -6275,6 +6293,7 @@
     ]
   ],
   "01359bf5088f7f59": ["仓库：", ["name"]],
+  "620a5ad0927ae9ad": ["Repositories: ", ["label"]],
   "6cfcdaa99562f1c4": ["比较 ", ["head"], " 与 ", ["base"]],
   "8b9b279bf2affa77": ["更改比较目标。当前为 ", ["base"]],
   "cc12394d7d358d10": ["使用 ", ["ref"], " 的远端版本"],
@@ -6635,6 +6654,17 @@
   "dd0d376a9100cb49": [["name"], " 的 Git 操作"],
   "2baafdd458681dbe": "Git 操作",
   "ef55448144914e38": "Git 操作选项",
+  "001bf254958d180d": ["Changes in ", ["path"]],
+  "4f8edd161e453f0d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more repository"],
+        "other": [["count"], " more repositories"]
+      }
+    ]
+  ],
   "8f4547d7366e4b98": "（游离 HEAD）",
   "3e3cc42a6d8bb601": "包含所有文件",
   "0e45d94d1401d20c": ["（", ["selected"], " / ", ["total"], "）"],
@@ -7744,6 +7774,11 @@
   "0a9ab095e055f9f1": "这台 Mac 使用 Apple Silicon，但 T3 Code 仍以 Rosetta 运行 Intel 版本。下载可用更新即可切换到原生的 Apple Silicon 版本。",
   "f7fa423b8e364a86": "这台 Mac 使用 Apple Silicon，但 T3 Code 仍以 Rosetta 运行 Intel 版本。重启即可安装已下载的 Apple Silicon 版本。",
   "8f474b265b1c1c18": "这台 Mac 使用 Apple Silicon，但 T3 Code 仍以 Rosetta 运行 Intel 版本。下次应用更新会将其替换为原生的 Apple Silicon 版本。",
+  "9ccc60a3f4d9a4c5": [
+    "Restart queued for update ",
+    ["version"],
+    " until agents finish. Click to restart now or cancel."
+  ],
   "58403ab5a809153d": ["更新 ", ["version"], " 未生效。点击重试。"],
   "5bfbd8914c1139f8": ["下载 ", ["version"], " 失败。点击重试。"],
   "2e6c772c4d4be938": "有可下载的更新",
@@ -13741,6 +13776,9 @@
   "4aafe1baf113088a": "合并堆叠",
   "8fbfc09ab7f1109c": "正在加载堆叠…",
   "eced1f84abab0149": "此 pull request 已不在堆叠中。",
+  "77d8ea6e190757fc": "Deploying",
+  "75528f672c49dcab": "Ready",
+  "d00bb7be471b6d80": "Failed",
   "5a1271fb492ed596": "已评论",
   "d68811ce81b1937b": "待定",
   "bffbde386696893e": "无法保存描述",
@@ -13768,6 +13806,7 @@
   ],
   "b834492b2dc4da77": "审查已撤销",
   "71bd2e95345758b0": "审查者",
+  "ab2700365669d570": "Preview",
   "cc01216ec16e1229": [
     [
       "term",
@@ -16598,6 +16637,8 @@
   "beb08f0a87c17a7a": "无法重命名项目",
   "fcd608ad734737d9": "无法更新项目图标",
   "e74d12d1f5e705c4": ["无法移除“", ["title"], "”"],
+  "ad39d2538b3d8d2c": ["New folder for ", ["title"]],
+  "eab54a40a85c19ad": ["Change folder of checkout ", ["path"]],
   "f6847180c0cc3391": ["移除工作副本 ", ["path"]],
   "4e7cdd98c9610cee": "移除",
   "8ae0bbf23e82945a": "工作副本",

@@ -5670,6 +5670,15 @@
   "b493dfbf4be54572": "ファイルを表示できません",
   "1526b2291263031f": "リンクを開けません。",
   "0e9bcadb0926d4dd": "システム設定を開けません。",
+  "83e731c4e9978857": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " repositories"]
+      }
+    ]
+  ],
   "1fa5fc7da32a345d": "Open VSX から不正な形式のテーマ詳細が返されました。",
   "c2e3c3c3b63ea680": "Open VSX の応答に時間がかかりすぎました。",
   "027f403ccd41459f": "現在 Open VSX の検索は利用できません。",
@@ -6546,6 +6555,15 @@
   "8fa199f02cb1cd36": "未コミットの変更を読み込んでいます...",
   "77db329b7ed9ed27": "コミットを読み込んでいます...",
   "3f0383fb3807f7e0": "変更を読み込んでいます...",
+  "a3716744a957f440": [
+    "Showing ",
+    ["shown"],
+    " of ",
+    ["changed"],
+    " repositories with changes, most recently edited first."
+  ],
+  "6655640e377adfe6": "This preview exceeds the size limit. Changes shown are incomplete. Totals include all changes.",
+  "c935146ed628e321": "This preview exceeds the size limit. Changes shown are incomplete.",
   "6a04fa75dce373d6": "この選択では差分ファイルの内容を利用できません。",
   "9f481f15058d36fd": ["差分の範囲: ", ["scope"]],
   "796b2a85a59aadcf": ["コミット ", ["sha"], " を開く"],
@@ -6561,6 +6579,7 @@
     ]
   ],
   "01359bf5088f7f59": ["リポジトリ: ", ["name"]],
+  "620a5ad0927ae9ad": ["Repositories: ", ["label"]],
   "6cfcdaa99562f1c4": [["head"], " を ", ["base"], " と比較中"],
   "8b9b279bf2affa77": ["比較対象を変更します。現在: ", ["base"]],
   "cc12394d7d358d10": [["ref"], " のリモートバージョンを使用"],
@@ -6917,6 +6936,17 @@
   "dd0d376a9100cb49": [["name"], " の Git 操作"],
   "2baafdd458681dbe": "Git 操作",
   "ef55448144914e38": "Git 操作のオプション",
+  "001bf254958d180d": ["Changes in ", ["path"]],
+  "4f8edd161e453f0d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more repository"],
+        "other": [["count"], " more repositories"]
+      }
+    ]
+  ],
   "8f4547d7366e4b98": "(デタッチされた HEAD)",
   "3e3cc42a6d8bb601": "すべてのファイルを含める",
   "0e45d94d1401d20c": ["(", ["selected"], " / ", ["total"], ")"],
@@ -8013,6 +8043,11 @@
   "0a9ab095e055f9f1": "この Mac は Apple Silicon ですが、T3 Code はまだ Rosetta で Intel ビルドを実行しています。ネイティブの Apple Silicon ビルドに切り替えるには、利用可能な更新をダウンロードしてください。",
   "f7fa423b8e364a86": "この Mac は Apple Silicon ですが、T3 Code はまだ Rosetta で Intel ビルドを実行しています。ダウンロードした Apple Silicon ビルドをインストールするには再起動してください。",
   "8f474b265b1c1c18": "この Mac は Apple Silicon ですが、T3 Code はまだ Rosetta で Intel ビルドを実行しています。次回のアプリ更新でネイティブの Apple Silicon ビルドに置き換えられます。",
+  "9ccc60a3f4d9a4c5": [
+    "Restart queued for update ",
+    ["version"],
+    " until agents finish. Click to restart now or cancel."
+  ],
   "58403ab5a809153d": [
     "更新 ",
     ["version"],
@@ -14083,6 +14118,9 @@
   "4aafe1baf113088a": "スタックをマージ",
   "8fbfc09ab7f1109c": "スタックを読み込んでいます…",
   "eced1f84abab0149": "このプルリクエストはスタックに含まれなくなりました。",
+  "77d8ea6e190757fc": "Deploying",
+  "75528f672c49dcab": "Ready",
+  "d00bb7be471b6d80": "Failed",
   "5a1271fb492ed596": "コメント済み",
   "d68811ce81b1937b": "保留中",
   "bffbde386696893e": "説明を保存できませんでした",
@@ -14110,6 +14148,7 @@
   ],
   "b834492b2dc4da77": "レビューが却下されました",
   "71bd2e95345758b0": "レビュー担当者",
+  "ab2700365669d570": "Preview",
   "cc01216ec16e1229": [
     [
       "term",
@@ -16990,6 +17029,8 @@
   "beb08f0a87c17a7a": "プロジェクト名を変更できませんでした",
   "fcd608ad734737d9": "プロジェクトのアイコンを更新できませんでした",
   "e74d12d1f5e705c4": ["「", ["title"], "」を削除できませんでした"],
+  "ad39d2538b3d8d2c": ["New folder for ", ["title"]],
+  "eab54a40a85c19ad": ["Change folder of checkout ", ["path"]],
   "f6847180c0cc3391": ["チェックアウト ", ["path"], " を削除"],
   "4e7cdd98c9610cee": "削除",
   "8ae0bbf23e82945a": "チェックアウト",

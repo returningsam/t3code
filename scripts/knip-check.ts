@@ -31,6 +31,7 @@ const EXPORT_WORKSPACES = [
   "packages/provider-core",
   "packages/provider-acp",
   "packages/provider-acp-registry",
+  "packages/provider-antigravity-cli",
   "packages/provider-testing",
   "packages/provider-pi",
   "packages/provider-muse",

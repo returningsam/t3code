@@ -964,7 +964,7 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
         }),
       ).toBe(false);
 
-      const entries = yield* readAntigravitySubagentTranscript({
+      const transcript = yield* readAntigravitySubagentTranscript({
         profileDirectory: profile,
         appDataDirName: "antigravity-cli",
         rootSessionId: ROOT,
@@ -974,7 +974,7 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
         siblings: [],
         finalize: true,
       });
-      expect(entries.map((entry) => entry.kind)).toEqual(["assistant_message"]);
+      expect(transcript.entries.map((entry) => entry.kind)).toEqual(["assistant_message"]);
 
       const subagentsDir = path.join(
         profile,

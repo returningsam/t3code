@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { sourceControlInstallHintText } from "@t3tools/client-runtime/contract-labels";
-import { msg, T, useGT, useMessages, Var, select } from "gt-react";
+import { msg, part, plural, T, useGT, useMessages, Var, select } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
@@ -1771,7 +1771,7 @@ function CheckoutGitActionsControl({
                   size="sm"
                   part="row"
                   {...(soleRepository
-                    ? { "aria-label": gt("Changes in {path}", { path: soleRepository.path }) }
+                    ? { "aria-label": gt`Changes in ${{ path: soleRepository.path }}` }
                     : {})}
                   disabled={!onOpenChanges}
                   onClick={() => onOpenChanges?.()}
@@ -1832,7 +1832,7 @@ function CheckoutGitActionsControl({
                   variant="ghost"
                   size="sm"
                   part="row"
-                  aria-label={gt("Changes in {path}", { path: repository.path })}
+                  aria-label={gt`Changes in ${{ path: repository.path }}`}
                   disabled={!onOpenChanges}
                   onClick={() => onOpenChanges?.(repository.path)}
                 >
@@ -1857,10 +1857,13 @@ function CheckoutGitActionsControl({
                 >
                   <FileDiffIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
                   <span className={cn("flex-1 text-left", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-                    {gt(
-                      "{count, plural, one {{count} more repository} other {{count} more repositories}}",
+                    {gt`${plural(
                       { count: nestedRows.moreCount },
-                    )}
+                      {
+                        one: part`${{ count: nestedRows.moreCount }} more repository`,
+                        other: part`${{ count: nestedRows.moreCount }} more repositories`,
+                      },
+                    )}`}
                   </span>
                 </ThreadDetailsControl>
               ) : null}

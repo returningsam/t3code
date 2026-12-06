@@ -719,17 +719,12 @@ export default function DiffPanel({
   const nestedRepositories = isGitSelection ? selectedGitSource?.nestedRepositories : undefined;
   const previewNotice = [
     nestedRepositories
-      ? gt("Showing {shown} of {changed} repositories with changes, most recently edited first.", {
-          shown: nestedRepositories.shown,
-          changed: nestedRepositories.changed,
-        })
+      ? gt`Showing ${{ shown: nestedRepositories.shown }} of ${{ changed: nestedRepositories.changed }} repositories with changes, most recently edited first.`
       : null,
     isSelectedPatchTruncated && !lazySource
       ? isGitSelection && selectedGitSource?.files && !preview?.incomplete
-        ? gt(
-            "This preview exceeds the size limit. Changes shown are incomplete. Totals include all changes.",
-          )
-        : gt("This preview exceeds the size limit. Changes shown are incomplete.")
+        ? gt`This preview exceeds the size limit. Changes shown are incomplete. Totals include all changes.`
+        : gt`This preview exceeds the size limit. Changes shown are incomplete.`
       : null,
   ]
     .filter((notice) => notice !== null)
@@ -1457,7 +1452,7 @@ export default function DiffPanel({
             <DropdownMenuTrigger
               render={<Button size="xs" variant="ghost-muted" />}
               className="min-w-0 max-w-48"
-              aria-label={gt("Repositories: {label}", { label: nestedRepositoriesLabel })}
+              aria-label={gt`Repositories: ${{ label: nestedRepositoriesLabel }}`}
             >
               <MiddleTruncate value={nestedRepositoriesLabel} />
               <ChevronDownIcon className="size-3.5 shrink-0 opacity-70" />

@@ -5959,6 +5959,15 @@
   "b493dfbf4be54572": "Det gick inte att visa filen",
   "1526b2291263031f": "Det gick inte att öppna länken.",
   "0e9bcadb0926d4dd": "Det gick inte att öppna Systeminställningar.",
+  "83e731c4e9978857": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " repositories"]
+      }
+    ]
+  ],
   "1fa5fc7da32a345d": "Open VSX returnerade felformaterad temainformation.",
   "c2e3c3c3b63ea680": "Open VSX tog för lång tid att svara.",
   "027f403ccd41459f": "Sökning i Open VSX är inte tillgänglig just nu.",
@@ -6831,6 +6840,15 @@
   "8fa199f02cb1cd36": "Läser in ej committade ändringar...",
   "77db329b7ed9ed27": "Läser in commit...",
   "3f0383fb3807f7e0": "Läser in ändringar...",
+  "a3716744a957f440": [
+    "Showing ",
+    ["shown"],
+    " of ",
+    ["changed"],
+    " repositories with changes, most recently edited first."
+  ],
+  "6655640e377adfe6": "This preview exceeds the size limit. Changes shown are incomplete. Totals include all changes.",
+  "c935146ed628e321": "This preview exceeds the size limit. Changes shown are incomplete.",
   "6a04fa75dce373d6": "Diffens filinnehåll är inte tillgängligt för den här markeringen.",
   "9f481f15058d36fd": ["Diff-omfång: ", ["scope"]],
   "796b2a85a59aadcf": ["Öppna commit ", ["sha"]],
@@ -6847,6 +6865,7 @@
     ]
   ],
   "01359bf5088f7f59": ["Repo: ", ["name"]],
+  "620a5ad0927ae9ad": ["Repositories: ", ["label"]],
   "6cfcdaa99562f1c4": ["Jämför ", ["head"], " med ", ["base"]],
   "8b9b279bf2affa77": ["Ändra jämförelsemål. Just nu ", ["base"]],
   "cc12394d7d358d10": ["Använd fjärrversionen av ", ["ref"]],
@@ -7212,6 +7231,17 @@
   "dd0d376a9100cb49": ["Git-åtgärder för ", ["name"]],
   "2baafdd458681dbe": "Git-åtgärder",
   "ef55448144914e38": "Alternativ för Git-åtgärder",
+  "001bf254958d180d": ["Changes in ", ["path"]],
+  "4f8edd161e453f0d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more repository"],
+        "other": [["count"], " more repositories"]
+      }
+    ]
+  ],
   "8f4547d7366e4b98": "(frånkopplat HEAD)",
   "3e3cc42a6d8bb601": "Ta med alla filer",
   "0e45d94d1401d20c": ["(", ["selected"], " av ", ["total"], ")"],
@@ -8427,6 +8457,11 @@
   "0a9ab095e055f9f1": "Den här Macen har Apple Silicon, men T3 Code kör fortfarande Intel-versionen under Rosetta. Ladda ned den tillgängliga uppdateringen för att byta till den inbyggda Apple Silicon-versionen.",
   "f7fa423b8e364a86": "Den här Macen har Apple Silicon, men T3 Code kör fortfarande Intel-versionen under Rosetta. Starta om för att installera den nedladdade Apple Silicon-versionen.",
   "8f474b265b1c1c18": "Den här Macen har Apple Silicon, men T3 Code kör fortfarande Intel-versionen under Rosetta. Nästa appuppdatering ersätter den med den inbyggda Apple Silicon-versionen.",
+  "9ccc60a3f4d9a4c5": [
+    "Restart queued for update ",
+    ["version"],
+    " until agents finish. Click to restart now or cancel."
+  ],
   "58403ab5a809153d": [
     "Uppdateringen ",
     ["version"],
@@ -14767,6 +14802,9 @@
   "4aafe1baf113088a": "Merga stacken",
   "8fbfc09ab7f1109c": "Läser in stacken…",
   "eced1f84abab0149": "Den här pull requesten ingår inte längre i en stack.",
+  "77d8ea6e190757fc": "Deploying",
+  "75528f672c49dcab": "Ready",
+  "d00bb7be471b6d80": "Failed",
   "5a1271fb492ed596": "Kommenterad",
   "d68811ce81b1937b": "Väntande",
   "bffbde386696893e": "Kunde inte spara beskrivningen",
@@ -14796,6 +14834,7 @@
   ],
   "b834492b2dc4da77": "Granskningen avfärdades",
   "71bd2e95345758b0": "Granskare",
+  "ab2700365669d570": "Preview",
   "cc01216ec16e1229": [
     "Beskrivning av ",
     [
@@ -17748,6 +17787,8 @@
   "beb08f0a87c17a7a": "Kunde inte byta namn på projektet",
   "fcd608ad734737d9": "Kunde inte uppdatera projektikonen",
   "e74d12d1f5e705c4": ["Kunde inte ta bort ”", ["title"], "”"],
+  "ad39d2538b3d8d2c": ["New folder for ", ["title"]],
+  "eab54a40a85c19ad": ["Change folder of checkout ", ["path"]],
   "f6847180c0cc3391": ["Ta bort utcheckningen ", ["path"]],
   "4e7cdd98c9610cee": "Ta bort",
   "8ae0bbf23e82945a": "Utcheckningar",

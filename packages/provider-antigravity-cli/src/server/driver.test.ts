@@ -35,10 +35,12 @@ const readFixture = (name: string) =>
     );
   });
 
-const makeHandle = (output: { stdout?: string; stderr?: string; exitCode?: number }) =>
-  ChildProcessSpawner.makeHandle({
+const makeHandle = (output: { stdout?: string; stderr?: string; exitCode?: number }) => {
+  const code = ChildProcessSpawner.ExitCode(output.exitCode ?? 0);
+  return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(999_999_990),
-    exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(output.exitCode ?? 0)),
+    exitCode: Effect.succeed(code),
+    exitStatus: Effect.succeed({ _tag: "Exited", code }),
     isRunning: Effect.succeed(false),
     kill: () => Effect.void,
     unref: Effect.succeed(Effect.void),
@@ -51,6 +53,7 @@ const makeHandle = (output: { stdout?: string; stderr?: string; exitCode?: numbe
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
   });
+};
 
 const makeStubAdapter = (instanceId: ProviderInstanceId) =>
   ProviderAdapter.ProviderAdapterV2.of({

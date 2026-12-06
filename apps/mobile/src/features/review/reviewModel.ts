@@ -762,10 +762,7 @@ export function getNestedRepositoriesNotice(
   const repositories = source?.nestedRepositories;
   return repositories
     ? resolve(
-        msg("Showing {shown} of {changed} repositories with changes, most recently edited first.", {
-          shown: repositories.shown,
-          changed: repositories.changed,
-        }),
+        msg`Showing ${{ shown: repositories.shown }} of ${{ changed: repositories.changed }} repositories with changes, most recently edited first.`,
       )
     : null;
 }

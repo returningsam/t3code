@@ -522,7 +522,7 @@ function ProjectDetail({
       pickFolder: {
         environmentId: member.environmentId,
         currentPath: member.workspaceRoot,
-        label: gt("New folder for {title}", { title: member.title }),
+        label: gt`New folder for ${{ title: member.title }}`,
         onPick: (path) => void setCheckoutFolder(member, path),
       },
     });
@@ -541,7 +541,7 @@ function ProjectDetail({
           variant="outline"
           disabled={!editableIds.has(member.environmentId)}
           onClick={() => pickCheckoutFolder(member)}
-          aria-label={gt("Change folder of checkout {path}", { path: member.workspaceRoot })}
+          aria-label={gt`Change folder of checkout ${{ path: member.workspaceRoot }}`}
         >
           <T context="button, picks a new folder for a checkout">Change…</T>
         </Button>
