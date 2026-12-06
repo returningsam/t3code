@@ -28,6 +28,7 @@ Use the **"Applying settings for …"** selector at the top of Settings (web/des
 
 Configure worktrees in **Settings → Worktrees** (environment default or project override):
 
+- **Projects inside another repository**: A project folder that sits inside a repository without being committed to it can't start a worktree; T3 Code names that repository's root instead of checking out the whole parent tree. Add the repository root as the project, or run `git init` in the folder and create an initial commit.
 - **Branch naming**: Choose a static prefix (default `wt/`; a `t3` or `t3code` part is dropped), model-selected semantic prefix (`feat/`, `fix/`), or custom instructions. Characters Git rejects in a custom name are replaced, and a name that is already taken gets a numeric suffix. If generation fails or takes longer than 20 seconds, the worktree gets a temporary branch name. Each worktree's folder starts with its branch name, shortened if the name is long.
 - **wt layout**: In a repository with a `.wt` file, every generated name starts with `wt/`, and the checkout in `main/` gets a branch without the prefix that tracks it. Each worktree's folder is `worktrees/` plus the whole branch name, with `/` replaced by `-`.
 - **Submodules** (under Advanced): Defaults to recursive checkout; set to **Top level only** or **Skip** (or `"worktreeSubmodules"` in `t3.json`) for repos with heavy nested submodules.
