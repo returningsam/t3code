@@ -693,10 +693,12 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
           resetsAt: Schema.optional(IsoDateTime),
           windowDurationMins: Schema.optional(NonNegativeInt),
           modelIds: Schema.optional(Schema.Array(Schema.String)),
+          providerIds: Schema.optional(Schema.Array(Schema.String)),
         }),
       ),
     }).annotate({
-      description: "Subscription usage left. 0 means used up until `resetsAt`.",
+      description:
+        "Active subscription usage windows left. 0 means used up until `resetsAt` for matching models; an empty `modelIds` array matches no known model.",
     }),
   ),
   canRunChildTask: Schema.Boolean,

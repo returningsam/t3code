@@ -1937,16 +1937,30 @@ describe("OrchestratorMcpService provider resolution", () => {
                   id: "gemini-google-teamfood-wtu-v2",
                   kind: "session",
                   label: "Gemini Teamfood Models",
-                  usedPercent: 5,
+                  usedPercent: 99.6,
                   windowDurationMins: 1200,
                   modelIds: ["gemini-4-neon"],
+                },
+                {
+                  id: "unresolved-group",
+                  kind: "session",
+                  label: "Unresolved Group",
+                  usedPercent: 100,
+                  modelIds: [],
+                },
+                {
+                  id: "expired-window",
+                  kind: "session",
+                  label: "Expired",
+                  usedPercent: 100,
+                  resetsAt: "1970-01-01T00:00:00.000Z",
                 },
               ],
             },
           },
         ];
 
-        const makeTask = () => ({
+        const makeTask = (status: "running" | "completed" = "running") => ({
           id: taskId,
           threadId: parentThreadId,
           runId: parentRunId,
@@ -1961,13 +1975,16 @@ describe("OrchestratorMcpService provider resolution", () => {
           prompt: "Check usage warning.",
           title: null,
           model: "claude-opus-5-5",
-          status: "running" as const,
-          result: null,
+          status,
+          result: status === "completed" ? "done" : null,
           startedAt: null,
           completedAt: null,
         });
 
-        const buildDeps = (agentUsageLimitsVisible: boolean) =>
+        const buildDeps = (
+          agentUsageLimitsVisible: boolean,
+          taskStatus: "running" | "completed" = "running",
+        ) =>
           Layer.mergeAll(
             NodeServices.layer,
             NodeCrypto.layer,
@@ -1978,7 +1995,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               getThreadRecords: (threadId) =>
                 Effect.succeed(
                   threadId === parentThreadId
-                    ? parentProjection([makeTask()])
+                    ? parentProjection([makeTask(taskStatus)])
                     : ({
                         ...childProjection,
                         thread: { ...childProjection.thread, id: childThreadId },
@@ -1989,7 +2006,9 @@ describe("OrchestratorMcpService provider resolution", () => {
               dispatch: () =>
                 Effect.succeed({
                   sequence: 1,
-                  storedEvents: [{ event: { type: "subagent.updated", payload: makeTask() } }],
+                  storedEvents: [
+                    { event: { type: "subagent.updated", payload: makeTask(taskStatus) } },
+                  ],
                 } as never),
             }),
             ServerSettings.layerTest({
@@ -2040,9 +2059,15 @@ describe("OrchestratorMcpService provider resolution", () => {
               {
                 label: "Gemini Teamfood Models",
                 kind: "session",
-                leftPercent: 95,
+                leftPercent: 1,
                 windowDurationMins: 1200,
                 modelIds: ["gemini-4-neon"],
+              },
+              {
+                label: "Unresolved Group",
+                kind: "session",
+                leftPercent: 0,
+                modelIds: [],
               },
             ],
           });
@@ -2067,8 +2092,22 @@ describe("OrchestratorMcpService provider resolution", () => {
             task: "Check exhausted warning.",
             target: { providerInstanceId: claudeInstanceId, model: "claude-opus-5-5" },
           });
-          assert.include(warned.usageWarning ?? "", "claudeAgent has used up its Weekly limit");
+          assert.isDefined(warned.usageWarning);
+          assert.include(warned.usageWarning!, "claudeAgent has used up its Weekly limit");
         }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(buildDeps(true)))));
+
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const terminal = yield* service.delegateTask(scope, {
+            task: "Completed replay should not warn.",
+            target: { providerInstanceId: claudeInstanceId, model: "claude-opus-5-5" },
+          });
+          assert.isUndefined(terminal.usageWarning);
+        }).pipe(
+          Effect.provide(
+            layerOrchestratorService.pipe(Layer.provide(buildDeps(true, "completed"))),
+          ),
+        );
       }),
   );
 

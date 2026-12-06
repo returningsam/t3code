@@ -524,6 +524,31 @@ function usageWarning(provider: ServerProvider | undefined, now: number, model: 
   return `${provider.instanceId} has used up its ${window.label} limit${window.resetsAt === undefined ? "" : ` until ${window.resetsAt}`}. Its tasks can stop until it resets.`;
 }
 
+function activeCapabilityUsage(provider: ServerProvider, now: number) {
+  if (provider.usageLimits === undefined || provider.usageLimits.windows.length === 0) {
+    return undefined;
+  }
+  const windows = provider.usageLimits.windows
+    .filter((window) => {
+      if (window.resetsAt === undefined) return true;
+      const resetsAtMs = Date.parse(window.resetsAt);
+      return !Number.isFinite(resetsAtMs) || resetsAtMs > now;
+    })
+    .map((window) => ({
+      label: window.label,
+      kind: window.kind,
+      leftPercent: window.usedPercent >= 100 ? 0 : Math.max(1, remainingPercent(window)),
+      ...(window.resetsAt === undefined ? {} : { resetsAt: window.resetsAt }),
+      ...(window.windowDurationMins === undefined
+        ? {}
+        : { windowDurationMins: window.windowDurationMins }),
+      ...(window.modelIds === undefined ? {} : { modelIds: [...window.modelIds] }),
+      ...(window.providerIds === undefined ? {} : { providerIds: [...window.providerIds] }),
+    }));
+  if (windows.length === 0) return undefined;
+  return { checkedAt: provider.usageLimits.checkedAt, windows };
+}
+
 function providerConstraints(
   provider: ServerProvider | undefined,
   supportsOrchestrationV2: boolean,
@@ -2990,6 +3015,7 @@ const make = Effect.gen(function* () {
       );
       const inherited = parent?.thread.modelSelection;
       const searchTerms = input.search?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+      const capabilitiesNow = yield* Clock.currentTimeMillis;
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
@@ -3051,27 +3077,11 @@ const make = Effect.gen(function* () {
             provider.supportedRuntimeModes.length === 0
               ? {}
               : { runtimeModes: [...provider.supportedRuntimeModes] }),
-            ...(!settings.agentUsageLimitsVisible ||
-            provider.usageLimits === undefined ||
-            provider.usageLimits.windows.length === 0
-              ? {}
-              : {
-                  usage: {
-                    checkedAt: provider.usageLimits.checkedAt,
-                    windows: provider.usageLimits.windows.map((window) => ({
-                      label: window.label,
-                      kind: window.kind,
-                      leftPercent: remainingPercent(window),
-                      ...(window.resetsAt === undefined ? {} : { resetsAt: window.resetsAt }),
-                      ...(window.windowDurationMins === undefined
-                        ? {}
-                        : { windowDurationMins: window.windowDurationMins }),
-                      ...(window.modelIds === undefined || window.modelIds.length === 0
-                        ? {}
-                        : { modelIds: [...window.modelIds] }),
-                    })),
-                  },
-                }),
+            ...(() => {
+              if (!settings.agentUsageLimitsVisible) return {};
+              const usage = activeCapabilityUsage(provider, capabilitiesNow);
+              return usage === undefined ? {} : { usage };
+            })(),
             canRunChildTask: constraints.length === 0,
             canRunCrossProviderChildTask: constraints.length === 0,
             constraints: [...constraints],
@@ -3293,16 +3303,17 @@ const make = Effect.gen(function* () {
               runId: childRunEvent.event.payload.id,
             });
           }
-          const warning = (yield* agentUsageLimitsVisible)
-            ? usageWarning(
-                (yield* loadProviders).find((provider) => provider.instanceId === taskInstanceId),
-                yield* Clock.currentTimeMillis,
-                taskModel,
-              )
-            : undefined;
           const taskResult = yield* input.mode === "wait"
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
             : restore(readTask(scope, taskId, false, true));
+          const warning =
+            !isTerminalTaskStatus(taskResult.status) && (yield* agentUsageLimitsVisible)
+              ? usageWarning(
+                  (yield* loadProviders).find((provider) => provider.instanceId === taskInstanceId),
+                  yield* Clock.currentTimeMillis,
+                  taskModel,
+                )
+              : undefined;
           return warning === undefined ? taskResult : { ...taskResult, usageWarning: warning };
         }),
       );
