@@ -48,7 +48,8 @@ export function exhaustedUsageWindow(
       const auto = exhausted.find((window) => window.id === "autoPercentUsed");
       return /^(auto|default|grok|composer)/.test(model) ? auto && api : api;
     }
-    case "antigravity": {
+    case "antigravity":
+    case "antigravityCli": {
       // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
       const family = model.match(/^(gemini|claude|gpt)-/)?.[1];
       return exhausted.find((window) => {

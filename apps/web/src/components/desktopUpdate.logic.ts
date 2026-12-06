@@ -208,6 +208,7 @@ export function getDesktopUpdateCardTitle(
 ): string {
   if (
     state.errorContext === null &&
+    !state.installWhenIdle &&
     state.notAppliedVersion !== getDesktopUpdateDownloadedVersion(state)
   ) {
     if (state.status === "available") return resolve(msg("Update ready to download"));

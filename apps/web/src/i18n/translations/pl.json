@@ -7651,8 +7651,8 @@
     ["changed"],
     " repositories with changes, most recently edited first."
   ],
-  "6655640e377adfe6": "This preview exceeds the size limit. Changes shown are incomplete. Totals include all changes.",
-  "c935146ed628e321": "This preview exceeds the size limit. Changes shown are incomplete.",
+  "6655640e377adfe6": "Ten podgląd przekracza limit rozmiaru. Wyświetlone zmiany są niekompletne. Sumy obejmują wszystkie zmiany.",
+  "c935146ed628e321": "Ten podgląd przekracza limit rozmiaru. Wyświetlone zmiany są niekompletne.",
   "6a04fa75dce373d6": "Zawartość pliku diff jest niedostępna dla tego zaznaczenia.",
   "9f481f15058d36fd": ["Zakres diff: ", ["scope"]],
   "796b2a85a59aadcf": ["Otwórz commit ", ["sha"]],

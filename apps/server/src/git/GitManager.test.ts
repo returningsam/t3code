@@ -5739,7 +5739,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       expect((yield* runGit(mainWorktreePath, ["branch", "--show-current"])).stdout.trim()).toBe(
         "main",
       );
-      expect(result.branch).toBe("t3code/pr-94/main");
+      expect(result.branch).toBe("pr-94/main");
       expect(result.worktreePath).not.toBeNull();
       const prWorktreePath = result.worktreePath ?? "";
       expect(NodeFS.realpathSync.native(prWorktreePath)).not.toBe(

@@ -635,7 +635,17 @@ export const make = Effect.gen(function* () {
     // A configured updater is disabled only by a channel the managed policy blocks.
     if (state.status === "disabled") return false;
     // The queued install re-checks the feed itself, and an offer found now would drop its download.
-    if (reason === "poll" && state.installWhenIdle === true) return false;
+    if (
+      state.installWhenIdle === true &&
+      (reason === "startup" ||
+        reason === "startup-retry" ||
+        reason === "poll" ||
+        reason === "poll-retry" ||
+        reason === "resume" ||
+        reason === "resume-retry")
+    ) {
+      return false;
+    }
     if (state.status === "downloading") {
       yield* logUpdaterInfo("skipping update check while update is active", {
         reason,

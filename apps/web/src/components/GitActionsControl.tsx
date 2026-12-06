@@ -1196,7 +1196,8 @@ function CheckoutGitActionsControl({
     !gitStatusError &&
     quickAction.disabled &&
     !changesTotals.insertions &&
-    !changesTotals.deletions;
+    !changesTotals.deletions &&
+    !nestedRepositoryChanges?.length;
   const pendingDefaultBranchActionCopy = pendingDefaultBranchAction
     ? resolveDefaultBranchActionDialogCopy(
         {

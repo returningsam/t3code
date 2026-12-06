@@ -1597,21 +1597,19 @@ async function readLastTranscriptLine(
  * `transcript.jsonl` tail. agy reports the model it ran only there, not over ACP.
  */
 export const readAntigravityExecutedModel = Effect.fn("readAntigravityExecutedModel")(
-  function* (input: { readonly profileDirectory: string; readonly sessionId: string }) {
+  function* (input: {
+    readonly profileDirectory: string;
+    readonly appDataDirName?: string | undefined;
+    readonly sessionId: string;
+  }) {
     if (!NATIVE_ID.test(input.sessionId)) return undefined;
+    const appDataDirName = input.appDataDirName ?? DEFAULT_APP_DATA_DIR_NAME;
     const read = async (): Promise<string | undefined> => {
       const profileRoot = await antigravityProfileRoot(input.profileDirectory);
       if (profileRoot === undefined) return undefined;
       const transcript = await antigravityManagedPath(
         profileRoot,
-        [
-          "antigravity-acp",
-          "brain",
-          input.sessionId,
-          ".system_generated",
-          "logs",
-          "transcript.jsonl",
-        ],
+        [appDataDirName, "brain", input.sessionId, ".system_generated", "logs", "transcript.jsonl"],
         "file",
       );
       if (transcript === undefined) return undefined;
@@ -1726,7 +1724,9 @@ export const readAntigravityChildrenAtWork = Effect.fn("readAntigravityChildrenA
       const getReported = async (): Promise<ReadonlyMap<string | undefined, number> | null> => {
         if (reported === undefined) {
           try {
-            reported = lastReportTimes(await readInbox(profileRoot, input.rootSessionId));
+            reported = lastReportTimes(
+              await readInbox(profileRoot, input.rootSessionId, appDataDirName),
+            );
           } catch {
             // Fail closed for classic children without discarding confirmed roster matches.
             reported = null;
@@ -1756,7 +1756,7 @@ export const readAntigravityChildrenAtWork = Effect.fn("readAntigravityChildrenA
           if (reportedAt === null) continue;
           if (reportedAt.has(childId)) {
             try {
-              childMessages = await readInbox(profileRoot, childId);
+              childMessages = await readInbox(profileRoot, childId, appDataDirName);
             } catch {
               continue;
             }
@@ -1814,8 +1814,13 @@ export const readAntigravityChildrenAtWork = Effect.fn("readAntigravityChildrenA
  */
 export const readAntigravityDetachedChildrenAtWork = Effect.fn(
   "readAntigravityDetachedChildrenAtWork",
-)(function* (input: { readonly profileDirectory: string; readonly rootSessionId: string }) {
+)(function* (input: {
+  readonly profileDirectory: string;
+  readonly appDataDirName?: string | undefined;
+  readonly rootSessionId: string;
+}) {
   if (!NATIVE_ID.test(input.rootSessionId)) return [];
+  const appDataDirName = input.appDataDirName ?? DEFAULT_APP_DATA_DIR_NAME;
   const read = async () => {
     const children: Array<{
       readonly nativeTaskId: string;
@@ -1825,13 +1830,22 @@ export const readAntigravityDetachedChildrenAtWork = Effect.fn(
     }> = [];
     const profileRoot = await antigravityProfileRoot(input.profileDirectory);
     if (profileRoot === undefined) return children;
-    const childIds = await listDetachedChildIds(profileRoot, input.rootSessionId);
+    const childIds = await listDetachedChildIds(profileRoot, input.rootSessionId, appDataDirName);
     if (childIds === undefined || childIds.length === 0) return children;
-    const reported = lastReportTimes(await readInbox(profileRoot, input.rootSessionId));
+    const reported = lastReportTimes(
+      await readInbox(profileRoot, input.rootSessionId, appDataDirName),
+    );
     for (const childId of childIds) {
-      const record = await readDetachedSubagent(profileRoot, input.rootSessionId, childId);
+      const record = await readDetachedSubagent(
+        profileRoot,
+        input.rootSessionId,
+        childId,
+        appDataDirName,
+      );
       if (record === undefined || record.state === "SUBAGENT_STATE_KILLED") continue;
-      const childInbox = await readInbox(profileRoot, childId).catch(() => undefined);
+      const childInbox = await readInbox(profileRoot, childId, appDataDirName).catch(
+        () => undefined,
+      );
       if (childInbox === undefined) continue;
       if (!instructedSinceReport(reported, childId, childInbox, input.rootSessionId)) continue;
       const launchMessage = childInbox.find(

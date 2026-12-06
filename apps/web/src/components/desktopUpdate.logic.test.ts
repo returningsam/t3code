@@ -3,6 +3,7 @@ import type { DesktopUpdateState } from "@t3tools/contracts";
 
 import {
   getDesktopUpdateButtonTooltip,
+  getDesktopUpdateCardTitle,
   getDesktopUpdateActionError,
   getDesktopUpdateReleaseHistoryUrl,
   getDesktopUpdateReleaseUrl,
@@ -124,5 +125,17 @@ describe("resolveDesktopUpdateInstallAction", () => {
       "restart-now",
     );
     expect(resolveDesktopUpdateInstallAction({ installWhenIdle: true }, "cancel")).toBeNull();
+  });
+
+  it("uses the queued-restart tooltip as the card title when restart when idle is queued", () => {
+    const state: DesktopUpdateState = {
+      ...baseState,
+      status: "downloaded",
+      availableVersion: "1.1.0",
+      downloadedVersion: "1.1.0",
+      installWhenIdle: true,
+    };
+    expect(getDesktopUpdateCardTitle(state)).toBe(getDesktopUpdateButtonTooltip(state));
+    expect(getDesktopUpdateCardTitle(state)).toContain("Restart queued for update 1.1.0");
   });
 });

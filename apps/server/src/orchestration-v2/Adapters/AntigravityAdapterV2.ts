@@ -227,6 +227,7 @@ export function makeAntigravityAcpAdapterFlavor(
             const ready = yield* waitForAntigravityProfileMcpServers(
               profileDirectory,
               spawnedAt,
+              appDataDirName,
             ).pipe(
               Effect.provideService(FileSystem.FileSystem, options.fileSystem),
               Effect.provideService(Path.Path, options.path),
@@ -391,7 +392,11 @@ export function makeAntigravityAcpAdapterFlavor(
             }),
           toolMayChangeOutlivingSubagents: antigravityToolMayChangeOutlivingSubagents,
           outlivingSubagentsAtWork: ({ sessionId }) =>
-            readAntigravityDetachedChildrenAtWork({ profileDirectory, rootSessionId: sessionId }),
+            readAntigravityDetachedChildrenAtWork({
+              profileDirectory,
+              appDataDirName,
+              rootSessionId: sessionId,
+            }),
           readSubagentTranscript: ({
             sessionId,
             nativeTaskId,
@@ -417,7 +422,7 @@ export function makeAntigravityAcpAdapterFlavor(
               sessionId,
             }),
           executedModel: (sessionId: string) =>
-            readAntigravityExecutedModel({ profileDirectory, sessionId }),
+            readAntigravityExecutedModel({ profileDirectory, appDataDirName, sessionId }),
         }),
   };
 }

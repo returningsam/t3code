@@ -993,8 +993,7 @@ const make = Effect.gen(function* () {
 
       // A reused worktree is already recorded on its thread.
       if (reused === undefined) {
-        // An existing worktree launched without a branch records its checkout's. Kept out of
-        // `branch` so a checkout on a temporary branch is not renamed below.
+        // An existing worktree launched without a branch records its checkout's.
         const recordedBranch =
           branch ??
           (worktreePath === null

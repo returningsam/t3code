@@ -432,7 +432,7 @@ export default function DiffPanel({
   const toolCallItem = toolCallDetail.data?.item;
   const canReviewGitChanges = canReviewChanges(isGitRepo, gitStatusQuery.data);
   const pickedNestedRepositories = useDiffPanelStore((state) =>
-    selectThreadNestedRepositories(state.nestedRepositoriesByThreadKey, routeThreadRef),
+    selectThreadNestedRepositories(state.nestedRepositoriesByThreadKey, panelThreadRef),
   );
   // A plain folder may still turn out to track repositories, which the Git scopes then read.
   const folderLookupPending =
@@ -457,9 +457,9 @@ export default function DiffPanel({
   const hasPickedNestedRepositories = pickedNestedRepositories.length > 0;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops picked nested repositories from the diff store once status no longer lists them as changed
   useEffect(() => {
-    if (!routeThreadRef || !nestedRepositoryPaths || !hasPickedNestedRepositories) return;
-    useDiffPanelStore.getState().reconcileNestedRepositories(routeThreadRef, nestedRepositoryPaths);
-  }, [hasPickedNestedRepositories, nestedRepositoryPaths, routeThreadRef]);
+    if (!panelThreadRef || !nestedRepositoryPaths || !hasPickedNestedRepositories) return;
+    useDiffPanelStore.getState().reconcileNestedRepositories(panelThreadRef, nestedRepositoryPaths);
+  }, [hasPickedNestedRepositories, nestedRepositoryPaths, panelThreadRef]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- rewrites the persisted diff store selection to the latest turn when the selected turn disappears
   useEffect(() => {
@@ -1153,8 +1153,8 @@ export default function DiffPanel({
     useDiffPanelStore.getState().selectBranchBaseRef(panelThreadRef, baseRef);
   };
   const selectNestedRepositories = (repositories: ReadonlyArray<string>) => {
-    if (!routeThreadRef) return;
-    useDiffPanelStore.getState().selectNestedRepositories(routeThreadRef, repositories);
+    if (!panelThreadRef) return;
+    useDiffPanelStore.getState().selectNestedRepositories(panelThreadRef, repositories);
   };
   const nestedRepositoriesLabel = nestedRepositorySelectionLabel(
     selectedNestedRepositories,

@@ -230,8 +230,10 @@ describe("DesktopUpdates", () => {
           yield* flushCallbacks;
 
           assert.isTrue((yield* updates.setInstallWhenIdle(true)).installWhenIdle);
-          // A poll that found a newer release would drop the queued download.
+          // A poll or wake check that found a newer release would drop the queued download.
           yield* TestClock.adjust("4 hours");
+          harness.emit("resume");
+          yield* TestClock.adjust("15 seconds");
           assert.equal(harness.checkCount(), 1);
           assert.equal(harness.quitAndInstalls(), 0);
 
