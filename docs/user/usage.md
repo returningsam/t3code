@@ -75,3 +75,7 @@ Open **Settings → Providers → Usage providers → Add HTTP source** with a G
 ```
 
 `kind` is `session`, `weekly`, `monthly`, or `other`. Setting `providerInstanceId` binds the quota windows to that instance's thread details card.
+
+## Agent-visible usage limits
+
+Agents cannot see your subscription limits by default. Set `"agentUsageLimitsVisible": true` in `~/.t3/userdata/settings.json` to include cached active usage windows on `orchestrator_capabilities` for in-app thread callers and attach an advisory `usageWarning` when `delegate_task` targets an exhausted window. Linked environments follow each server's own setting, and outside MCP clients never receive usage data.

@@ -6,6 +6,7 @@ import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
   EnvironmentId,
+  ForwardCompatibleArray,
   GitRefName,
   IsoDateTime,
   MessageId,
@@ -256,6 +257,10 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
     description: "True only on the timed-out wait call. The child keeps running.",
   }),
   next: Schema.optional(OrchestratorMcpRunningTaskNext),
+  usageWarning: Schema.optional(Schema.String).annotate({
+    description:
+      "Advisory warning set by delegate_task when the child targets an exhausted window; omitted on terminal tasks and task_status.",
+  }),
 });
 export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTaskResult.Type;
 
@@ -681,6 +686,26 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
   /** Models left out of `models`: unlisted visible models, or matches past the cap with `search`. */
   omittedModels: Schema.optional(NonNegativeInt),
   runtimeModes: Schema.optional(Schema.Array(RuntimeMode)),
+  usage: Schema.optional(
+    Schema.Struct({
+      checkedAt: IsoDateTime,
+      windows: ForwardCompatibleArray(
+        Schema.Struct({
+          id: Schema.optional(Schema.String),
+          label: Schema.String,
+          kind: Schema.optional(Schema.Literals(["session", "weekly", "monthly", "other"])),
+          leftPercent: NonNegativeInt,
+          resetsAt: Schema.optional(IsoDateTime),
+          windowDurationMins: Schema.optional(NonNegativeInt),
+          modelIds: Schema.optional(Schema.Array(Schema.String)),
+          providerIds: Schema.optional(Schema.Array(Schema.String)),
+        }),
+      ),
+    }).annotate({
+      description:
+        "Active subscription usage windows left. 0 means used up until `resetsAt` for matching models; windows may be scoped by `modelIds`, `providerIds`, or driver `id` (such as Claude `seven_day_<model>`), and an empty `modelIds` array matches no known model.",
+    }),
+  ),
   canRunChildTask: Schema.Boolean,
   canRunCrossProviderChildTask: Schema.Boolean,
   constraints: Schema.Array(Schema.String),

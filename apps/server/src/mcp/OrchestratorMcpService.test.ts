@@ -1889,6 +1889,294 @@ describe("OrchestratorMcpService provider resolution", () => {
       }),
   );
 
+  it.effect(
+    "exposes provider usage windows with modelIds and warns on exhausted delegation only when agentUsageLimitsVisible is enabled",
+    () =>
+      Effect.gen(function* () {
+        const agyInstanceId = ProviderInstanceId.make("antigravityCli");
+        const claudeInstanceId = ProviderInstanceId.make("claudeAgent");
+        const taskId = NodeId.make("node:usage-warn-task");
+        const childThreadId = ThreadId.make("thread-usage-warn-child");
+        const providers: ReadonlyArray<ServerProvider> = [
+          {
+            ...providerSnapshot({
+              instanceId: claudeInstanceId,
+              driver: ProviderDriverKind.make("claudeAgent"),
+              model: "claude-opus-5-5",
+            }),
+            models: [
+              {
+                slug: "claude-opus-5-5",
+                name: "claude-opus-5-5",
+                isCustom: false,
+                capabilities: null,
+              },
+              {
+                slug: "claude-fable-5-2",
+                name: "claude-fable-5-2",
+                isCustom: false,
+                capabilities: null,
+              },
+            ],
+            usageLimits: {
+              checkedAt: "2026-12-06T12:00:00.000Z",
+              windows: [
+                {
+                  id: "five_hour",
+                  kind: "session",
+                  label: "Session",
+                  usedPercent: 25,
+                  windowDurationMins: 300,
+                  resetsAt: "2099-01-01T00:00:00.000Z",
+                },
+                {
+                  id: "seven_day_fable",
+                  kind: "weekly",
+                  label: "Weekly · Fable",
+                  usedPercent: 100,
+                  windowDurationMins: 10080,
+                },
+              ],
+            },
+          },
+          {
+            ...providerSnapshot({
+              instanceId: agyInstanceId,
+              driver: ProviderDriverKind.make("antigravityCli"),
+              model: "gemini-4-neon",
+            }),
+            usageLimits: {
+              checkedAt: "2026-12-06T12:00:00.000Z",
+              windows: [
+                {
+                  id: "gemini-google-teamfood-wtu-v2",
+                  kind: "session",
+                  label: "Gemini Teamfood Models",
+                  usedPercent: 99.6,
+                  windowDurationMins: 1200,
+                  modelIds: ["gemini-4-neon"],
+                },
+                {
+                  id: "unresolved-group",
+                  kind: "session",
+                  label: "Unresolved Group",
+                  usedPercent: 100,
+                  modelIds: [],
+                },
+                {
+                  id: "expired-window",
+                  kind: "session",
+                  label: "Expired",
+                  usedPercent: 100,
+                  resetsAt: "1970-01-01T00:00:00.000Z",
+                },
+              ],
+            },
+          },
+        ];
+
+        const makeTask = (
+          status: "running" | "completed" = "running",
+          model = "claude-fable-5-2",
+        ) => ({
+          id: taskId,
+          threadId: parentThreadId,
+          runId: parentRunId,
+          parentNodeId,
+          origin: "app_owned" as const,
+          createdBy: "agent" as const,
+          driver: ProviderDriverKind.make("claudeAgent"),
+          providerInstanceId: claudeInstanceId,
+          providerThreadId: null,
+          childThreadId,
+          nativeTaskRef: null,
+          prompt: "Check usage warning.",
+          title: null,
+          model,
+          status,
+          result: status === "completed" ? "done" : null,
+          startedAt: null,
+          completedAt: null,
+        });
+
+        const buildDeps = (
+          agentUsageLimitsVisible: boolean,
+          taskStatus: "running" | "completed" = "running",
+          taskModel = "claude-fable-5-2",
+        ) =>
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              hasReceipt: () => Effect.succeed(false),
+              assertProviderInstanceEnabled: () => Effect.void,
+              isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+              getThreadRecords: (threadId) =>
+                Effect.succeed(
+                  threadId === parentThreadId
+                    ? parentProjection([makeTask(taskStatus, taskModel)])
+                    : ({
+                        ...childProjection,
+                        thread: { ...childProjection.thread, id: childThreadId },
+                      } as unknown as OrchestrationV2ThreadProjection),
+                ),
+              getThreadEventSequence: () => Effect.succeed(0),
+              delegatedTaskResultPending: () => Effect.succeed(false),
+              streamStoredEventsFrom: () => Stream.never,
+              dispatch: () =>
+                Effect.succeed({
+                  sequence: 1,
+                  storedEvents: [
+                    {
+                      event: {
+                        type: "subagent.updated",
+                        payload: makeTask(taskStatus, taskModel),
+                      },
+                    },
+                  ],
+                } as never),
+            }),
+            ServerSettings.layerTest({
+              agentUsageLimitsVisible,
+              providerInstances: {
+                [claudeInstanceId]: {
+                  driver: ProviderDriverKind.make("claudeAgent"),
+                  enabled: true,
+                },
+                [agyInstanceId]: {
+                  driver: ProviderDriverKind.make("antigravityCli"),
+                  enabled: true,
+                },
+              },
+            }),
+            Layer.mock(ProviderRegistry.ProviderRegistry)({
+              getProviders: Effect.succeed(providers),
+            }),
+            adapterRegistryLayer([claudeInstanceId, agyInstanceId]),
+            Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          );
+
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const hiddenCaps = yield* service.capabilities(scope);
+          for (const entry of hiddenCaps.providers) {
+            assert.isUndefined(entry.usage);
+          }
+          const hiddenDelegated = yield* service.delegateTask(scope, {
+            task: "Check warning hidden.",
+            target: { providerInstanceId: claudeInstanceId, model: "claude-fable-5-2" },
+          });
+          assert.isUndefined(hiddenDelegated.usageWarning);
+        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(buildDeps(false)))));
+
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const outsideCaps = yield* service.capabilities({ ...scope, thread: undefined });
+          for (const entry of outsideCaps.providers) {
+            assert.isUndefined(entry.usage);
+          }
+          const visibleCaps = yield* service.capabilities(scope);
+          const byId = new Map(
+            visibleCaps.providers.map((provider) => [provider.providerInstanceId, provider]),
+          );
+          assert.deepEqual(byId.get(agyInstanceId)?.usage, {
+            checkedAt: "2026-12-06T12:00:00.000Z",
+            windows: [
+              {
+                id: "gemini-google-teamfood-wtu-v2",
+                label: "Gemini Teamfood Models",
+                kind: "session",
+                leftPercent: 1,
+                windowDurationMins: 1200,
+                modelIds: ["gemini-4-neon"],
+              },
+              {
+                id: "unresolved-group",
+                label: "Unresolved Group",
+                kind: "session",
+                leftPercent: 0,
+                modelIds: [],
+              },
+            ],
+          });
+          assert.deepEqual(byId.get(claudeInstanceId)?.usage, {
+            checkedAt: "2026-12-06T12:00:00.000Z",
+            windows: [
+              {
+                id: "five_hour",
+                label: "Session",
+                kind: "session",
+                leftPercent: 75,
+                resetsAt: "2099-01-01T00:00:00.000Z",
+                windowDurationMins: 300,
+              },
+              {
+                id: "seven_day_fable",
+                label: "Weekly · Fable",
+                kind: "weekly",
+                leftPercent: 0,
+                windowDurationMins: 10080,
+              },
+            ],
+          });
+          const warned = yield* service.delegateTask(scope, {
+            task: "Check exhausted warning.",
+            target: { providerInstanceId: claudeInstanceId, model: "claude-fable-5-2" },
+          });
+          assert.isDefined(warned.usageWarning);
+          assert.include(warned.usageWarning!, "claudeAgent has used up its Weekly · Fable limit");
+
+          const waiting = yield* service
+            .delegateTask(scope, {
+              task: "Timed-out wait should warn.",
+              mode: "wait",
+              timeoutMs: 1_000,
+              target: { providerInstanceId: claudeInstanceId, model: "claude-fable-5-2" },
+            })
+            .pipe(Effect.forkChild);
+          yield* TestClock.adjust(Duration.seconds(1));
+          const timedOut = yield* Fiber.join(waiting);
+          assert.isTrue(timedOut.waitTimedOut);
+          assert.isDefined(timedOut.usageWarning);
+          assert.include(
+            timedOut.usageWarning!,
+            "claudeAgent has used up its Weekly · Fable limit",
+          );
+        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(buildDeps(true)))));
+
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const otherModel = yield* service.delegateTask(scope, {
+            task: "Opus should not warn for Fable-only weekly limit.",
+            target: { providerInstanceId: claudeInstanceId, model: "claude-opus-5-5" },
+          });
+          assert.isUndefined(otherModel.usageWarning);
+        }).pipe(
+          Effect.provide(
+            layerOrchestratorService.pipe(
+              Layer.provide(buildDeps(true, "running", "claude-opus-5-5")),
+            ),
+          ),
+        );
+
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const terminal = yield* service.delegateTask(scope, {
+            task: "Completed replay should not warn.",
+            target: { providerInstanceId: claudeInstanceId, model: "claude-fable-5-2" },
+          });
+          assert.isUndefined(terminal.usageWarning);
+        }).pipe(
+          Effect.provide(
+            layerOrchestratorService.pipe(Layer.provide(buildDeps(true, "completed"))),
+          ),
+        );
+      }),
+  );
+
   describe("listed models", () => {
     const opencodeInstanceId = ProviderInstanceId.make("opencode");
     const model = (slug: string, extra: Partial<ServerProvider["models"][number]> = {}) => ({
