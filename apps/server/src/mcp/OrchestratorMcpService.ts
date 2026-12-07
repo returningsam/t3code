@@ -73,7 +73,11 @@ import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2Pe
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
-import { exhaustedUsageWindow, remainingPercent } from "@t3tools/shared/usageLimits";
+import {
+  exhaustedUsageWindow,
+  isUsageWindowActive,
+  remainingPercent,
+} from "@t3tools/shared/usageLimits";
 import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
 import {
   normalizeThreadPullRequestKey,
@@ -518,7 +522,11 @@ export const requireAdvertisedModel = (provider: ServerProvider, model: string) 
 };
 
 /** Readings can lag a reset, so a used-up window warns but never blocks delegation. */
-function usageWarning(provider: ServerProvider | undefined, now: number, model: string | null) {
+function exhaustedUsageMessage(
+  provider: ServerProvider | undefined,
+  now: number,
+  model: string | null,
+) {
   const window = exhaustedUsageWindow(provider, now, model ?? undefined);
   if (provider === undefined || window === undefined) return undefined;
   return `${provider.instanceId} has used up its ${window.label} limit${window.resetsAt === undefined ? "" : ` until ${window.resetsAt}`}. Its tasks can stop until it resets.`;
@@ -529,12 +537,9 @@ function activeCapabilityUsage(provider: ServerProvider, now: number) {
     return undefined;
   }
   const windows = provider.usageLimits.windows
-    .filter((window) => {
-      if (window.resetsAt === undefined) return true;
-      const resetsAtMs = Date.parse(window.resetsAt);
-      return !Number.isFinite(resetsAtMs) || resetsAtMs > now;
-    })
+    .filter((window) => isUsageWindowActive(window, now))
     .map((window) => ({
+      id: window.id,
       label: window.label,
       kind: window.kind,
       leftPercent: window.usedPercent >= 100 ? 0 : Math.max(1, remainingPercent(window)),
@@ -3057,6 +3062,10 @@ const make = Effect.gen(function* () {
               (inherited?.instanceId === provider.instanceId && inherited.model === model.slug) ||
               isFavorite(model),
           });
+          const capabilityUsage =
+            scope.thread !== undefined && settings.agentUsageLimitsVisible
+              ? activeCapabilityUsage(provider, capabilitiesNow)
+              : undefined;
           return {
             providerInstanceId: provider.instanceId,
             driverKind: provider.driver,
@@ -3077,11 +3086,7 @@ const make = Effect.gen(function* () {
             provider.supportedRuntimeModes.length === 0
               ? {}
               : { runtimeModes: [...provider.supportedRuntimeModes] }),
-            ...(() => {
-              if (!settings.agentUsageLimitsVisible) return {};
-              const usage = activeCapabilityUsage(provider, capabilitiesNow);
-              return usage === undefined ? {} : { usage };
-            })(),
+            ...(capabilityUsage === undefined ? {} : { usage: capabilityUsage }),
             canRunChildTask: constraints.length === 0,
             canRunCrossProviderChildTask: constraints.length === 0,
             constraints: [...constraints],
@@ -3306,14 +3311,18 @@ const make = Effect.gen(function* () {
           const taskResult = yield* input.mode === "wait"
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
             : restore(readTask(scope, taskId, false, true));
-          const warning =
-            !isTerminalTaskStatus(taskResult.status) && (yield* agentUsageLimitsVisible)
-              ? usageWarning(
-                  (yield* loadProviders).find((provider) => provider.instanceId === taskInstanceId),
-                  yield* Clock.currentTimeMillis,
-                  taskModel,
-                )
-              : undefined;
+          const warning = yield* restore(
+            Effect.gen(function* () {
+              if (isTerminalTaskStatus(taskResult.status) || !(yield* agentUsageLimitsVisible)) {
+                return undefined;
+              }
+              return exhaustedUsageMessage(
+                (yield* loadProviders).find((provider) => provider.instanceId === taskInstanceId),
+                yield* Clock.currentTimeMillis,
+                taskModel,
+              );
+            }),
+          );
           return warning === undefined ? taskResult : { ...taskResult, usageWarning: warning };
         }),
       );

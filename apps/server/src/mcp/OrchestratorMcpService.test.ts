@@ -1904,6 +1904,20 @@ describe("OrchestratorMcpService provider resolution", () => {
               driver: ProviderDriverKind.make("claudeAgent"),
               model: "claude-opus-5-5",
             }),
+            models: [
+              {
+                slug: "claude-opus-5-5",
+                name: "claude-opus-5-5",
+                isCustom: false,
+                capabilities: null,
+              },
+              {
+                slug: "claude-fable-5-2",
+                name: "claude-fable-5-2",
+                isCustom: false,
+                capabilities: null,
+              },
+            ],
             usageLimits: {
               checkedAt: "2026-12-06T12:00:00.000Z",
               windows: [
@@ -1913,11 +1927,12 @@ describe("OrchestratorMcpService provider resolution", () => {
                   label: "Session",
                   usedPercent: 25,
                   windowDurationMins: 300,
+                  resetsAt: "2099-01-01T00:00:00.000Z",
                 },
                 {
-                  id: "seven_day",
+                  id: "seven_day_fable",
                   kind: "weekly",
-                  label: "Weekly",
+                  label: "Weekly · Fable",
                   usedPercent: 100,
                   windowDurationMins: 10080,
                 },
@@ -1960,7 +1975,10 @@ describe("OrchestratorMcpService provider resolution", () => {
           },
         ];
 
-        const makeTask = (status: "running" | "completed" = "running") => ({
+        const makeTask = (
+          status: "running" | "completed" = "running",
+          model = "claude-fable-5-2",
+        ) => ({
           id: taskId,
           threadId: parentThreadId,
           runId: parentRunId,
@@ -1974,7 +1992,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           nativeTaskRef: null,
           prompt: "Check usage warning.",
           title: null,
-          model: "claude-opus-5-5",
+          model,
           status,
           result: status === "completed" ? "done" : null,
           startedAt: null,
@@ -1984,6 +2002,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         const buildDeps = (
           agentUsageLimitsVisible: boolean,
           taskStatus: "running" | "completed" = "running",
+          taskModel = "claude-fable-5-2",
         ) =>
           Layer.mergeAll(
             NodeServices.layer,
@@ -1995,7 +2014,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               getThreadRecords: (threadId) =>
                 Effect.succeed(
                   threadId === parentThreadId
-                    ? parentProjection([makeTask(taskStatus)])
+                    ? parentProjection([makeTask(taskStatus, taskModel)])
                     : ({
                         ...childProjection,
                         thread: { ...childProjection.thread, id: childThreadId },
@@ -2003,11 +2022,17 @@ describe("OrchestratorMcpService provider resolution", () => {
                 ),
               getThreadEventSequence: () => Effect.succeed(0),
               delegatedTaskResultPending: () => Effect.succeed(false),
+              streamStoredEventsFrom: () => Stream.never,
               dispatch: () =>
                 Effect.succeed({
                   sequence: 1,
                   storedEvents: [
-                    { event: { type: "subagent.updated", payload: makeTask(taskStatus) } },
+                    {
+                      event: {
+                        type: "subagent.updated",
+                        payload: makeTask(taskStatus, taskModel),
+                      },
+                    },
                   ],
                 } as never),
             }),
@@ -2042,13 +2067,17 @@ describe("OrchestratorMcpService provider resolution", () => {
           }
           const hiddenDelegated = yield* service.delegateTask(scope, {
             task: "Check warning hidden.",
-            target: { providerInstanceId: claudeInstanceId, model: "claude-opus-5-5" },
+            target: { providerInstanceId: claudeInstanceId, model: "claude-fable-5-2" },
           });
           assert.isUndefined(hiddenDelegated.usageWarning);
         }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(buildDeps(false)))));
 
         yield* Effect.gen(function* () {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const outsideCaps = yield* service.capabilities({ ...scope, thread: undefined });
+          for (const entry of outsideCaps.providers) {
+            assert.isUndefined(entry.usage);
+          }
           const visibleCaps = yield* service.capabilities(scope);
           const byId = new Map(
             visibleCaps.providers.map((provider) => [provider.providerInstanceId, provider]),
@@ -2057,6 +2086,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             checkedAt: "2026-12-06T12:00:00.000Z",
             windows: [
               {
+                id: "gemini-google-teamfood-wtu-v2",
                 label: "Gemini Teamfood Models",
                 kind: "session",
                 leftPercent: 1,
@@ -2064,6 +2094,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                 modelIds: ["gemini-4-neon"],
               },
               {
+                id: "unresolved-group",
                 label: "Unresolved Group",
                 kind: "session",
                 leftPercent: 0,
@@ -2075,13 +2106,16 @@ describe("OrchestratorMcpService provider resolution", () => {
             checkedAt: "2026-12-06T12:00:00.000Z",
             windows: [
               {
+                id: "five_hour",
                 label: "Session",
                 kind: "session",
                 leftPercent: 75,
+                resetsAt: "2099-01-01T00:00:00.000Z",
                 windowDurationMins: 300,
               },
               {
-                label: "Weekly",
+                id: "seven_day_fable",
+                label: "Weekly · Fable",
                 kind: "weekly",
                 leftPercent: 0,
                 windowDurationMins: 10080,
@@ -2090,17 +2124,49 @@ describe("OrchestratorMcpService provider resolution", () => {
           });
           const warned = yield* service.delegateTask(scope, {
             task: "Check exhausted warning.",
-            target: { providerInstanceId: claudeInstanceId, model: "claude-opus-5-5" },
+            target: { providerInstanceId: claudeInstanceId, model: "claude-fable-5-2" },
           });
           assert.isDefined(warned.usageWarning);
-          assert.include(warned.usageWarning!, "claudeAgent has used up its Weekly limit");
+          assert.include(warned.usageWarning!, "claudeAgent has used up its Weekly · Fable limit");
+
+          const waiting = yield* service
+            .delegateTask(scope, {
+              task: "Timed-out wait should warn.",
+              mode: "wait",
+              timeoutMs: 1_000,
+              target: { providerInstanceId: claudeInstanceId, model: "claude-fable-5-2" },
+            })
+            .pipe(Effect.forkChild);
+          yield* TestClock.adjust(Duration.seconds(1));
+          const timedOut = yield* Fiber.join(waiting);
+          assert.isTrue(timedOut.waitTimedOut);
+          assert.isDefined(timedOut.usageWarning);
+          assert.include(
+            timedOut.usageWarning!,
+            "claudeAgent has used up its Weekly · Fable limit",
+          );
         }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(buildDeps(true)))));
+
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const otherModel = yield* service.delegateTask(scope, {
+            task: "Opus should not warn for Fable-only weekly limit.",
+            target: { providerInstanceId: claudeInstanceId, model: "claude-opus-5-5" },
+          });
+          assert.isUndefined(otherModel.usageWarning);
+        }).pipe(
+          Effect.provide(
+            layerOrchestratorService.pipe(
+              Layer.provide(buildDeps(true, "running", "claude-opus-5-5")),
+            ),
+          ),
+        );
 
         yield* Effect.gen(function* () {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
           const terminal = yield* service.delegateTask(scope, {
             task: "Completed replay should not warn.",
-            target: { providerInstanceId: claudeInstanceId, model: "claude-opus-5-5" },
+            target: { providerInstanceId: claudeInstanceId, model: "claude-fable-5-2" },
           });
           assert.isUndefined(terminal.usageWarning);
         }).pipe(

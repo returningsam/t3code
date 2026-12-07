@@ -23,6 +23,29 @@ import * as DateTime from "effect/DateTime";
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
+const CLAUDE_SCOPED_WINDOW_PREFIX = "seven_day_";
+const claudeScopeToken = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+
+export function isUsageWindowActive(
+  window: Pick<ServerProviderUsageWindow, "resetsAt">,
+  now: number,
+): boolean {
+  if (!window.resetsAt) return true;
+  const resetsAtMs = Date.parse(window.resetsAt);
+  return !Number.isFinite(resetsAtMs) || resetsAtMs > now;
+}
+
+/** A model-scoped Claude weekly allowance blocks only its own model; an unknown model is not blocked. */
+export function claudeWindowLimitsModel(
+  window: Pick<ServerProviderUsageWindow, "id">,
+  model: string | null,
+): boolean {
+  if (!window.id.startsWith(CLAUDE_SCOPED_WINDOW_PREFIX)) return true;
+  return (
+    model !== null &&
+    claudeScopeToken(model).includes(window.id.slice(CLAUDE_SCOPED_WINDOW_PREFIX.length))
+  );
+}
 
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
@@ -37,12 +60,12 @@ export function exhaustedUsageWindow(
       (model === undefined ||
         window.providerIds === undefined ||
         window.providerIds.includes(model.split("/")[0] ?? "")) &&
-      (!window.resetsAt ||
-        !Number.isFinite(Date.parse(window.resetsAt)) ||
-        Date.parse(window.resetsAt) > now),
+      isUsageWindowActive(window, now),
   );
   if (model === undefined) return exhausted[0];
   switch (provider?.driver) {
+    case "claudeAgent":
+      return exhausted.find((window) => claudeWindowLimitsModel(window, model));
     case "cursor": {
       const api = exhausted.find((window) => window.id === "apiPercentUsed");
       const auto = exhausted.find((window) => window.id === "autoPercentUsed");

@@ -6,6 +6,7 @@ import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
   EnvironmentId,
+  ForwardCompatibleArray,
   GitRefName,
   IsoDateTime,
   MessageId,
@@ -256,7 +257,10 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
     description: "True only on the timed-out wait call. The child keeps running.",
   }),
   next: Schema.optional(OrchestratorMcpRunningTaskNext),
-  usageWarning: Schema.optional(Schema.String),
+  usageWarning: Schema.optional(Schema.String).annotate({
+    description:
+      "Advisory warning set by delegate_task when the child targets an exhausted window; omitted on terminal tasks and task_status.",
+  }),
 });
 export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTaskResult.Type;
 
@@ -685,8 +689,9 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
   usage: Schema.optional(
     Schema.Struct({
       checkedAt: IsoDateTime,
-      windows: Schema.Array(
+      windows: ForwardCompatibleArray(
         Schema.Struct({
+          id: Schema.optional(Schema.String),
           label: Schema.String,
           kind: Schema.optional(Schema.Literals(["session", "weekly", "monthly", "other"])),
           leftPercent: NonNegativeInt,
@@ -698,7 +703,7 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
       ),
     }).annotate({
       description:
-        "Active subscription usage windows left. 0 means used up until `resetsAt` for matching models; an empty `modelIds` array matches no known model.",
+        "Active subscription usage windows left. 0 means used up until `resetsAt` for matching models; windows may be scoped by `modelIds`, `providerIds`, or driver `id` (such as Claude `seven_day_<model>`), and an empty `modelIds` array matches no known model.",
     }),
   ),
   canRunChildTask: Schema.Boolean,
