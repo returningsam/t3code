@@ -29,6 +29,7 @@ import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRunti
 import {
   acpPermissionDisposition,
   unknownRecord,
+  type AcpPermissionDisposition,
   type AcpRuntimePolicy,
 } from "@t3tools/provider-acp/server/clientPolicy";
 import type { AcpSessionModeState } from "@t3tools/provider-acp/server/runtimeModel";
@@ -224,10 +225,18 @@ function isAntigravityT3McpRequest(request: EffectAcpSchema.RequestPermissionReq
   return tool !== undefined && isAntigravityT3McpTool(tool, rawInput);
 }
 
+/** agy ends its turn at a denial, so T3 sends this to the model to carry the turn on. */
+export const ANTIGRAVITY_DENIAL_CONTINUATION_PROMPT =
+  "T3 Code's Auto mode denied the action that needed approval. Continue the task without it, and do not retry it or work around the denial. If the task cannot go on without it, stop and explain what you need.";
+
 export function antigravityPermissionDisposition(
   policy: AcpRuntimePolicy,
   request: EffectAcpSchema.RequestPermissionRequest,
-) {
+  session: {
+    readonly modeId?: string | undefined;
+    readonly autoEscalations?: "deny" | "ask" | undefined;
+  } = {},
+): AcpPermissionDisposition | "deny-and-continue" {
   const disposition = acpPermissionDisposition(policy, request);
   if (disposition === "deny") return "deny";
   // T3 authorizes its own MCP server, so Auto and Auto-accept edits run it unasked, as Claude does.
@@ -238,8 +247,12 @@ export function antigravityPermissionDisposition(
   ) {
     return "allow";
   }
-  // agy's Auto has already reviewed what it sends; the user decides unless the sandbox forbids it.
-  return policy.runtimeMode === "auto" ? "ask" : disposition;
+  if (policy.runtimeMode !== "auto") return disposition;
+  // Native Auto asks only about what its review escalates. Without it the session runs `default`,
+  // which asks about every action, so those stay the user's to answer.
+  return session.autoEscalations === "deny" && session.modeId === "auto" && disposition === "allow"
+    ? "deny-and-continue"
+    : "ask";
 }
 
 /** The runtime mode an Antigravity session mode grants; the inverse of `antigravityPermissionMode`. */

@@ -68,7 +68,9 @@ Antigravity CLI supports interactive approval prompts and all four
 - **Supervised** asks for approval before commands, edits, and tool calls that agy's rules do
   not already allow.
 - **Auto-accept edits** allows file edits and T3 Code's MCP tools, and asks for other actions.
-- **Auto** lets agy review actions and asks for approval when review requires it, while
-  allowing T3 Code's MCP tools. If an account does not advertise native Auto mode, Auto falls
-  back to Supervised approval prompts.
+- **Auto** lets agy review actions and runs T3 Code's MCP tools without asking. When agy's
+  review flags an action, T3 Code denies it and the agent keeps working without it. To approve
+  those actions yourself, set **Auto mode escalations** to **Ask me** in the instance settings.
+  If an account does not advertise native Auto mode, Auto falls back to Supervised approval
+  prompts.
 - **Full access** allows every action without approval prompts.

@@ -22,6 +22,7 @@ import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server
 import type { AntigravityAuth } from "../../provider/AntigravityAuth.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import {
+  ANTIGRAVITY_DENIAL_CONTINUATION_PROMPT,
   antigravityAppendsSystemPrompt,
   antigravityPermissionDisposition,
   antigravityPermissionMode,
@@ -126,6 +127,8 @@ export interface AntigravityAdapterV2Options {
   readonly ownedModelOptionIds?: AcpAdapterV2Flavor["ownedModelOptionIds"];
   readonly promptFailure?: AcpAdapterV2Flavor["promptFailure"];
   readonly requiresSignIn?: AcpAdapterV2Flavor["requiresSignIn"];
+  /** What Auto does with an action agy's own review escalates. Defaults to asking the user. */
+  readonly autoModeEscalations?: "deny" | "ask";
 }
 
 /**
@@ -356,7 +359,12 @@ export function makeAntigravityAcpAdapterFlavor(
           request,
         }),
     },
-    permissionDisposition: antigravityPermissionDisposition,
+    permissionDisposition: (policy, request, modeId) =>
+      antigravityPermissionDisposition(policy, request, {
+        modeId,
+        autoEscalations: options.autoModeEscalations,
+      }),
+    denialContinuationPrompt: ANTIGRAVITY_DENIAL_CONTINUATION_PROMPT,
     approvalOptions: antigravityApprovalOptions,
     extractPermissionQuestion: (request) => {
       const question = extractAntigravityUserInputQuestion(request);

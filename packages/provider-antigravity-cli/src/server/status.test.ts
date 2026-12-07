@@ -13,7 +13,12 @@ import { checkAntigravityCliStatus, checkAntigravityCliUsageLimits } from "./sta
 
 const encoder = new TextEncoder();
 
-const settings = { enabled: true, binaryPath: "/fake/bin/agy", customModels: [] };
+const settings = {
+  enabled: true,
+  binaryPath: "/fake/bin/agy",
+  autoModeEscalations: "deny" as const,
+  customModels: [],
+};
 
 const readFixture = (name: string) =>
   Effect.gen(function* () {

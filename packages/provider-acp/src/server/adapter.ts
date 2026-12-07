@@ -599,11 +599,20 @@ export interface AcpAdapterV2Flavor {
         ) => EffectAcpSchema.RequestPermissionResponse | undefined;
       }
     | undefined;
-  /** Grok Auto asks only about classifier refusals; T3 policy must not auto-approve them. */
+  /**
+   * Grok Auto asks only about classifier refusals; T3 policy must not auto-approve them.
+   * `"deny-and-continue"` declines like `"deny"`, then `denialContinuationPrompt` applies.
+   */
   readonly permissionDisposition?: (
     policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
     request: EffectAcpSchema.RequestPermissionRequest,
-  ) => AcpPermissionDisposition;
+    sessionModeId: string | undefined,
+  ) => AcpPermissionDisposition | "deny-and-continue";
+  /**
+   * Sent in the same turn when a prompt ends `end_turn` after T3 answered a root-session request
+   * `"deny-and-continue"`, so an agent that stops at the denial carries on without the action.
+   */
+  readonly denialContinuationPrompt?: string;
   readonly approvalOptions?: (
     request: EffectAcpSchema.RequestPermissionRequest,
   ) => ReadonlyArray<ProviderApprovalOption>;
@@ -2122,6 +2131,12 @@ interface ActiveAcpTurn {
   promptSequence: number;
   /** The turn already resent a prompt after a resumable outcome failure. */
   outcomeResumed: boolean;
+  /** T3 answered a root-session request `"deny-and-continue"` since the latest prompt went out. */
+  continuableDenial: boolean;
+  /** Prompts sent with `denialContinuationPrompt`, capped by `ACP_DENIAL_CONTINUATION_LIMIT`. */
+  denialContinuations: number;
+  /** A denial continuation is queued with no prompt in flight, so Stop ends the turn itself. */
+  denialContinuationPending: boolean;
   /** Clock millis just before `session/prompt` was handed to the runtime. */
   promptSentAt: number | null;
   /** Completed when an update after dispatch matches `cancelAfterPromptStarts.isStart`. */
@@ -2147,6 +2162,8 @@ interface ActiveAcpTurn {
 }
 
 const PROMPT_OUTCOME_CHECK_TIMEOUT = Duration.seconds(5);
+// An agent that keeps hitting denials ends its turn instead of looping.
+const ACP_DENIAL_CONTINUATION_LIMIT = 3;
 
 type AcpRuntimeTeardownState =
   | { readonly _tag: "Idle" }
@@ -9181,10 +9198,14 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 flavor.answerablePermissionOptions === undefined
                   ? params
                   : { ...params, options: flavor.answerablePermissionOptions(params) };
+              const sessionModeId = (yield* targetRuntime.getModeState)?.currentModeId;
               const dispositionFor = (
                 policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
                 request: EffectAcpSchema.RequestPermissionRequest,
-              ) => (flavor.permissionDisposition ?? acpPermissionDisposition)(policy, request);
+              ) =>
+                flavor.permissionDisposition === undefined
+                  ? acpPermissionDisposition(policy, request)
+                  : flavor.permissionDisposition(policy, request, sessionModeId);
               // Kiro leaves the kind off the permission request for a `tool_call` it already
               // sent, so policy takes it and the call's changed paths from that tool. Tool ids
               // are only unique within a session and these are the root session's tools, so
@@ -9216,14 +9237,16 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   const context = followsAgentWorkState
                     ? yield* Ref.get(activeTurn)
                     : yield* activeContext;
+                  const rootSession = params.sessionId === (yield* Ref.get(activeSessionId));
                   const disposition = dispositionFor(
                     context?.input.runtimePolicy ?? latestRuntimePolicy,
                     policyRequest(
-                      params.sessionId === (yield* Ref.get(activeSessionId))
-                        ? context?.tools.get(params.toolCall.toolCallId)
-                        : undefined,
+                      rootSession ? context?.tools.get(params.toolCall.toolCallId) : undefined,
                     ),
                   );
+                  if (disposition === "deny-and-continue" && rootSession && context !== null) {
+                    context.continuableDenial = true;
+                  }
                   if (disposition === "allow") {
                     const optionId = selectAutoApprovedPermissionOption(answerableParams);
                     return {
@@ -9234,7 +9257,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                           : ({ outcome: { outcome: "selected", optionId } } as const),
                     };
                   }
-                  if (disposition === "deny") {
+                  if (disposition === "deny" || disposition === "deny-and-continue") {
                     const optionId = selectPermissionOptionId(answerableParams, "decline");
                     return {
                       _tag: "Immediate" as const,
@@ -11303,6 +11326,49 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     );
                     return;
                   }
+                  const denialContinuationPrompt = flavor.denialContinuationPrompt;
+                  if (
+                    denialContinuationPrompt !== undefined &&
+                    hiddenFailure === undefined &&
+                    result.stopReason === "end_turn" &&
+                    context.continuableDenial &&
+                    !context.interrupted &&
+                    steersWithPrompt &&
+                    context.denialContinuations < ACP_DENIAL_CONTINUATION_LIMIT
+                  ) {
+                    context.denialContinuations += 1;
+                    context.denialContinuationPending = true;
+                    yield* steerWithPrompt(
+                      {
+                        threadId: context.input.threadId,
+                        runId: context.input.runId,
+                        providerThread: context.input.providerThread,
+                        providerTurnId: context.providerTurnId,
+                        message: {
+                          ...context.input.message,
+                          text: denialContinuationPrompt,
+                          attachments: [],
+                        },
+                      },
+                      false,
+                    ).pipe(
+                      Effect.catchCause(() =>
+                        runRuntimeCallbackAtGeneration(
+                          settle.generation,
+                          Effect.suspend(() =>
+                            context.finalized
+                              ? Effect.void
+                              : finalizeTurn(
+                                  context,
+                                  context.interrupted ? "interrupted" : "completed",
+                                ),
+                          ),
+                        ),
+                      ),
+                      Effect.forkIn(sessionScope),
+                    );
+                    return;
+                  }
                   if (hiddenFailure !== undefined) {
                     yield* requireRuntimeRestart;
                   }
@@ -11647,6 +11713,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               foregroundIdle: yield* Deferred.make<void>(),
               promptSequence: 0,
               outcomeResumed: false,
+              continuableDenial: false,
+              denialContinuations: 0,
+              denialContinuationPending: false,
               promptSentAt: null,
               promptStarted,
               promptUsage: undefined,
@@ -11993,6 +12062,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   const wasPromptSettled = context.promptSettled;
                   context.promptSettled = false;
                   context.promptSettledStatus = null;
+                  context.continuableDenial = false;
+                  context.denialContinuationPending = false;
                   context.backgroundFinalizeGeneration += 1;
                   context.promptSentAt = yield* Clock.currentTimeMillis;
                   const previousPromptSettled = yield* Deferred.isDone(context.promptWireSettled);
@@ -12920,7 +12991,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       yield* cancelPendingRuntimeRequests({ stopMcpCalls: !settledSoftInterrupt });
                       // Finalize before killing so projection catches up and concurrent interrupts see activeTurn cleared.
                       if (
-                        (hardRestart || context.promptSettled || settledSoftInterrupt) &&
+                        (hardRestart ||
+                          context.promptSettled ||
+                          settledSoftInterrupt ||
+                          context.denialContinuationPending) &&
                         !context.finalized
                       ) {
                         yield* finalizeTurn(context, "interrupted");

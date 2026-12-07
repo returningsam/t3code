@@ -8,9 +8,15 @@ import {
   CustomModelSetting,
   makeBinaryPathSetting,
   makeProviderSettingsSchema,
+  type ProviderSettingsFormOption,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+
+const AUTO_MODE_ESCALATIONS = [
+  { value: "deny", label: "Deny and continue" },
+  { value: "ask", label: "Ask me" },
+] as const satisfies ReadonlyArray<ProviderSettingsFormOption>;
 
 export const AntigravityCliSettings = makeProviderSettingsSchema(
   {
@@ -25,11 +31,24 @@ export const AntigravityCliSettings = makeProviderSettingsSchema(
         providerSettingsForm: { placeholder: "agy", clearWhenEmpty: "omit" },
       }),
     ),
+    autoModeEscalations: Schema.Literals(AUTO_MODE_ESCALATIONS.map((option) => option.value)).pipe(
+      Schema.withDecodingDefault(Effect.succeed("deny" as const)),
+      Schema.annotateKey({
+        title: "Auto mode escalations",
+        description:
+          "What Auto does when agy's review flags an action. Deny and continue declines it and lets the agent keep working. Ask me waits for your approval.",
+        providerSettingsForm: {
+          control: "select",
+          options: AUTO_MODE_ESCALATIONS,
+          clearWhenEmpty: "omit",
+        },
+      }),
+    ),
     customModels: Schema.Array(CustomModelSetting).pipe(
       Schema.withDecodingDefault(Effect.succeed([])),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
   },
-  { order: ["binaryPath"] },
+  { order: ["binaryPath", "autoModeEscalations"] },
 );
 export type AntigravityCliSettings = typeof AntigravityCliSettings.Type;
