@@ -98,16 +98,40 @@ describe("Antigravity Auto", () => {
     expect(antigravitySessionMode("auto", modeState)).toBe(expected);
   });
 
-  it.each(["execute"] as const)("asks about the %s requests agy's Auto sends", (kind) => {
-    const request = {
-      sessionId: "session-1",
-      toolCall: { toolCallId: "call-1", title: "Tool call", kind },
-      options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
-    } satisfies EffectAcpSchema.RequestPermissionRequest;
-    expect(antigravityPermissionDisposition({ runtimeMode: "auto", cwd: null }, request)).toBe(
-      "ask",
-    );
-  });
+  it.each([
+    { session: undefined, expected: "ask" },
+    { session: { modeId: "auto", autoEscalations: "ask" }, expected: "ask" },
+    { session: { modeId: "auto", autoEscalations: "deny" }, expected: "deny-and-continue" },
+    // Without native Auto the session runs `default`, which asks about every action.
+    { session: { modeId: "default", autoEscalations: "deny" }, expected: "ask" },
+    {
+      session: { modeId: "auto", autoEscalations: "deny" },
+      approvalPolicy: "on-request",
+      expected: "ask",
+    },
+    {
+      session: { modeId: "auto", autoEscalations: "deny" },
+      kind: "read",
+      approvalPolicy: "on-request",
+      expected: "ask",
+    },
+  ] as const)(
+    "answers an escalated request in $session.modeId with $expected",
+    ({ session, expected, kind = "execute", ...policy }) => {
+      const request = {
+        sessionId: "session-1",
+        toolCall: { toolCallId: "call-1", title: "Tool call", kind },
+        options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+      } satisfies EffectAcpSchema.RequestPermissionRequest;
+      expect(
+        antigravityPermissionDisposition(
+          { runtimeMode: "auto", cwd: null, ...policy },
+          request,
+          session,
+        ),
+      ).toBe(expected);
+    },
+  );
 
   it.each([{ type: "readOnly" }, { type: "workspaceWrite", writableRoots: [] }])(
     "keeps the $type sandbox's denials in Auto",
@@ -126,6 +150,7 @@ describe("Antigravity Auto", () => {
         antigravityPermissionDisposition(
           { runtimeMode: "auto", cwd: "/workspace", sandboxPolicy },
           request,
+          { modeId: "auto", autoEscalations: "deny" },
         ),
       ).toBe("deny");
     },
@@ -135,6 +160,7 @@ describe("Antigravity Auto", () => {
     "runs only server-qualified T3 MCP calls unasked in %s",
     (runtimeMode) => {
       const policy = { runtimeMode, cwd: "/workspace" };
+      const denyEscalations = { modeId: "auto", autoEscalations: "deny" } as const;
       const request = (
         title: string,
         rawInput?: Record<string, unknown>,
@@ -155,6 +181,7 @@ describe("Antigravity Auto", () => {
         }),
       ]) {
         expect(antigravityPermissionDisposition(policy, t3Call)).toBe("allow");
+        expect(antigravityPermissionDisposition(policy, t3Call, denyEscalations)).toBe("allow");
         expect(
           antigravityPermissionDisposition({ ...policy, approvalPolicy: "on-request" }, t3Call),
         ).toBe("ask");
@@ -194,6 +221,9 @@ describe("Antigravity Auto", () => {
         request("MCP Tool create_issue", { ServerName: "t3-code", ToolName: "delegate_task" }),
       ]) {
         expect(antigravityPermissionDisposition(policy, otherCall)).toBe("ask");
+        expect(antigravityPermissionDisposition(policy, otherCall, denyEscalations)).toBe(
+          runtimeMode === "auto" ? "deny-and-continue" : "ask",
+        );
       }
     },
   );

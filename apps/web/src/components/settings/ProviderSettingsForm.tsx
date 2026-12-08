@@ -114,6 +114,7 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ["API key", msg("API key")],
   ["GCP project", msg("GCP project")],
   ["GCP location", msg("GCP location")],
+  ["Auto mode escalations", msg("Auto mode escalations")],
   ["ACP source", msg("ACP source")],
   ["Registry agent ID", msg("Registry agent ID")],
   ["Executable override", msg("Executable override")],
@@ -178,6 +179,12 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   [
     "Region for Gemini Enterprise or Agent Platform.",
     msg("Region for Gemini Enterprise or Agent Platform."),
+  ],
+  [
+    "What Auto does when agy's review flags an action. Deny and continue declines it and lets the agent keep working. Ask me waits for your approval.",
+    msg(
+      "What Auto does when agy's review flags an action. Deny and continue declines it and lets the agent keep working. Ask me waits for your approval.",
+    ),
   ],
   [
     "Custom ACP executable. Leave empty to select automatically.",
@@ -252,6 +259,8 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ["Use default", msg("Use default")],
   ["Google account", msg("Google account")],
   ["Gemini API key", msg("Gemini API key")],
+  ["Deny and continue", msg("Deny and continue")],
+  ["Ask me", msg({ context: "settings option, ask the user to approve an action" })`Ask me`],
   ["Local command", msg("Local command")],
 ]);
 

@@ -383,7 +383,12 @@ describe("withAntigravityCliCommands", () => {
 
         const base = makeBaseAdapter();
         const wrapped = yield* withAntigravityCliCommands(base.adapter, {
-          settings: { enabled: true, binaryPath: "/fake/bin/agy", customModels: [] },
+          settings: {
+            enabled: true,
+            binaryPath: "/fake/bin/agy",
+            autoModeEscalations: "deny",
+            customModels: [],
+          },
           environment: {},
           models: Effect.succeed(models),
           discoverSkills: () => Effect.succeed([]),
@@ -480,7 +485,12 @@ describe("withAntigravityCliCommands", () => {
 
         const base = makeBaseAdapter();
         const wrapped = yield* withAntigravityCliCommands(base.adapter, {
-          settings: { enabled: true, binaryPath: "/fake/bin/agy", customModels: [] },
+          settings: {
+            enabled: true,
+            binaryPath: "/fake/bin/agy",
+            autoModeEscalations: "deny",
+            customModels: [],
+          },
           environment: {},
           models: Effect.succeed([]),
           discoverSkills: () => Effect.succeed([]),
@@ -603,7 +613,12 @@ describe("withAntigravityCliCommands", () => {
           { name: "deploy", path: "/tmp/deploy/SKILL.md", scope: "project", enabled: true },
         ];
         const wrapped = yield* withAntigravityCliCommands(base.adapter, {
-          settings: { enabled: true, binaryPath: "/fake/bin/agy", customModels: [] },
+          settings: {
+            enabled: true,
+            binaryPath: "/fake/bin/agy",
+            autoModeEscalations: "deny",
+            customModels: [],
+          },
           environment: {},
           models: Effect.succeed([]),
           discoverSkills: () => Effect.succeed(skills),
@@ -728,7 +743,12 @@ describe("withAntigravityCliCommands", () => {
     Effect.gen(function* () {
       const base = makeBaseAdapter();
       const wrapped = yield* withAntigravityCliCommands(base.adapter, {
-        settings: { enabled: false, binaryPath: "/fake/bin/agy", customModels: [] },
+        settings: {
+          enabled: false,
+          binaryPath: "/fake/bin/agy",
+          autoModeEscalations: "deny",
+          customModels: [],
+        },
         environment: {},
         models: Effect.succeed([]),
         discoverSkills: () => Effect.succeed([]),
@@ -770,7 +790,12 @@ describe("withAntigravityCliCommands", () => {
 
       const base = makeBaseAdapter();
       const wrapped = yield* withAntigravityCliCommands(base.adapter, {
-        settings: { enabled: true, binaryPath: "/fake/bin/agy", customModels: [] },
+        settings: {
+          enabled: true,
+          binaryPath: "/fake/bin/agy",
+          autoModeEscalations: "deny",
+          customModels: [],
+        },
         environment: {},
         models: Effect.succeed([]),
         discoverSkills: () => Effect.succeed([]),
@@ -852,7 +877,12 @@ describe("withAntigravityCliCommands", () => {
 
         const base = makeBaseAdapter();
         const wrapped = yield* withAntigravityCliCommands(base.adapter, {
-          settings: { enabled: true, binaryPath: "/fake/bin/agy", customModels: [] },
+          settings: {
+            enabled: true,
+            binaryPath: "/fake/bin/agy",
+            autoModeEscalations: "deny",
+            customModels: [],
+          },
           environment: {},
           models: Effect.succeed([]),
           discoverSkills: () => Effect.succeed([]),
@@ -941,7 +971,12 @@ describe("withAntigravityCliCommands", () => {
             }),
         });
         const wrapped = yield* withAntigravityCliCommands(base.adapter, {
-          settings: { enabled: true, binaryPath: "/fake/bin/agy", customModels: [] },
+          settings: {
+            enabled: true,
+            binaryPath: "/fake/bin/agy",
+            autoModeEscalations: "deny",
+            customModels: [],
+          },
           environment: {},
           models: Effect.succeed([]),
           discoverSkills: () => Effect.succeed([]),

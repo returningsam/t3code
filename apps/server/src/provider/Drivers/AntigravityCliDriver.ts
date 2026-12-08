@@ -295,6 +295,7 @@ export const AntigravityCliDriver = makeAntigravityCliDriver<
                 : { class: "provider_error" }),
             }),
       requiresSignIn: isSignedOutCause,
+      autoModeEscalations: settings.autoModeEscalations,
       continuationRequests,
       nativeLogging: (threadId) =>
         makeNativeLogger({

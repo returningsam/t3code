@@ -110,7 +110,12 @@ describe("makeAntigravityCliDriver", () => {
           accentColor: undefined,
           environment: [{ name: "HOME", value: home, sensitive: false }],
           enabled: true,
-          config: { enabled: true, binaryPath: "/fake/bin/agy", customModels: [] },
+          config: {
+            enabled: true,
+            binaryPath: "/fake/bin/agy",
+            autoModeEscalations: "deny",
+            customModels: [],
+          },
         })
         .pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 
@@ -211,7 +216,12 @@ describe("makeAntigravityCliDriver", () => {
             accentColor: undefined,
             environment: [{ name: "HOME", value: home, sensitive: false }],
             enabled: true,
-            config: { enabled: true, binaryPath: "/fake/bin/agy", customModels: [] },
+            config: {
+              enabled: true,
+              binaryPath: "/fake/bin/agy",
+              autoModeEscalations: "deny",
+              customModels: [],
+            },
           })
           .pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 

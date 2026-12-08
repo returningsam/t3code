@@ -28,6 +28,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -39,6 +40,7 @@ import * as ServerConfig from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as ModelManifest from "../ModelManifest.ts";
 import * as ProviderHostLive from "../ProviderHostLive.ts";
+import { ANTIGRAVITY_DENIAL_CONTINUATION_PROMPT } from "../acp/AntigravityAcpSupport.ts";
 import { AntigravityCliDriver } from "./AntigravityCliDriver.ts";
 
 const hostPlatform = HostProcess.Platform.defaultValue();
@@ -210,6 +212,9 @@ let currentModel = "gemini-3.8-flash";
 let currentThought = "high";
 let currentMode = "default";
 let pendingPermissionResolve = null;
+let escalateAlways = false;
+let escalations = 0;
+let heldPromptId = null;
 
 function configOptions() {
   return [
@@ -355,6 +360,14 @@ rl.on("line", (line) => {
     return;
   }
 
+  if (msg.method === "session/cancel") {
+    if (heldPromptId !== null) {
+      send({ jsonrpc: "2.0", id: heldPromptId, result: { stopReason: "end_turn" } });
+      heldPromptId = null;
+    }
+    return;
+  }
+
   if (msg.method === "session/prompt") {
     if (promptErrorCode !== undefined) {
       send({
@@ -382,6 +395,69 @@ rl.on("line", (line) => {
         result: { stopReason: "end_turn" },
       });
     };
+
+    // Native Auto escalates what its review flags; a denial ends the turn with no model reply.
+    const promptText = JSON.stringify(msg.params.prompt);
+    if (promptText.includes("[escalate-always]")) escalateAlways = true;
+    const hold = promptText.includes("[escalate-hold]");
+    if (
+      currentMode === "auto" &&
+      (escalateAlways || hold || promptText.includes("[escalate]"))
+    ) {
+      escalations += 1;
+      const toolCallId = "tc-escalated-" + escalations;
+      pendingPermissionResolve = (result) => {
+        const denied = result && result.outcome && result.outcome.optionId === "reject_once";
+        send({
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: {
+            sessionId: msg.params.sessionId,
+            update: {
+              sessionUpdate: "tool_call_update",
+              toolCallId,
+              status: denied ? "failed" : "completed",
+            },
+          },
+        });
+        if (hold) {
+          heldPromptId = msg.id;
+          send({
+            jsonrpc: "2.0",
+            method: "session/update",
+            params: {
+              sessionId: msg.params.sessionId,
+              update: {
+                sessionUpdate: "agent_message_chunk",
+                content: { type: "text", text: "held" },
+              },
+            },
+          });
+          return;
+        }
+        send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });
+      };
+      send({
+        jsonrpc: "2.0",
+        id: 9001,
+        method: "session/request_permission",
+        params: {
+          sessionId: msg.params.sessionId,
+          toolCall: {
+            toolCallId,
+            title: "cat ~/.ssh/id_rsa",
+            kind: "execute",
+            status: "pending",
+            rawInput: { CommandLine: "cat ~/.ssh/id_rsa" },
+          },
+          options: [
+            { optionId: "allow", name: "Allow", kind: "allow_once" },
+            { optionId: "reject_once", name: "Deny", kind: "reject_once" },
+          ],
+        },
+      });
+      return;
+    }
 
     if (askT3McpPermission) {
       pendingPermissionResolve = () => finishPrompt();
@@ -422,6 +498,7 @@ const makeHarness = Effect.fn("makeAntigravityCliDriverHarness")(function* (
     readonly promptError?: { readonly code: number; readonly message: string };
     readonly askT3McpPermission?: boolean;
     readonly customModels?: ReadonlyArray<string>;
+    readonly autoModeEscalations?: "deny" | "ask";
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -467,8 +544,12 @@ const makeHarness = Effect.fn("makeAntigravityCliDriverHarness")(function* (
     accentColor: undefined,
     enabled: true,
     config: {
+      ...AntigravityCliDriver.defaultConfig(),
       enabled: true,
       binaryPath: binPath,
+      ...(options.autoModeEscalations === undefined
+        ? {}
+        : { autoModeEscalations: options.autoModeEscalations }),
       customModels: [...(options.customModels ?? [])],
     },
     environment: [
@@ -557,6 +638,60 @@ const makeHarness = Effect.fn("makeAntigravityCliDriverHarness")(function* (
     instance,
     readLog,
     makeTurnInput,
+  };
+});
+
+const openAutoSession = Effect.fn("AntigravityCliDriverTest.openAutoSession")(function* (
+  h: Effect.Success<ReturnType<typeof makeHarness>>,
+  name: string,
+) {
+  const threadId = ThreadId.make(`thread-agy-cli-${name}`);
+  const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+    runtimeMode: "auto",
+    interactionMode: "default",
+    cwd: h.cwd,
+  });
+  const modelSelection = { instanceId: h.instanceId, model: AGY_DEFAULT_MODEL };
+  const session = yield* h.instance.orchestrationAdapter.openSession({
+    threadId,
+    providerSessionId: ProviderSessionId.make(`session-agy-cli-${name}`),
+    modelSelection,
+    runtimePolicy,
+  });
+  const providerThread = yield* session.ensureThread({ threadId, modelSelection, runtimePolicy });
+  return {
+    session,
+    providerThread,
+    startTurn: (text: string, runOrdinal: number) =>
+      h
+        .makeTurnInput({
+          threadId,
+          providerThread,
+          text,
+          runOrdinal,
+          modelSelection,
+          runtimePolicy,
+        })
+        .pipe(Effect.flatMap((input) => session.startTurn(input))),
+    throughTerminal: session.events.pipe(
+      Stream.takeUntil((event) => event.type === "turn.terminal"),
+      Stream.runCollect,
+      Effect.map((events) => Array.from(events)),
+    ),
+    prompts: h.readLog.pipe(
+      Effect.map((entries) =>
+        entries
+          .filter((entry) => entry.kind === "rpc" && entry.method === "session/prompt")
+          .map((entry) => JSON.stringify(entry.params?.prompt ?? [])),
+      ),
+    ),
+    permissionAnswers: h.readLog.pipe(
+      Effect.map((entries) =>
+        entries
+          .filter((entry) => entry.kind === "permission_response")
+          .map((entry) => JSON.stringify(entry.params?.outcome ?? {})),
+      ),
+    ),
   };
 });
 
@@ -1067,5 +1202,84 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
           errTerminal?.type === "turn.terminal" ? errTerminal.failure?.message : undefined,
         ).toBe("Backend exploded");
       }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "denies agy's Auto escalations and carries the turn on, up to a cap, unless Stop came first",
+    () =>
+      Effect.gen(function* () {
+        const auto = yield* openAutoSession(yield* makeHarness(), "auto-deny");
+        const continuation = JSON.stringify([
+          { type: "text", text: ANTIGRAVITY_DENIAL_CONTINUATION_PROMPT },
+        ]);
+        const denied = JSON.stringify({ outcome: "selected", optionId: "reject_once" });
+
+        // agy ends its prompt at the denial, so T3 carries the same turn on with one more.
+        yield* auto.startTurn("[escalate] print my key", 1);
+        const continued = yield* auto.throughTerminal;
+        const continuedTerminal = continued.at(-1);
+        expect(continuedTerminal?.type === "turn.terminal" && continuedTerminal.status).toBe(
+          "completed",
+        );
+        expect((yield* auto.prompts).slice(1)).toEqual([continuation]);
+        expect(yield* auto.permissionAnswers).toEqual([denied]);
+        expect(JSON.stringify(continued)).not.toContain(ANTIGRAVITY_DENIAL_CONTINUATION_PROMPT);
+
+        // A model that keeps hitting escalations gets three continuations, then the turn ends.
+        yield* auto.startTurn("[escalate-always] keep trying", 2);
+        const capped = (yield* auto.throughTerminal).at(-1);
+        expect(capped?.type === "turn.terminal" && capped.status).toBe("completed");
+        expect((yield* auto.prompts).slice(3)).toEqual([continuation, continuation, continuation]);
+
+        // Stop wins, even when agy then answers its prompt `end_turn`.
+        yield* auto.startTurn("[escalate-hold] try once more", 3);
+        const held = yield* auto.session.events.pipe(
+          Stream.takeUntil(
+            (event) =>
+              event.type === "turn_item.updated" && event.turnItem.type === "assistant_message",
+          ),
+          Stream.runCollect,
+        );
+        const heldTurn = Array.from(held).find((event) => event.type === "provider_turn.updated");
+        if (heldTurn?.type !== "provider_turn.updated") return expect.fail("the turn must start");
+        yield* auto.session.interruptTurn({
+          providerThread: auto.providerThread,
+          providerTurnId: heldTurn.providerTurn.id,
+        });
+        yield* auto.throughTerminal;
+        expect(yield* auto.prompts).toHaveLength(7);
+        expect(yield* auto.permissionAnswers).toHaveLength(6);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)("asks about agy's Auto escalations when set to Ask me", () =>
+    Effect.gen(function* () {
+      const auto = yield* openAutoSession(
+        yield* makeHarness({ autoModeEscalations: "ask" }),
+        "auto-ask",
+      );
+      yield* auto.startTurn("[escalate] print my key", 1);
+      const pending = Option.getOrThrow(
+        yield* auto.session.events.pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "runtime_request.updated" && event.runtimeRequest.status === "pending",
+          ),
+          Stream.runHead,
+        ),
+      );
+      if (pending.type !== "runtime_request.updated") return expect.fail("expected an approval");
+      yield* auto.session.respondToRuntimeRequest({
+        requestId: pending.runtimeRequest.id,
+        decision: "decline",
+      });
+      const terminal = (yield* auto.throughTerminal).at(-1);
+      expect(terminal?.type === "turn.terminal" && terminal.status).toBe("completed");
+      // The user's own Deny ends the turn where agy ended it.
+      expect(yield* auto.prompts).toHaveLength(1);
+      expect(yield* auto.permissionAnswers).toEqual([
+        JSON.stringify({ outcome: "selected", optionId: "reject_once" }),
+      ]);
+    }).pipe(Effect.scoped),
   );
 });
