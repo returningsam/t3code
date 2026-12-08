@@ -336,7 +336,43 @@ it.effect(
       assert.deepStrictEqual(detailCwds, ["/ws/api"]);
       // A pull request named by number alone has no one repository to default to.
       assert.notExists((yield* service.addressedProject("p1" as ProjectId))?.repositoryIdentity);
+      // A PR named by repository, or by number from a checkout, builds on that repository.
+      const named = yield* resolveTarget(
+        { repository: "acme/api", number: 2 },
+        yield* service.addressedProject("p1" as ProjectId, { repository: "acme/api" }),
+      );
+      assert.strictEqual(named.url, "https://github.com/acme/api/pull/2");
+      const fromCheckout = yield* service.addressedProject("p1" as ProjectId, {
+        checkout: "/ws/web",
+      });
+      assert.strictEqual(fromCheckout?.workspaceRoot, "/ws/web");
     }),
+);
+
+it.effect("addresses a project folder that is not a repository as the one it tracks", () =>
+  Effect.gen(function* () {
+    const tracked = project({
+      id: "x",
+      title: "x",
+      workspaceRoot: "/x",
+      repository: "acme/atlas",
+    }).repositoryIdentity!;
+    const service = yield* makeService({
+      projects: [
+        {
+          ...project({ id: "p1", title: "atlas", workspaceRoot: "/atlas" }),
+          trackedFolders: [{ name: "main", path: "/atlas/main", discovered: true }],
+        },
+      ],
+      providers: [fakePullRequestProvider(SourceControlProviderKind.make("github"), {})],
+      resolveRepositoryIdentity: (cwd) => Effect.succeed(cwd === "/atlas/main" ? tracked : null),
+    });
+    const target = yield* resolveTarget(
+      { repository: "acme/atlas", number: 14 },
+      yield* service.addressedProject("p1" as ProjectId, {}),
+    );
+    assert.strictEqual(target.url, "https://github.com/acme/atlas/pull/14");
+  }),
 );
 
 it.effect("lists GitHub Enterprise PRs for a stored unknown repository after host discovery", () =>

@@ -259,9 +259,17 @@ export class PullRequestService extends Context.Service<
     readonly changes: (input: PullRequestRef) => Stream.Stream<void>;
     /** Whether the project's checkout is on a forge T3 reads change requests from. */
     readonly servesProject: (projectId: ProjectId) => Effect.Effect<boolean>;
-    /** The project as `servesProject` sees it: identity resolved, its forge refined. */
+    /**
+     * The project as `servesProject` sees it: identity resolved, its forge refined. Given `near`,
+     * a project folder that is not a repository is addressed as the tracked repository named by
+     * `repository`, else the one `checkout` is a checkout of, else its only one.
+     */
     readonly addressedProject: (
       projectId: ProjectId,
+      near?: {
+        readonly repository?: string | undefined;
+        readonly checkout?: string | null | undefined;
+      },
     ) => Effect.Effect<OrchestrationProjectShell | undefined, PullRequestError>;
     readonly threadComments: (
       input: PullRequestThreadCommentsInput,
@@ -1215,18 +1223,46 @@ export const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => true),
     );
 
-  const addressedProject: PullRequestService["Service"]["addressedProject"] = (projectId) =>
+  const trackedRepository = Effect.fnUntraced(function* (
+    tracked: ReadonlyArray<SupportedProject>,
+    near: Parameters<PullRequestService["Service"]["addressedProject"]>[1],
+  ) {
+    const named = near?.repository?.toLowerCase();
+    const byName = tracked.find((candidate) => candidate.repository.toLowerCase() === named);
+    if (byName !== undefined) return byName;
+    const checkout =
+      near?.checkout == null ? null : yield* repositoryIdentities.resolve(near.checkout);
+    const byCheckout =
+      checkout === null
+        ? undefined
+        : tracked.find(
+            (candidate) =>
+              candidate.project.repositoryIdentity?.canonicalKey === checkout.canonicalKey,
+          );
+    // One of several tracked repositories is no default for a pull request named by number.
+    return byCheckout ?? (tracked.length === 1 ? tracked[0] : undefined);
+  });
+
+  const addressedProject: PullRequestService["Service"]["addressedProject"] = (projectId, near) =>
     listWorkspaceProjects({ projectId }).pipe(
-      Effect.map(({ projects, supported }) => {
-        const root = projects.find((project) => project.id === projectId);
-        // One of several tracked repositories is no default for a pull request named by number.
-        const own = supported.find((candidate) => candidate.project === root);
-        if (own === undefined) return root;
-        const identity = own.project.repositoryIdentity;
-        return identity == null || identity.provider === own.kind
-          ? own.project
-          : { ...own.project, repositoryIdentity: { ...identity, provider: own.kind } };
-      }),
+      Effect.flatMap(
+        Effect.fnUntraced(function* ({ projects, supported }) {
+          const root = projects.find((project) => project.id === projectId);
+          const own =
+            supported.find((candidate) => candidate.project === root) ??
+            (root?.repositoryIdentity != null || near === undefined
+              ? undefined
+              : yield* trackedRepository(
+                  supported.filter((candidate) => candidate.project !== root),
+                  near,
+                ));
+          if (own === undefined) return root;
+          const identity = own.project.repositoryIdentity;
+          return identity == null || identity.provider === own.kind
+            ? own.project
+            : { ...own.project, repositoryIdentity: { ...identity, provider: own.kind } };
+        }),
+      ),
     );
 
   const changes: PullRequestService["Service"]["changes"] = (input) =>

@@ -1052,6 +1052,42 @@ describe("source control tools", () => {
     }),
   );
 
+  it.effect("updates a PR by repository from a project folder that is not one", () =>
+    Effect.gen(function* () {
+      const container = {
+        ...makeProject(null),
+        trackedFolders: [{ path: "/workspace/project/atlas", name: "atlas", discovered: true }],
+      };
+      const actions: Array<PullRequestActionInput> = [];
+      const harness = yield* makeHarness({
+        project: container,
+        pullRequests: {
+          addressedProject: (_projectId, near) =>
+            Effect.succeed(
+              near?.repository === "acme/atlas"
+                ? { ...makeProject(), workspaceRoot: "/workspace/project/atlas" }
+                : container,
+            ),
+          runAction: (input) => Effect.sync(() => void actions.push(input)),
+        },
+      });
+      const result = yield* harness.call("pull_request_update", {
+        repository: "acme/atlas",
+        number: 14,
+        ready: true,
+      });
+      expect(result.url).toBe("https://github.com/acme/atlas/pull/14");
+      expect(actions).toMatchObject([
+        { host: "github.com", repository: "acme/atlas", number: 14, action: "ready" },
+      ]);
+      // These tools take no host, so the failure must not ask for one.
+      const error = yield* harness
+        .call("pull_request_read", { repository: "acme/other", number: 1 })
+        .pipe(Effect.flip);
+      expect(error.message).toContain("tracks no checkout of acme/other");
+    }),
+  );
+
   describe("pull_request_create and the repository's push hooks", () => {
     const opened = (title: string) => ({
       status: "created" as const,

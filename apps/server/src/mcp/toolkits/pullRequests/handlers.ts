@@ -424,9 +424,15 @@ const make = Effect.gen(function* () {
       | typeof PullRequestLinkFailedError
       | typeof PullRequestUnlinkFailedError
       | typeof PullRequestForgeError,
+    // Without it, a project folder that is not a repository stays itself, as
+    // pull_request_create picks the checkout to push from on its own.
+    standIn?: { readonly repository: string | undefined },
   ) =>
     pullRequests
-      .addressedProject(thread.projectId)
+      .addressedProject(
+        thread.projectId,
+        standIn && { repository: standIn.repository, checkout: thread.worktreePath },
+      )
       .pipe(Effect.mapError((cause) => new Failure({ cause })));
 
   // A multi-repository project's folder is usually not a repository itself, so the PR opens from
@@ -506,7 +512,7 @@ const make = Effect.gen(function* () {
       callerThread === undefined
         ? undefined
         : yield* pullRequests
-            .addressedProject(callerThread.projectId)
+            .addressedProject(callerThread.projectId, { checkout: callerThread.worktreePath })
             .pipe(Effect.mapError((cause) => new PullRequestListFailedError({ cause })));
     // A pull request named by host and repository builds its URL through the project that holds
     // it, which need not be the caller's.
@@ -665,10 +671,6 @@ const make = Effect.gen(function* () {
   /** The thread's checkout, its project, and the PR the input names (default: the branch's). */
   const locate = Effect.fn("PullRequestsToolkit.locate")(function* (input: ThreadPullRequestInput) {
     const thread = yield* requireThread(PullRequestForgeError, undefined);
-    const project = yield* projectOf(thread, PullRequestForgeError);
-    if (project === undefined) {
-      return yield* new PullRequestProjectNotFoundError({ repository: input.repository ?? "" });
-    }
     // Status sync sets branchPullRequest later, so a PR this thread just opened counts too,
     // unless it is another branch's.
     const opened =
@@ -680,10 +682,23 @@ const make = Effect.gen(function* () {
           )
         : undefined;
     const branchPullRequest = thread.branchPullRequest ?? opened ?? null;
+    const repository =
+      input.number === undefined ? branchPullRequest?.repository : input.repository;
+    const project = yield* projectOf(thread, PullRequestForgeError, { repository });
+    if (project === undefined) {
+      return yield* new PullRequestProjectNotFoundError({ repository: input.repository ?? "" });
+    }
+    // These tools take no host, so without the project's own remote there is none to build on.
+    if (project.repositoryIdentity == null) {
+      return yield* new PullRequestForgeError({
+        detail:
+          repository === undefined
+            ? "This thread's project has no recognised remote. Pass number and repository as owner/repo."
+            : `This thread's project has no recognised remote and tracks no checkout of ${repository}. Run this from a thread in a project that is one.`,
+      });
+    }
     const branchRepository =
-      project.repositoryIdentity == null
-        ? undefined
-        : (sourceControlDefinitions.repositorySelector(project.repositoryIdentity) ?? undefined);
+      sourceControlDefinitions.repositorySelector(project.repositoryIdentity) ?? undefined;
     const named =
       input.number !== undefined
         ? { number: input.number, repository: input.repository ?? branchRepository }
@@ -883,7 +898,9 @@ const make = Effect.gen(function* () {
           thread.lineage.relationshipToParent === "subagent"
             ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }
             : {};
-        const project = yield* projectOf(thread, PullRequestLinkFailedError);
+        const project = yield* projectOf(thread, PullRequestLinkFailedError, {
+          repository: input.repository,
+        });
         const target = yield* resolveTarget(input, project);
         const existing = threadPullRequestsOf(thread).find((link) =>
           threadPullRequestKeysEqual(link, target),
@@ -961,7 +978,9 @@ const make = Effect.gen(function* () {
     unlink_pull_request: writesThread((input) =>
       Effect.gen(function* () {
         const thread = yield* requireThread(PullRequestUnlinkFailedError, input.threadId);
-        const project = yield* projectOf(thread, PullRequestUnlinkFailedError);
+        const project = yield* projectOf(thread, PullRequestUnlinkFailedError, {
+          repository: input.repository,
+        });
         const target = yield* resolveTarget(input, project);
         if (
           !threadPullRequestsOf(thread).some(

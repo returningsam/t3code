@@ -129,7 +129,10 @@ const make = Effect.gen(function* () {
     );
     const thread = yield* requireThread(input.threadId);
     const project = yield* pullRequests
-      .addressedProject(thread.projectId)
+      .addressedProject(thread.projectId, {
+        repository: input.target.repository,
+        checkout: thread.worktreePath,
+      })
       .pipe(Effect.mapError((cause) => new PullRequestWatchFailedError({ cause })));
     const target = yield* resolveTarget(input.target, project);
     const callKey = `${thread.id}\u0000${threadPullRequestKeyOf(target)}`;
