@@ -544,9 +544,12 @@ const makeHarness = Effect.fn("makeAntigravityCliDriverHarness")(function* (
     accentColor: undefined,
     enabled: true,
     config: {
+      ...AntigravityCliDriver.defaultConfig(),
       enabled: true,
       binaryPath: binPath,
-      autoModeEscalations: options.autoModeEscalations ?? "deny",
+      ...(options.autoModeEscalations === undefined
+        ? {}
+        : { autoModeEscalations: options.autoModeEscalations }),
       customModels: [...(options.customModels ?? [])],
     },
     environment: [

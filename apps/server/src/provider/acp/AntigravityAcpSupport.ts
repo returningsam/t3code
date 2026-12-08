@@ -239,10 +239,11 @@ export function antigravityPermissionDisposition(
 ): AcpPermissionDisposition | "deny-and-continue" {
   const disposition = acpPermissionDisposition(policy, request);
   if (disposition === "deny") return "deny";
+  const unattended = policy.approvalPolicy === undefined || policy.approvalPolicy === "never";
   // T3 authorizes its own MCP server, so Auto and Auto-accept edits run it unasked, as Claude does.
   if (
     (policy.runtimeMode === "auto" || policy.runtimeMode === "auto-accept-edits") &&
-    (policy.approvalPolicy === undefined || policy.approvalPolicy === "never") &&
+    unattended &&
     isAntigravityT3McpRequest(request)
   ) {
     return "allow";
@@ -250,7 +251,10 @@ export function antigravityPermissionDisposition(
   if (policy.runtimeMode !== "auto") return disposition;
   // Native Auto asks only about what its review escalates. Without it the session runs `default`,
   // which asks about every action, so those stay the user's to answer.
-  return session.autoEscalations === "deny" && session.modeId === "auto" && disposition === "allow"
+  return session.autoEscalations === "deny" &&
+    session.modeId === "auto" &&
+    unattended &&
+    disposition === "allow"
     ? "deny-and-continue"
     : "ask";
 }

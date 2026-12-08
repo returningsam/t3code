@@ -32,7 +32,7 @@ Providers enforce permissions differently, and some read-only actions proceed ev
 - **fx**: No **Auto-accept edits**; **Full access** requires fx 0.0.14+ (otherwise falls back to Supervised).
 - **Muse Code & Kiro**: Only **Supervised** and **Full access** (other modes fall back to Supervised). In Supervised, Kiro also asks you to review turn file changes; see [Kiro](./providers-kiro.md#permission-modes).
 - **Antigravity**: May still send native approval prompts in **Full access**.
-- **Antigravity CLI**: Only **Supervised** and **Full access**, and never asks for approval. In Supervised, agy's own permission rules decide, and the thread lists the actions agy blocked; see [Antigravity CLI permissions](./providers-antigravity-cli.md#permissions).
+- **Antigravity CLI**: Supports all four modes. In **Auto**, T3 Code denies the actions agy's review flags and the agent keeps working without them; set **Auto mode escalations** to **Ask me** in the instance settings to approve them yourself. Without native Auto mode on the account, Auto falls back to Supervised. See [Antigravity CLI permissions](./providers-antigravity-cli.md#permissions).
 - **ACP Registry agents**: T3 Code answers their approval requests according to the selected mode; see [ACP Registry permissions](./providers-acp.md#permissions-and-terminals).
 
 See the [provider guides](./install.md#providers) for provider-specific setup and limits.

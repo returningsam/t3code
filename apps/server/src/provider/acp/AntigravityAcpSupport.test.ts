@@ -109,12 +109,18 @@ describe("Antigravity Auto", () => {
       approvalPolicy: "on-request",
       expected: "ask",
     },
+    {
+      session: { modeId: "auto", autoEscalations: "deny" },
+      kind: "read",
+      approvalPolicy: "on-request",
+      expected: "ask",
+    },
   ] as const)(
     "answers an escalated request in $session.modeId with $expected",
-    ({ session, expected, ...policy }) => {
+    ({ session, expected, kind = "execute", ...policy }) => {
       const request = {
         sessionId: "session-1",
-        toolCall: { toolCallId: "call-1", title: "Tool call", kind: "execute" },
+        toolCall: { toolCallId: "call-1", title: "Tool call", kind },
         options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
       } satisfies EffectAcpSchema.RequestPermissionRequest;
       expect(
