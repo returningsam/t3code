@@ -8,6 +8,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -246,6 +247,7 @@ function makeService(input: {
           resolve: input.resolveRepositoryIdentity ?? (() => Effect.succeed(null)),
         }),
         SourceControlRateLimit.layer,
+        NodeServices.layer,
         PullRequestFilesViewed.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
         Layer.effect(PullRequestReadCache.PullRequestReadCache, PullRequestReadCache.make).pipe(
           Layer.provide(KeyValueStore.layerMemory),
@@ -346,11 +348,21 @@ it.effect(
         checkout: "/ws/web",
       });
       assert.strictEqual(fromCheckout?.workspaceRoot, "/ws/web");
+      // Neither no name nor a name none of them has picks one of several.
+      for (const near of [{}, { repository: "acme/other" }]) {
+        assert.notExists(
+          (yield* service.addressedProject("p1" as ProjectId, near))?.repositoryIdentity,
+        );
+      }
     }),
 );
 
 it.effect("addresses a project folder that is not a repository as the one it tracks", () =>
   Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    // A local repository with no remote keeps its PRs off the clone nested in it.
+    const localRepo = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pr-local-" });
+    yield* fs.makeDirectory(`${localRepo}/.git`);
     const tracked = project({
       id: "x",
       title: "x",
@@ -363,16 +375,22 @@ it.effect("addresses a project folder that is not a repository as the one it tra
           ...project({ id: "p1", title: "atlas", workspaceRoot: "/atlas" }),
           trackedFolders: [{ name: "main", path: "/atlas/main", discovered: true }],
         },
+        {
+          ...project({ id: "p2", title: "local", workspaceRoot: localRepo }),
+          trackedFolders: [{ name: "main", path: `${localRepo}/main`, discovered: true }],
+        },
       ],
       providers: [fakePullRequestProvider(SourceControlProviderKind.make("github"), {})],
-      resolveRepositoryIdentity: (cwd) => Effect.succeed(cwd === "/atlas/main" ? tracked : null),
+      resolveRepositoryIdentity: (cwd) =>
+        Effect.succeed(cwd === "/atlas/main" || cwd === `${localRepo}/main` ? tracked : null),
     });
-    const target = yield* resolveTarget(
-      { repository: "acme/atlas", number: 14 },
-      yield* service.addressedProject("p1" as ProjectId, {}),
-    );
+    const standIn = yield* service.addressedProject("p1" as ProjectId, {});
+    assert.strictEqual(standIn?.id, "p1");
+    assert.strictEqual(standIn?.workspaceRoot, "/atlas/main");
+    const target = yield* resolveTarget({ repository: "acme/atlas", number: 14 }, standIn);
     assert.strictEqual(target.url, "https://github.com/acme/atlas/pull/14");
-  }),
+    assert.notExists((yield* service.addressedProject("p2" as ProjectId, {}))?.repositoryIdentity);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("lists GitHub Enterprise PRs for a stored unknown repository after host discovery", () =>

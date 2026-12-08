@@ -1052,23 +1052,45 @@ describe("source control tools", () => {
     }),
   );
 
-  it.effect("updates a PR by repository from a project folder that is not one", () =>
+  it.effect("reads and updates a PR by repository from a project folder that is not one", () =>
     Effect.gen(function* () {
       const container = {
         ...makeProject(null),
-        trackedFolders: [{ path: "/workspace/project/atlas", name: "atlas", discovered: true }],
+        trackedFolders: [
+          { path: "/workspace/project/atlas", name: "atlas", discovered: true },
+          { path: "/workspace/project/api", name: "api", discovered: true },
+        ],
       };
+      const atlas = {
+        ...container,
+        workspaceRoot: "/workspace/project/atlas",
+        repositoryIdentity: {
+          canonicalKey: "github.com/acme/atlas",
+          locator: {
+            source: "git-remote" as const,
+            remoteName: "origin",
+            remoteUrl: "git@github.com:acme/atlas.git",
+          },
+          provider: SourceControlProviderKind.make("github"),
+          displayName: "acme/atlas",
+        },
+      };
+      const nears: Array<unknown> = [];
       const actions: Array<PullRequestActionInput> = [];
+      const cwds: Array<string> = [];
       const harness = yield* makeHarness({
         project: container,
+        thread: { ...makeThread([]), worktreePath: "/workspace/worktree" },
         pullRequests: {
           addressedProject: (_projectId, near) =>
-            Effect.succeed(
-              near?.repository === "acme/atlas"
-                ? { ...makeProject(), workspaceRoot: "/workspace/project/atlas" }
-                : container,
+            Effect.sync(() => nears.push(near)).pipe(
+              Effect.as(near?.repository === "acme/atlas" ? atlas : container),
             ),
           runAction: (input) => Effect.sync(() => void actions.push(input)),
+          activity: () => Effect.succeed(activity),
+        },
+        git: {
+          pullRequestDetail: ({ cwd }) => Effect.sync(() => cwds.push(cwd)).pipe(Effect.as(detail)),
         },
       });
       const result = yield* harness.call("pull_request_update", {
@@ -1080,11 +1102,27 @@ describe("source control tools", () => {
       expect(actions).toMatchObject([
         { host: "github.com", repository: "acme/atlas", number: 14, action: "ready" },
       ]);
-      // These tools take no host, so the failure must not ask for one.
-      const error = yield* harness
-        .call("pull_request_read", { repository: "acme/other", number: 1 })
-        .pipe(Effect.flip);
-      expect(error.message).toContain("tracks no checkout of acme/other");
+      expect(nears[0]).toEqual({
+        repository: "acme/atlas",
+        host: undefined,
+        checkout: "/workspace/worktree",
+      });
+      yield* harness.call("pull_request_read", { repository: "acme/atlas", number: 14 });
+      expect(cwds).toEqual(["/workspace/project/atlas"]);
+
+      // These tools take no host, so the failures must not ask for one.
+      const failure = (input: { readonly repository?: string; readonly number: number }) =>
+        harness.call("pull_request_read", input).pipe(
+          Effect.flip,
+          Effect.map((error) => error.message),
+        );
+      expect(yield* failure({ repository: "acme/other", number: 1 })).toContain(
+        "tracks no checkout of acme/other",
+      );
+      expect(yield* failure({ number: 1 })).toContain("Pass number and repository");
+      expect(yield* failure({ repository: "github.com/acme/atlas", number: 14 })).toBe(
+        "Pass repository as owner/repo, without the host.",
+      );
     }),
   );
 

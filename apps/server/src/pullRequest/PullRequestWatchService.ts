@@ -131,6 +131,7 @@ const make = Effect.gen(function* () {
     const project = yield* pullRequests
       .addressedProject(thread.projectId, {
         repository: input.target.repository,
+        host: input.target.host,
         checkout: thread.worktreePath,
       })
       .pipe(Effect.mapError((cause) => new PullRequestWatchFailedError({ cause })));

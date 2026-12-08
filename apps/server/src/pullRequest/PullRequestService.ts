@@ -8,9 +8,11 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -262,12 +264,13 @@ export class PullRequestService extends Context.Service<
     /**
      * The project as `servesProject` sees it: identity resolved, its forge refined. Given `near`,
      * a project folder that is not a repository is addressed as the tracked repository named by
-     * `repository`, else the one `checkout` is a checkout of, else its only one.
+     * `repository` (on `host`), else the one `checkout` is a checkout of, else its only one.
      */
     readonly addressedProject: (
       projectId: ProjectId,
       near?: {
         readonly repository?: string | undefined;
+        readonly host?: string | undefined;
         readonly checkout?: string | null | undefined;
       },
     ) => Effect.Effect<OrchestrationProjectShell | undefined, PullRequestError>;
@@ -811,6 +814,8 @@ export const make = Effect.gen(function* () {
   const filesViewedStore = yield* PullRequestFilesViewed.PullRequestFilesViewedRepository;
   const readCache = yield* PullRequestReadCache.PullRequestReadCache;
   const clock = yield* Clock.Clock;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
 
   /**
    * Where each project's remote is served from, by the remote's recognised base URL: a remote no
@@ -1225,45 +1230,60 @@ export const make = Effect.gen(function* () {
 
   const trackedRepository = Effect.fnUntraced(function* (
     tracked: ReadonlyArray<SupportedProject>,
-    near: Parameters<PullRequestService["Service"]["addressedProject"]>[1],
+    near: NonNullable<Parameters<PullRequestService["Service"]["addressedProject"]>[1]>,
   ) {
-    const named = near?.repository?.toLowerCase();
-    const byName = tracked.find((candidate) => candidate.repository.toLowerCase() === named);
-    if (byName !== undefined) return byName;
+    const host = near.host?.toLowerCase();
     const checkout =
-      near?.checkout == null ? null : yield* repositoryIdentities.resolve(near.checkout);
-    const byCheckout =
-      checkout === null
-        ? undefined
-        : tracked.find(
-            (candidate) =>
-              candidate.project.repositoryIdentity?.canonicalKey === checkout.canonicalKey,
-          );
+      near.checkout == null ? null : yield* repositoryIdentities.resolve(near.checkout);
+    const isCheckout = (candidate: SupportedProject) =>
+      checkout !== null &&
+      candidate.project.repositoryIdentity?.canonicalKey === checkout.canonicalKey;
+    const named = near.repository?.toLowerCase();
+    if (named !== undefined) {
+      // Azure tracked folders name their repository bare; tools name it org/project/_git/repo.
+      const matches = tracked.filter(
+        (candidate) =>
+          (host === undefined || candidate.host === host) &&
+          (candidate.repository.toLowerCase() === named ||
+            (candidate.repositoryKey !== null &&
+              candidate.repositoryKey ===
+                sourceControlDefinitions.canonicalRepositoryKey(`${candidate.host}/${named}`))),
+      );
+      const picked = matches.length > 1 ? matches.filter(isCheckout) : matches;
+      return picked.length === 1 ? picked[0] : undefined;
+    }
     // One of several tracked repositories is no default for a pull request named by number.
-    return byCheckout ?? (tracked.length === 1 ? tracked[0] : undefined);
+    return tracked.find(isCheckout) ?? (tracked.length === 1 ? tracked[0] : undefined);
   });
 
-  const addressedProject: PullRequestService["Service"]["addressedProject"] = (projectId, near) =>
-    listWorkspaceProjects({ projectId }).pipe(
-      Effect.flatMap(
-        Effect.fnUntraced(function* ({ projects, supported }) {
-          const root = projects.find((project) => project.id === projectId);
-          const own =
-            supported.find((candidate) => candidate.project === root) ??
-            (root?.repositoryIdentity != null || near === undefined
-              ? undefined
-              : yield* trackedRepository(
-                  supported.filter((candidate) => candidate.project !== root),
-                  near,
-                ));
-          if (own === undefined) return root;
-          const identity = own.project.repositoryIdentity;
-          return identity == null || identity.provider === own.kind
-            ? own.project
-            : { ...own.project, repositoryIdentity: { ...identity, provider: own.kind } };
-        }),
-      ),
-    );
+  const addressedProject = Effect.fn("PullRequestService.addressedProject")(function* (
+    projectId: ProjectId,
+    near?: Parameters<PullRequestService["Service"]["addressedProject"]>[1],
+  ) {
+    const { projects, supported } = yield* listWorkspaceProjects({ projectId });
+    const root = projects.find((project) => project.id === projectId);
+    // A repository with no remote also has no identity; its PRs must not go to a nested one.
+    const standsIn =
+      near !== undefined &&
+      root !== undefined &&
+      root.repositoryIdentity == null &&
+      !(yield* fileSystem
+        .exists(path.join(root.workspaceRoot, ".git"))
+        .pipe(Effect.orElseSucceed(() => false)));
+    const own =
+      supported.find((candidate) => candidate.project === root) ??
+      (standsIn
+        ? yield* trackedRepository(
+            supported.filter((candidate) => candidate.project !== root),
+            near,
+          )
+        : undefined);
+    if (own === undefined) return root;
+    const identity = own.project.repositoryIdentity;
+    return identity == null || identity.provider === own.kind
+      ? own.project
+      : { ...own.project, repositoryIdentity: { ...identity, provider: own.kind } };
+  });
 
   const changes: PullRequestService["Service"]["changes"] = (input) =>
     Stream.unwrap(
