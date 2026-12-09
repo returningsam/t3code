@@ -32,7 +32,11 @@ import * as GitManager from "../../../git/GitManager.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
-import { resolveTarget, type ResolvedTarget } from "../../../pullRequest/pullRequestTarget.ts";
+import {
+  PullRequestRepositoryInvalidError,
+  resolveTarget,
+  type ResolvedTarget,
+} from "../../../pullRequest/pullRequestTarget.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import { reviewPositionInPatch } from "../../../pullRequest/pullRequestReviewPosition.ts";
@@ -424,10 +428,17 @@ const make = Effect.gen(function* () {
       | typeof PullRequestLinkFailedError
       | typeof PullRequestUnlinkFailedError
       | typeof PullRequestForgeError,
+    // Without it, a project folder that is not a repository stays itself, as
+    // pull_request_create picks the checkout to push from on its own.
+    standIn?: { readonly repository: string | undefined; readonly host: string | undefined },
   ) =>
     pullRequests
-      .addressedProject(thread.projectId)
+      .addressedProject(thread.projectId, standIn && { ...standIn, checkout: thread.worktreePath })
       .pipe(Effect.mapError((cause) => new Failure({ cause })));
+
+  // A tracked repository addressed in place of its project sits at one of the project's folders.
+  const isTrackedStandIn = (project: OrchestrationProjectShell) =>
+    project.trackedFolders?.some((folder) => folder.path === project.workspaceRoot) === true;
 
   // A multi-repository project's folder is usually not a repository itself, so the PR opens from
   // the one repository the thread works in there.
@@ -506,8 +517,11 @@ const make = Effect.gen(function* () {
       callerThread === undefined
         ? undefined
         : yield* pullRequests
-            .addressedProject(callerThread.projectId)
+            .addressedProject(callerThread.projectId, { checkout: callerThread.worktreePath })
             .pipe(Effect.mapError((cause) => new PullRequestListFailedError({ cause })));
+    // A tracked repository standing in for the caller's project builds URLs but holds no guides.
+    const callerHome =
+      callerProject !== undefined && !isTrackedStandIn(callerProject) ? callerProject : undefined;
     // A pull request named by host and repository builds its URL through the project that holds
     // it, which need not be the caller's.
     const urlProject = (input: PullRequestTargetInput) =>
@@ -523,7 +537,7 @@ const make = Effect.gen(function* () {
         Effect.map((target) => ({
           input,
           target,
-          project: projectForPullRequest(known, target, callerProject),
+          project: projectForPullRequest(known, target, callerHome),
           callerProject,
           failure: null,
         })),
@@ -662,13 +676,13 @@ const make = Effect.gen(function* () {
     return comments.map((comment) => placed.get(comment)!);
   });
 
+  const unaddressableHost = new PullRequestForgeError({
+    detail: "T3 cannot build pull request links on this thread's project's host.",
+  });
+
   /** The thread's checkout, its project, and the PR the input names (default: the branch's). */
   const locate = Effect.fn("PullRequestsToolkit.locate")(function* (input: ThreadPullRequestInput) {
     const thread = yield* requireThread(PullRequestForgeError, undefined);
-    const project = yield* projectOf(thread, PullRequestForgeError);
-    if (project === undefined) {
-      return yield* new PullRequestProjectNotFoundError({ repository: input.repository ?? "" });
-    }
     // Status sync sets branchPullRequest later, so a PR this thread just opened counts too,
     // unless it is another branch's.
     const opened =
@@ -680,10 +694,30 @@ const make = Effect.gen(function* () {
           )
         : undefined;
     const branchPullRequest = thread.branchPullRequest ?? opened ?? null;
+    const repository =
+      input.number === undefined ? branchPullRequest?.repository : input.repository;
+    const project = yield* projectOf(thread, PullRequestForgeError, {
+      repository,
+      host: input.number === undefined ? opened?.host : undefined,
+    });
+    if (project === undefined) {
+      return yield* new PullRequestProjectNotFoundError({ repository: input.repository ?? "" });
+    }
+    // These tools take no host, so without the project's own remote there is none to build on.
+    if (project.repositoryIdentity == null) {
+      const prefix = repository?.split("/")[0];
+      if (prefix !== undefined && sourceControlDefinitions.findByPublicHost(prefix) !== undefined) {
+        return yield* new PullRequestRepositoryInvalidError({});
+      }
+      return yield* new PullRequestForgeError({
+        detail:
+          repository === undefined
+            ? "This thread's project has no recognised remote. Pass number and repository as owner/repo."
+            : `This thread's project has no recognised remote and tracks no checkout of ${repository}. Run this from a thread in a project that is one.`,
+      });
+    }
     const branchRepository =
-      project.repositoryIdentity == null
-        ? undefined
-        : (sourceControlDefinitions.repositorySelector(project.repositoryIdentity) ?? undefined);
+      sourceControlDefinitions.repositorySelector(project.repositoryIdentity) ?? undefined;
     const named =
       input.number !== undefined
         ? { number: input.number, repository: input.repository ?? branchRepository }
@@ -691,7 +725,12 @@ const make = Effect.gen(function* () {
           ? null
           : { number: branchPullRequest.number, repository: branchPullRequest.repository };
     if (named === null) return yield* new PullRequestBranchHasNoneError();
-    const target = yield* resolveTarget(named, project);
+    const target = yield* resolveTarget(named, project).pipe(
+      Effect.catchTags({
+        PullRequestHostRequiredError: () => Effect.fail(unaddressableHost),
+        PullRequestUrlUnavailableError: () => Effect.fail(unaddressableHost),
+      }),
+    );
     const ref: PullRequestRef = {
       projectId: project.id,
       host: target.host,
@@ -883,7 +922,10 @@ const make = Effect.gen(function* () {
           thread.lineage.relationshipToParent === "subagent"
             ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }
             : {};
-        const project = yield* projectOf(thread, PullRequestLinkFailedError);
+        const project = yield* projectOf(thread, PullRequestLinkFailedError, {
+          repository: input.repository,
+          host: input.host,
+        });
         const target = yield* resolveTarget(input, project);
         const existing = threadPullRequestsOf(thread).find((link) =>
           threadPullRequestKeysEqual(link, target),
@@ -961,7 +1003,10 @@ const make = Effect.gen(function* () {
     unlink_pull_request: writesThread((input) =>
       Effect.gen(function* () {
         const thread = yield* requireThread(PullRequestUnlinkFailedError, input.threadId);
-        const project = yield* projectOf(thread, PullRequestUnlinkFailedError);
+        const project = yield* projectOf(thread, PullRequestUnlinkFailedError, {
+          repository: input.repository,
+          host: input.host,
+        });
         const target = yield* resolveTarget(input, project);
         if (
           !threadPullRequestsOf(thread).some(
@@ -1157,7 +1202,9 @@ const make = Effect.gen(function* () {
           ...identityOf(target),
           ...(yield* readSections(
             ref,
-            thread.worktreePath ?? project.workspaceRoot,
+            isTrackedStandIn(project)
+              ? project.workspaceRoot
+              : (thread.worktreePath ?? project.workspaceRoot),
             sections,
             includeResolved,
             cursor,
