@@ -297,24 +297,13 @@ const abbreviates = (word: string, names: ReadonlyArray<string>) => {
   return name !== undefined && names.some((option) => option.startsWith(name));
 };
 
-const RUNS_PROGRAM_OPTIONS = [
-  "exec",
-  "exec-path",
-  "upload-pack",
-  "receive-pack",
-  "config-env",
+const RUNS_PROGRAM_OPTIONS = ["exec", "exec-path", "upload-pack", "receive-pack"];
+const TAR_RUNS_PROGRAM_OPTIONS = [
+  "checkpoint-action",
+  "info-script",
+  "new-volume-script",
   "to-command",
   "use-compress-program",
-  "rsh",
-  "checkpoint-action",
-  "sendmail-cmd",
-  "cc-cmd",
-  "to-cmd",
-  "tree-filter",
-  "index-filter",
-  "msg-filter",
-  "env-filter",
-  "commit-filter",
 ];
 const FIND_RUNS_PROGRAM = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 const GIT_OPTIONS_WITH_VALUE = new Set([
@@ -344,7 +333,7 @@ const GIT_SUBCOMMAND_RUNS_PROGRAM = new Map([
 function gitRunsProgram(args: ReadonlyArray<string>): boolean {
   let index = 0;
   while (args[index]?.startsWith("-")) {
-    if (args[index]!.startsWith("-c")) return true;
+    if (args[index]!.startsWith("-c") || abbreviates(args[index]!, ["config-env"])) return true;
     index += GIT_OPTIONS_WITH_VALUE.has(args[index]!) ? 2 : 1;
   }
   const subcommand = args[index] ?? "";
@@ -362,12 +351,12 @@ function runsOtherProgram(command: ReadonlyArray<string>): boolean {
     case "git":
       return gitRunsProgram(args);
     case "rsync":
-      return args.some((arg) => /^-[A-Za-z]*e/.test(arg));
+      return args.some((arg) => /^-[A-Za-z]*e/.test(arg) || abbreviates(arg, ["rsh"]));
     case "tar":
       return args.some(
         (arg, index) =>
           (index === 0 ? /^-?[A-Za-z]*[FI]/ : /^-[A-Za-z]*[FI]/).test(arg) ||
-          abbreviates(arg, ["info-script", "new-volume-script"]),
+          abbreviates(arg, TAR_RUNS_PROGRAM_OPTIONS),
       );
     default:
       return false;
