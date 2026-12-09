@@ -1282,4 +1282,35 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
       ]);
     }).pipe(Effect.scoped),
   );
+
+  it.effect.skipIf(windowsHost)(
+    "runs agy's Auto escalations that the user's agy rules allow, rereading them each time",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        const settingsDirectory = harness.path.join(harness.home, ".gemini", "antigravity-cli");
+        const writeRules = (permissions: Record<string, ReadonlyArray<string>>) =>
+          harness.fs.writeFileString(
+            harness.path.join(settingsDirectory, "settings.json"),
+            JSON.stringify({ permissions }),
+          );
+        yield* harness.fs.makeDirectory(settingsDirectory, { recursive: true });
+        yield* writeRules({ allow: ["command(cat)"] });
+        const auto = yield* openAutoSession(harness, "auto-rules");
+
+        yield* auto.startTurn("[escalate] print my key", 1);
+        yield* auto.throughTerminal;
+        expect(yield* auto.prompts).toHaveLength(1);
+        expect(yield* auto.permissionAnswers).toEqual([
+          JSON.stringify({ outcome: "selected", optionId: "allow" }),
+        ]);
+
+        yield* writeRules({ allow: ["command(cat)"], deny: ["command(cat ~/.ssh/id_rsa)"] });
+        yield* auto.startTurn("[escalate] print my key", 2);
+        yield* auto.throughTerminal;
+        expect((yield* auto.permissionAnswers).at(-1)).toBe(
+          JSON.stringify({ outcome: "selected", optionId: "reject_once" }),
+        );
+      }).pipe(Effect.scoped),
+  );
 });

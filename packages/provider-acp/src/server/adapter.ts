@@ -618,7 +618,7 @@ export interface AcpAdapterV2Flavor {
     policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
     request: EffectAcpSchema.RequestPermissionRequest,
     sessionModeId: string | undefined,
-  ) => AcpPermissionDisposition | "deny-and-continue";
+  ) => Effect.Effect<AcpPermissionDisposition | "deny-and-continue">;
   /**
    * Sent in the same turn when a prompt ends `end_turn` after T3 answered a root-session request
    * `"deny-and-continue"`, so an agent that stops at the denial carries on without the action.
@@ -9216,7 +9216,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               ) =>
                 flavorDisposition === undefined
                   ? Effect.succeed(acpPermissionDisposition(policy, request))
-                  : Effect.map(targetRuntime.getModeState, (modeState) =>
+                  : Effect.flatMap(targetRuntime.getModeState, (modeState) =>
                       flavorDisposition(policy, request, modeState?.currentModeId),
                     );
               // Kiro leaves the kind off the permission request for a `tool_call` it already

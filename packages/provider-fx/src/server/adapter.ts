@@ -238,7 +238,8 @@ function makeFxAcpAdapterFlavor(options: FxAdapterV2Options): AcpAdapterV2Flavor
     ownedModelOptionIds: [FX_MODE_CONFIG_ID],
     lockSessionModeToPolicy: true,
     sessionModeForPolicy: fxSessionModeForPolicy,
-    permissionDisposition: fxPermissionDisposition,
+    permissionDisposition: (policy, request) =>
+      Effect.succeed(fxPermissionDisposition(policy, request)),
     extractSubagentUpdate: extractFxSubagentUpdate,
     isCancelledToolCall: fxToolCallWasCancelled,
     steersWithPrompt: fxSteersWithPrompt,

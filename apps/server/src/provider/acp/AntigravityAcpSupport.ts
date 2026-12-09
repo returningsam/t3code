@@ -37,6 +37,10 @@ import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { T3_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
 import packageJson from "../../../package.json" with { type: "json" };
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
+import {
+  antigravityCommandRulesAllow,
+  type AntigravityCommandRules,
+} from "./AntigravityCommandRules.ts";
 import { normalizeAntigravitySessionUpdate } from "./AntigravityProtocol.ts";
 
 export interface AntigravityAcpRuntimeInput extends Omit<
@@ -235,6 +239,7 @@ export function antigravityPermissionDisposition(
   session: {
     readonly modeId?: string | undefined;
     readonly autoEscalations?: "deny" | "ask" | undefined;
+    readonly commandRules?: AntigravityCommandRules | undefined;
   } = {},
 ): AcpPermissionDisposition | "deny-and-continue" {
   const disposition = acpPermissionDisposition(policy, request);
@@ -251,12 +256,17 @@ export function antigravityPermissionDisposition(
   if (policy.runtimeMode !== "auto") return disposition;
   // Native Auto asks only about what its review escalates. Without it the session runs `default`,
   // which asks about every action, so those stay the user's to answer.
-  return session.autoEscalations === "deny" &&
-    session.modeId === "auto" &&
-    unattended &&
-    disposition === "allow"
-    ? "deny-and-continue"
-    : "ask";
+  if (session.modeId !== "auto" || !unattended || disposition !== "allow") return "ask";
+  // `agy acp` never applies the user's own command rules, so its review escalates what they allow.
+  const commandLine = unknownRecord(request.toolCall.rawInput)?.CommandLine;
+  if (
+    session.commandRules !== undefined &&
+    typeof commandLine === "string" &&
+    antigravityCommandRulesAllow(session.commandRules, commandLine)
+  ) {
+    return "allow";
+  }
+  return session.autoEscalations === "deny" ? "deny-and-continue" : "ask";
 }
 
 /** The runtime mode an Antigravity session mode grants; the inverse of `antigravityPermissionMode`. */

@@ -44,6 +44,7 @@ import {
   readAntigravitySubagentTranscript,
 } from "../../provider/acp/AntigravityChildWork.ts";
 import { readAntigravityClientTextFile } from "../../provider/acp/AntigravityClientFiles.ts";
+import { readAntigravityCommandRules } from "../../provider/acp/AntigravityCommandRules.ts";
 import { watchAntigravityPromptOutcome } from "../../provider/acp/AntigravityTurnOutcome.ts";
 import {
   antigravityApprovalOptions,
@@ -129,6 +130,8 @@ export interface AntigravityAdapterV2Options {
   readonly requiresSignIn?: AcpAdapterV2Flavor["requiresSignIn"];
   /** What Auto does with an action agy's own review escalates. Defaults to asking the user. */
   readonly autoModeEscalations?: "deny" | "ask";
+  /** agy's `settings.json`, read on each escalation so Auto runs what its command rules allow. */
+  readonly commandRulesFile?: string;
 }
 
 /**
@@ -359,11 +362,21 @@ export function makeAntigravityAcpAdapterFlavor(
           request,
         }),
     },
-    permissionDisposition: (policy, request, modeId) =>
-      antigravityPermissionDisposition(policy, request, {
-        modeId,
-        autoEscalations: options.autoModeEscalations,
-      }),
+    permissionDisposition: Effect.fn("AntigravityAdapterV2.permissionDisposition")(
+      function* (policy, request, modeId) {
+        const commandRules =
+          policy.runtimeMode === "auto" && options.commandRulesFile !== undefined
+            ? yield* readAntigravityCommandRules(options.commandRulesFile).pipe(
+                Effect.provideService(FileSystem.FileSystem, options.fileSystem),
+              )
+            : undefined;
+        return antigravityPermissionDisposition(policy, request, {
+          modeId,
+          autoEscalations: options.autoModeEscalations,
+          commandRules,
+        });
+      },
+    ),
     denialContinuationPrompt: ANTIGRAVITY_DENIAL_CONTINUATION_PROMPT,
     approvalOptions: antigravityApprovalOptions,
     extractPermissionQuestion: (request) => {

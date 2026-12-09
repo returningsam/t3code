@@ -65,12 +65,34 @@ T3 Code reads agy's model quota limits and shows them in [Usage → Limits](./us
 Antigravity CLI supports interactive approval prompts and all four
 [permission modes](./permission-modes.md):
 
-- **Supervised** asks for approval before commands, edits, and tool calls that agy's rules do
-  not already allow.
+- **Supervised** asks for approval before commands, edits, and tool calls.
 - **Auto-accept edits** allows file edits and T3 Code's MCP tools, and asks for other actions.
 - **Auto** lets agy review actions and runs T3 Code's MCP tools without asking. When agy's
-  review flags an action, T3 Code denies it and the agent keeps working without it. To approve
-  those actions yourself, set **Auto mode escalations** to **Ask me** in the instance settings.
+  review flags a command that your agy allow rules cover, T3 Code runs it. When it flags
+  anything else, T3 Code denies it and the agent keeps working without it. To approve those
+  actions yourself, set **Auto mode escalations** to **Ask me** in the instance settings.
   If an account does not advertise native Auto mode, Auto falls back to Supervised approval
   prompts.
 - **Full access** allows every action without approval prompts.
+
+### Allow rules in Auto
+
+agy doesn't apply the `permissions` rules in `~/.gemini/antigravity-cli/settings.json` when
+T3 Code runs it, so its review flags commands your rules already allow. In Auto, T3 Code
+checks each flagged command against those rules itself, rereading the file every time, so an
+edit applies to the next command:
+
+- A `command(<prefix>)` allow rule covers a command whose words start with the rule's words.
+  `command(gh pr)` covers `gh pr view 12` but not `gh prx`.
+- A matching deny or ask rule wins. If your deny or ask list has a `regex:` rule, T3 Code
+  doesn't apply your allow rules at all, since it doesn't evaluate regex rules. `regex:` allow
+  rules never match.
+- Every command joined by `&&`, `||`, `;`, or `|` must match. File redirects such as
+  `> out.txt` and `2>&1` don't affect the match.
+- T3 Code matches the command inside `env`, `timeout`, `nohup`, and `nice`.
+- A command that starts with an environment assignment, such as `GH_TOKEN=x gh pr view`,
+  matches only a rule that starts with the same assignment.
+- A line never matches if it has `$(...)` or backtick substitution, process substitution,
+  braces, subshells, here-docs, or an option that runs another program, such as `git -c`.
+
+Flagged commands that don't match follow the **Auto mode escalations** setting.
