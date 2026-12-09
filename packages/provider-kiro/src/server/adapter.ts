@@ -578,7 +578,8 @@ function makeKiroAcpAdapterFlavor(options: KiroAdapterV2Options): AcpAdapterV2Fl
     // See isKiroPromptActivity: Kiro 2.27.1 can drop a cancel sent just after
     // `session/prompt` and run the turn to completion.
     cancelAfterPromptStarts: { isStart: isKiroPromptActivity, bound: KIRO_CANCEL_HOLD_BOUND },
-    permissionDisposition: kiroPermissionDisposition,
+    permissionDisposition: (policy, request) =>
+      Effect.succeed(kiroPermissionDisposition(policy, request)),
     approvalOptions: kiroApprovalOptions,
     compactSession: kiroCompactSession,
     steering: kiroSteering,

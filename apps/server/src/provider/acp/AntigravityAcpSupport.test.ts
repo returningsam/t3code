@@ -21,6 +21,7 @@ import {
   buildAntigravityPrompt,
   waitForAntigravityProfileMcpServers,
 } from "./AntigravityAcpSupport.ts";
+import { parseAntigravityCommandRules } from "./AntigravityCommandRules.ts";
 
 const modelConfig = {
   id: "model",
@@ -132,6 +133,53 @@ describe("Antigravity Auto", () => {
       ).toBe(expected);
     },
   );
+
+  it("runs escalated commands the user's agy rules allow, in Auto only", () => {
+    const commandRules = parseAntigravityCommandRules(
+      JSON.stringify({ permissions: { allow: ["command(gh pr ready)"] } }),
+    );
+    const request = (CommandLine: string): EffectAcpSchema.RequestPermissionRequest => ({
+      sessionId: "session-1",
+      toolCall: {
+        toolCallId: "call-1",
+        title: CommandLine,
+        kind: "execute",
+        rawInput: { CommandLine },
+      },
+      options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+    });
+    const allowed = request("gh pr ready 554 -R UseAllFive/model-t-retail");
+    const unlisted = request("gh pr merge 554");
+    const auto = { runtimeMode: "auto", cwd: "/workspace" } as const;
+    for (const autoEscalations of ["deny", "ask"] as const) {
+      const session = { modeId: "auto", autoEscalations, commandRules };
+      expect(antigravityPermissionDisposition(auto, allowed, session)).toBe("allow");
+      expect(antigravityPermissionDisposition(auto, unlisted, session)).toBe(
+        autoEscalations === "deny" ? "deny-and-continue" : "ask",
+      );
+      // Without native Auto every action asks, so the user answers.
+      expect(
+        antigravityPermissionDisposition(auto, allowed, { ...session, modeId: "default" }),
+      ).toBe("ask");
+      expect(
+        antigravityPermissionDisposition(
+          { ...auto, sandboxPolicy: { type: "readOnly" } },
+          allowed,
+          session,
+        ),
+      ).toBe("deny");
+      for (const runtimeMode of [
+        "approval-required",
+        "auto-accept-edits",
+        "full-access",
+      ] as const) {
+        const policy = { runtimeMode, cwd: "/workspace" };
+        expect(antigravityPermissionDisposition(policy, allowed, session)).toBe(
+          antigravityPermissionDisposition(policy, allowed, { modeId: "auto", autoEscalations }),
+        );
+      }
+    }
+  });
 
   it.each([{ type: "readOnly" }, { type: "workspaceWrite", writableRoots: [] }])(
     "keeps the $type sandbox's denials in Auto",

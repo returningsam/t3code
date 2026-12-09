@@ -21,6 +21,7 @@ import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import type { AntigravityAuth } from "../../provider/AntigravityAuth.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import { unknownRecord } from "@t3tools/provider-acp/server/clientPolicy";
 import {
   ANTIGRAVITY_DENIAL_CONTINUATION_PROMPT,
   antigravityAppendsSystemPrompt,
@@ -44,6 +45,7 @@ import {
   readAntigravitySubagentTranscript,
 } from "../../provider/acp/AntigravityChildWork.ts";
 import { readAntigravityClientTextFile } from "../../provider/acp/AntigravityClientFiles.ts";
+import { readAntigravityCommandRules } from "../../provider/acp/AntigravityCommandRules.ts";
 import { watchAntigravityPromptOutcome } from "../../provider/acp/AntigravityTurnOutcome.ts";
 import {
   antigravityApprovalOptions,
@@ -129,6 +131,8 @@ export interface AntigravityAdapterV2Options {
   readonly requiresSignIn?: AcpAdapterV2Flavor["requiresSignIn"];
   /** What Auto does with an action agy's own review escalates. Defaults to asking the user. */
   readonly autoModeEscalations?: "deny" | "ask";
+  /** agy's `settings.json`, read on each escalation so Auto runs what its command rules allow. */
+  readonly commandRulesFile?: string;
 }
 
 /**
@@ -359,11 +363,21 @@ export function makeAntigravityAcpAdapterFlavor(
           request,
         }),
     },
-    permissionDisposition: (policy, request, modeId) =>
-      antigravityPermissionDisposition(policy, request, {
-        modeId,
-        autoEscalations: options.autoModeEscalations,
-      }),
+    permissionDisposition: (policy, request, modeId) => {
+      const session = { modeId, autoEscalations: options.autoModeEscalations };
+      const { commandRulesFile } = options;
+      return policy.runtimeMode === "auto" &&
+        modeId === "auto" &&
+        commandRulesFile !== undefined &&
+        typeof unknownRecord(request.toolCall.rawInput)?.CommandLine === "string"
+        ? readAntigravityCommandRules(commandRulesFile).pipe(
+            Effect.provideService(FileSystem.FileSystem, options.fileSystem),
+            Effect.map((commandRules) =>
+              antigravityPermissionDisposition(policy, request, { ...session, commandRules }),
+            ),
+          )
+        : Effect.succeed(antigravityPermissionDisposition(policy, request, session));
+    },
     denialContinuationPrompt: ANTIGRAVITY_DENIAL_CONTINUATION_PROMPT,
     approvalOptions: antigravityApprovalOptions,
     extractPermissionQuestion: (request) => {

@@ -296,6 +296,9 @@ export const AntigravityCliDriver = makeAntigravityCliDriver<
             }),
       requiresSignIn: isSignedOutCause,
       autoModeEscalations: settings.autoModeEscalations,
+      ...(profileDirectory === undefined
+        ? {}
+        : { commandRulesFile: path.join(profileDirectory, "antigravity-cli", "settings.json") }),
       continuationRequests,
       nativeLogging: (threadId) =>
         makeNativeLogger({

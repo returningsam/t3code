@@ -618,7 +618,7 @@ export interface AcpAdapterV2Flavor {
     policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
     request: EffectAcpSchema.RequestPermissionRequest,
     sessionModeId: string | undefined,
-  ) => AcpPermissionDisposition | "deny-and-continue";
+  ) => Effect.Effect<AcpPermissionDisposition | "deny-and-continue">;
   /**
    * Sent in the same turn when a prompt ends `end_turn` after T3 answered a root-session request
    * `"deny-and-continue"`, so an agent that stops at the denial carries on without the action.
@@ -9216,7 +9216,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               ) =>
                 flavorDisposition === undefined
                   ? Effect.succeed(acpPermissionDisposition(policy, request))
-                  : Effect.map(targetRuntime.getModeState, (modeState) =>
+                  : Effect.flatMap(targetRuntime.getModeState, (modeState) =>
                       flavorDisposition(policy, request, modeState?.currentModeId),
                     );
               // Kiro leaves the kind off the permission request for a `tool_call` it already
@@ -9258,6 +9258,19 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       rootSession ? context?.tools.get(params.toolCall.toolCallId) : undefined,
                     ),
                   );
+                  // A flavor may read files to decide, and a Stop that restarts the runtime does
+                  // not wait for this callback, so the turn may have ended meanwhile.
+                  if (
+                    (yield* Ref.get(stoppedRunQuarantine)) ||
+                    context?.interrupted === true ||
+                    context?.finalized === true ||
+                    (yield* Ref.get(activeTurn)) !== context
+                  ) {
+                    return {
+                      _tag: "Immediate" as const,
+                      response: { outcome: { outcome: "cancelled" } } as const,
+                    };
+                  }
                   // Only a settling prompt sends the continuation, so a root-session request
                   // with no prompt open (a wake, or work after the prompt settled) still asks.
                   const promptOpen =
