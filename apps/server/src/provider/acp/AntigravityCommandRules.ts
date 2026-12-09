@@ -3,20 +3,19 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-/** The `permissions` command rules from agy's `settings.json`, as words to prefix-match. */
+/** The `permissions` command rules from agy's `settings.json`. */
 export interface AntigravityCommandRules {
+  /** The words each `command(...)` allow rule's command must start with. */
   readonly allow: ReadonlyArray<ReadonlyArray<string>>;
-  readonly allowAll: boolean;
-  /** Deny and ask rules. agy ranks both above allow. */
-  readonly block: ReadonlyArray<ReadonlyArray<string>>;
-  /** A deny or ask rule T3 cannot evaluate, such as `regex:`, blocks every command. */
+  /** Programs a deny or ask rule names. agy ranks both above allow. */
+  readonly blockedPrograms: ReadonlySet<string>;
+  /** A deny or ask rule T3 cannot read, such as `regex:`, blocks every command. */
   readonly blockAll: boolean;
 }
 
 export const NO_ANTIGRAVITY_COMMAND_RULES: AntigravityCommandRules = {
   allow: [],
-  allowAll: false,
-  block: [],
+  blockedPrograms: new Set(),
   blockAll: false,
 };
 
@@ -39,15 +38,15 @@ interface SimpleCommand {
   readonly redirects: number;
 }
 
-const plainDollar = (next: string | undefined, quoted: boolean) =>
-  next === undefined || /[A-Za-z_\s]/.test(next) || (quoted ? next === '"' : /[;|&<>]/.test(next));
+const CONTROL_CHARACTER = /[\x00-\x08\x0b-\x1f\x7f]/;
 
 /**
  * Splits a POSIX command line into its simple commands at `;`, newlines, `&&`, `||`, and `|`.
- * Undefined for anything that can run a command its words don't show, such as substitution,
- * subshells, braces, and here-docs, or that this reader doesn't follow.
+ * Undefined for anything that can run or read something its words don't show: expansions,
+ * globs, subshells, braces, here-docs, input redirects, and output to anything but /dev/null.
  */
 function splitCommandLine(line: string): ReadonlyArray<SimpleCommand> | undefined {
+  if (CONTROL_CHARACTER.test(line)) return undefined;
   const commands: Array<SimpleCommand> = [];
   let words: Array<string> = [];
   let redirects = 0;
@@ -60,7 +59,7 @@ function splitCommandLine(line: string): ReadonlyArray<SimpleCommand> | undefine
   const endWord = () => {
     if (!inWord) return true;
     if (redirectTarget) {
-      if (/^\/dev\/(?:tcp|udp)\//.test(word)) return false;
+      if (word !== "/dev/null") return false;
       redirectTarget = false;
     } else {
       words.push(word);
@@ -93,7 +92,7 @@ function splitCommandLine(line: string): ReadonlyArray<SimpleCommand> | undefine
       let cursor = index + 1;
       for (;;) {
         const inner = line[cursor];
-        if (inner === undefined || inner === "`") return undefined;
+        if (inner === undefined || inner === "`" || inner === "$") return undefined;
         if (inner === '"') break;
         const escaped = line[cursor + 1];
         if (inner === "\\" && escaped !== undefined && '$`"\\\n'.includes(escaped)) {
@@ -101,7 +100,6 @@ function splitCommandLine(line: string): ReadonlyArray<SimpleCommand> | undefine
           cursor += 2;
           continue;
         }
-        if (inner === "$" && !plainDollar(escaped, true)) return undefined;
         word += inner;
         cursor += 1;
       }
@@ -114,10 +112,6 @@ function splitCommandLine(line: string): ReadonlyArray<SimpleCommand> | undefine
         inWord = quoted = true;
       }
       index += 1;
-    } else if (char === "$") {
-      if (!plainDollar(next, false)) return undefined;
-      word += char;
-      inWord = true;
     } else if (char === " " || char === "\t") {
       if (!endWord()) return undefined;
     } else if (char === "\n" || char === ";") {
@@ -127,33 +121,34 @@ function splitCommandLine(line: string): ReadonlyArray<SimpleCommand> | undefine
       index += 1;
     } else if (char === "|" && next !== "&") {
       if (!endCommand(char)) return undefined;
-    } else if (char === "<" || char === ">" || (char === "&" && next === ">")) {
+    } else if (char === ">" || (char === "&" && next === ">")) {
       if (redirectTarget) return undefined;
-      if (char !== "&" && inWord && !quoted && /^\d+$/.test(word)) {
+      if (char === ">" && inWord && !quoted && /^\d+$/.test(word)) {
         word = "";
         inWord = false;
       } else if (!endWord()) {
         return undefined;
       }
       let cursor = char === "&" ? index + 1 : index;
-      const append = line[cursor] === ">" && line[cursor + 1] === ">";
+      const append = line[cursor + 1] === ">";
       if (append) cursor += 1;
       const following = line[cursor + 1];
-      if (following !== undefined && "<>|(".includes(following)) return undefined;
       if (following === "&") {
         if (char === "&" || append) return undefined;
         const descriptor = /^(?:\d+|-)/.exec(line.slice(cursor + 2))?.[0];
         const end = cursor + 2 + (descriptor?.length ?? 0);
-        if (descriptor === undefined || !/^(?:[\s;|&<>]|$)/.test(line.slice(end, end + 1))) {
+        if (descriptor === undefined || !/^(?:[ \t\n;|&>]|$)/.test(line.slice(end, end + 1))) {
           return undefined;
         }
         index = end - 1;
+      } else if (following !== undefined && "<>|(!".includes(following)) {
+        return undefined;
       } else {
         redirectTarget = true;
         index = cursor;
       }
       redirects += 1;
-    } else if ("`(){}&|\r".includes(char) || (char === "#" && !inWord)) {
+    } else if ("`$(){}&|<*?[".includes(char) || (char === "#" && !inWord)) {
       return undefined;
     } else {
       word += char;
@@ -175,32 +170,34 @@ function ruleWords(target: string): ReadonlyArray<string> | undefined {
   return commands?.length === 1 && commands[0]!.redirects === 0 ? commands[0]!.words : undefined;
 }
 
+const programName = (word: string) => word.slice(word.lastIndexOf("/") + 1);
+
 /** Reads agy's `settings.json` text. Malformed settings have no rules. */
 export function parseAntigravityCommandRules(settingsJson: string): AntigravityCommandRules {
   const permissions = Option.getOrUndefined(decodeAgySettings(settingsJson))?.permissions;
   if (permissions === undefined) return NO_ANTIGRAVITY_COMMAND_RULES;
   const allow: Array<ReadonlyArray<string>> = [];
-  const block: Array<ReadonlyArray<string>> = [];
-  let allowAll = false;
-  let blockAll = false;
   for (const entry of permissions.allow ?? []) {
     const target = /^command\((.*)\)$/s.exec(entry.trim())?.[1]?.trim();
-    if (target === "*") {
-      allowAll = true;
-    } else if (target !== undefined && !target.startsWith("regex:")) {
-      const words = ruleWords(target);
-      if (words !== undefined) allow.push(words);
-    }
+    const words =
+      target === undefined || target.startsWith("regex:") ? undefined : ruleWords(target);
+    if (words !== undefined) allow.push(words);
   }
+  const blockedPrograms = new Set<string>();
+  let blockAll = false;
   // agy also refuses unsandboxed runs its `unsandboxed(...)` deny and ask rules cover.
   for (const entry of [...(permissions.deny ?? []), ...(permissions.ask ?? [])]) {
-    const target = /^(?:command|unsandboxed)\((.*)\)$/s.exec(entry.trim())?.[1]?.trim();
-    if (target === undefined) continue;
-    const words = target === "*" || target.startsWith("regex:") ? undefined : ruleWords(target);
-    if (words === undefined) blockAll = true;
-    else block.push(words);
+    const rule = entry.trim();
+    if (rule !== "*" && !/^(?:command|unsandboxed)\b/.test(rule)) continue;
+    const target = /^(?:command|unsandboxed)\((.*)\)$/s.exec(rule)?.[1]?.trim();
+    const program =
+      target === undefined || target.startsWith("regex:") || /[*?[]/.test(target)
+        ? undefined
+        : ruleWords(target)?.[0];
+    if (program === undefined) blockAll = true;
+    else blockedPrograms.add(programName(program));
   }
-  return { allow, allowAll, block, blockAll };
+  return { allow, blockedPrograms, blockAll };
 }
 
 /** A missing or unreadable file has no rules. */
@@ -217,12 +214,17 @@ export const readAntigravityCommandRules = Effect.fn("readAntigravityCommandRule
 const WRAPPERS = new Set(["env", "nice", "nohup", "timeout"]);
 const NICE_ADJUSTMENT = /^(?:-n|--adjustment=|-)[+-]?\d+$/;
 const TIMEOUT_DURATION = /^\d+(?:\.\d+)?[smhd]?$/;
+const ASSIGNMENT = /^[^= \t\n]+=/;
+const LOCALE_ASSIGNMENT = /^(?:LANG|LC_[A-Z]+)=/;
 
 /** The command a wrapper runs, or undefined when the wrapper's options aren't ones it knows. */
-function unwrap(words: ReadonlyArray<string>): ReadonlyArray<string> | undefined {
+function unwrap(
+  words: ReadonlyArray<string>,
+  skipAssignments: boolean,
+): ReadonlyArray<string> | undefined {
   let index = 1;
   const at = (offset = 0) => words[index + offset] ?? "";
-  switch (words[0]) {
+  switch (programName(words[0] ?? "")) {
     case "env":
       for (;;) {
         if (["-", "-i", "--ignore-environment"].includes(at()) || /^--unset=./.test(at())) {
@@ -233,6 +235,7 @@ function unwrap(words: ReadonlyArray<string>): ReadonlyArray<string> | undefined
           break;
         }
       }
+      if (skipAssignments) while (at().includes("=")) index += 1;
       break;
     case "nice":
       if (at() === "-n" && /^[+-]?\d+$/.test(at(1))) index += 2;
@@ -258,31 +261,62 @@ function unwrap(words: ReadonlyArray<string>): ReadonlyArray<string> | undefined
   return inner.length > 0 && !inner[0]!.startsWith("-") ? inner : undefined;
 }
 
-function innerCommand(words: ReadonlyArray<string>): ReadonlyArray<string> | undefined {
-  let command: ReadonlyArray<string> | undefined = words;
-  while (command !== undefined && WRAPPERS.has(command[0]!)) command = unwrap(command);
-  return command;
-}
-
-function withoutAssignments(words: ReadonlyArray<string>): ReadonlyArray<string> {
-  const start = words.findIndex((word) => !/^[A-Za-z_]\w*=/.test(word));
+function dropLeading(words: ReadonlyArray<string>, pattern: RegExp): ReadonlyArray<string> {
+  const start = words.findIndex((word) => !pattern.test(word));
   return start < 0 ? [] : words.slice(start);
 }
 
-/** Every reading a deny rule might name: as written, without leading assignments, unwrapped. */
-function commandForms(words: ReadonlyArray<string>): ReadonlyArray<ReadonlyArray<string>> {
-  const forms: Array<ReadonlyArray<string>> = [];
-  let command: ReadonlyArray<string> | undefined = words;
-  while (command !== undefined) {
-    const bare = withoutAssignments(command);
-    forms.push(command, bare);
-    command = WRAPPERS.has(bare[0] ?? "") ? unwrap(bare) : undefined;
+/** The command allow rules see: locale assignments and transparent wrappers removed. */
+function allowedCommand(words: ReadonlyArray<string>): ReadonlyArray<string> | undefined {
+  let command: ReadonlyArray<string> | undefined = dropLeading(words, LOCALE_ASSIGNMENT);
+  while (command !== undefined && WRAPPERS.has(command[0] ?? "")) {
+    const inner: ReadonlyArray<string> | undefined = unwrap(command, false);
+    command = inner === undefined ? undefined : dropLeading(inner, LOCALE_ASSIGNMENT);
   }
-  return forms;
+  return command;
 }
 
-const RUNS_PROGRAM_OPTION =
-  /^(?:--(?:exec|exec-path|upload-pack|receive-pack|config-env|to-command|use-compress-program|rsh|checkpoint-action)(?:=|$)|-(?:exec|execdir|ok|okdir)$)/;
+/** Every program the command runs, wrappers included, by basename. */
+function programsOf(words: ReadonlyArray<string>): ReadonlyArray<string> {
+  const programs: Array<string> = [];
+  let command: ReadonlyArray<string> | undefined = dropLeading(words, ASSIGNMENT);
+  while (command !== undefined && command.length > 0) {
+    const program = programName(command[0]!);
+    programs.push(program);
+    const inner: ReadonlyArray<string> | undefined = WRAPPERS.has(program)
+      ? unwrap(command, true)
+      : undefined;
+    command = inner === undefined ? undefined : dropLeading(inner, ASSIGNMENT);
+  }
+  return programs;
+}
+
+/** Whether `--name` or an unambiguous abbreviation of it, as getopt accepts, is one of `names`. */
+const abbreviates = (word: string, names: ReadonlyArray<string>) => {
+  const name = /^--([^=]{2,})/.exec(word)?.[1];
+  return name !== undefined && names.some((option) => option.startsWith(name));
+};
+
+const RUNS_PROGRAM_OPTIONS = [
+  "exec",
+  "exec-path",
+  "upload-pack",
+  "receive-pack",
+  "config-env",
+  "to-command",
+  "use-compress-program",
+  "rsh",
+  "checkpoint-action",
+  "sendmail-cmd",
+  "cc-cmd",
+  "to-cmd",
+  "tree-filter",
+  "index-filter",
+  "msg-filter",
+  "env-filter",
+  "commit-filter",
+];
+const FIND_RUNS_PROGRAM = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 const GIT_OPTIONS_WITH_VALUE = new Set([
   "-C",
   "--git-dir",
@@ -291,51 +325,87 @@ const GIT_OPTIONS_WITH_VALUE = new Set([
   "--super-prefix",
   "--attr-source",
 ]);
+const GIT_SUBCOMMANDS_RUNNING_PROGRAMS = new Set([
+  "bisect",
+  "config",
+  "filter-branch",
+  "hook",
+  "instaweb",
+  "send-email",
+  "submodule",
+]);
 const GIT_SUBCOMMAND_RUNS_PROGRAM = new Map([
-  ["clone", /^(?:-[A-Za-z]*[cu]|--config(?:=|$))/],
-  ["difftool", /^(?:-[A-Za-z]*x|--extcmd(?:=|$))/],
-  ["ls-remote", /^-[A-Za-z]*u/],
-  ["rebase", /^-[A-Za-z]*x/],
+  ["clone", (arg: string) => /^-[A-Za-z]*[cu]/.test(arg) || abbreviates(arg, ["config"])],
+  ["difftool", (arg: string) => /^-[A-Za-z]*x/.test(arg) || abbreviates(arg, ["extcmd"])],
+  ["ls-remote", (arg: string) => /^-[A-Za-z]*u/.test(arg)],
+  ["rebase", (arg: string) => /^-[A-Za-z]*x/.test(arg)],
 ]);
 
-function gitRunsProgram(words: ReadonlyArray<string>): boolean {
-  if (words[0] !== "git") return false;
-  let index = 1;
-  while (words[index]?.startsWith("-")) {
-    if (words[index]!.startsWith("-c")) return true;
-    index += GIT_OPTIONS_WITH_VALUE.has(words[index]!) ? 2 : 1;
+function gitRunsProgram(args: ReadonlyArray<string>): boolean {
+  let index = 0;
+  while (args[index]?.startsWith("-")) {
+    if (args[index]!.startsWith("-c")) return true;
+    index += GIT_OPTIONS_WITH_VALUE.has(args[index]!) ? 2 : 1;
   }
-  const option = GIT_SUBCOMMAND_RUNS_PROGRAM.get(words[index] ?? "");
-  return option !== undefined && words.slice(index + 1).some((word) => option.test(word));
+  const subcommand = args[index] ?? "";
+  const runsProgram = GIT_SUBCOMMAND_RUNS_PROGRAM.get(subcommand);
+  return (
+    GIT_SUBCOMMANDS_RUNNING_PROGRAMS.has(subcommand) ||
+    (runsProgram !== undefined && args.slice(index + 1).some(runsProgram))
+  );
+}
+
+/** Options that make an allowed program run another one the line doesn't name. */
+function runsOtherProgram(command: ReadonlyArray<string>): boolean {
+  const args = command.slice(1);
+  switch (programName(command[0] ?? "")) {
+    case "git":
+      return gitRunsProgram(args);
+    case "rsync":
+      return args.some((arg) => /^-[A-Za-z]*e/.test(arg));
+    case "tar":
+      return args.some(
+        (arg, index) =>
+          (index === 0 ? /^-?[A-Za-z]*[FI]/ : /^-[A-Za-z]*[FI]/).test(arg) ||
+          abbreviates(arg, ["info-script", "new-volume-script"]),
+      );
+    default:
+      return false;
+  }
 }
 
 const startsWithWords = (words: ReadonlyArray<string>, prefix: ReadonlyArray<string>) =>
   prefix.length <= words.length && prefix.every((word, index) => words[index] === word);
 
+function commandAllowed(rules: AntigravityCommandRules, words: ReadonlyArray<string>): boolean {
+  if (programsOf(words).some((program) => rules.blockedPrograms.has(program))) return false;
+  if (
+    words.some((word) => FIND_RUNS_PROGRAM.has(word) || abbreviates(word, RUNS_PROGRAM_OPTIONS))
+  ) {
+    return false;
+  }
+  if (words.length === 2 && words[0] === "cd" && !words[1]!.startsWith("-")) return true;
+  const command = allowedCommand(words);
+  return (
+    command !== undefined &&
+    !runsOtherProgram(dropLeading(command, ASSIGNMENT)) &&
+    rules.allow.some((rule) => startsWithWords(command, rule))
+  );
+}
+
 /**
- * Whether agy's rules allow every command in the line: each one, after transparent wrappers,
- * starts with the words of an allow rule, and no deny or ask rule names it. Leading `NAME=value`
- * assignments stay part of the command, so only a rule that starts with them allows it.
+ * Whether agy's rules allow every command in the line. Each command, after `cd <dir>`, locale
+ * variables, and transparent wrappers, starts with the words of an allow rule, and no deny or
+ * ask rule names its program. Other leading `NAME=value` assignments stay part of the command,
+ * so only a rule that starts with them allows it.
  */
 export function antigravityCommandRulesAllow(
   rules: AntigravityCommandRules,
   commandLine: string,
 ): boolean {
-  if (rules.blockAll || (!rules.allowAll && rules.allow.length === 0)) return false;
+  if (rules.blockAll || rules.allow.length === 0) return false;
+  // T3's copy of a long tracked command ends in this marker instead of the rest of the line.
+  if (commandLine.includes("[Command truncated]")) return false;
   const commands = splitCommandLine(commandLine);
-  return (
-    commands !== undefined &&
-    commands.every(({ words }) => {
-      const command = innerCommand(words);
-      const forms = commandForms(words);
-      return (
-        command !== undefined &&
-        !words.some((word) => RUNS_PROGRAM_OPTION.test(word)) &&
-        !forms.some(
-          (form) => gitRunsProgram(form) || rules.block.some((rule) => startsWithWords(form, rule)),
-        ) &&
-        (rules.allowAll || rules.allow.some((rule) => startsWithWords(command, rule)))
-      );
-    })
-  );
+  return commands !== undefined && commands.every(({ words }) => commandAllowed(rules, words));
 }

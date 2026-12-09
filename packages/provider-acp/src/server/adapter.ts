@@ -9258,6 +9258,19 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       rootSession ? context?.tools.get(params.toolCall.toolCallId) : undefined,
                     ),
                   );
+                  // A flavor may read files to decide, and a Stop that restarts the runtime does
+                  // not wait for this callback, so the turn may have ended meanwhile.
+                  if (
+                    (yield* Ref.get(stoppedRunQuarantine)) ||
+                    context?.interrupted === true ||
+                    context?.finalized === true ||
+                    (yield* Ref.get(activeTurn)) !== context
+                  ) {
+                    return {
+                      _tag: "Immediate" as const,
+                      response: { outcome: { outcome: "cancelled" } } as const,
+                    };
+                  }
                   // Only a settling prompt sends the continuation, so a root-session request
                   // with no prompt open (a wake, or work after the prompt settled) still asks.
                   const promptOpen =

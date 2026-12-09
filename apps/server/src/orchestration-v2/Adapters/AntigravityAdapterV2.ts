@@ -21,6 +21,7 @@ import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import type { AntigravityAuth } from "../../provider/AntigravityAuth.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import { unknownRecord } from "@t3tools/provider-acp/server/clientPolicy";
 import {
   ANTIGRAVITY_DENIAL_CONTINUATION_PROMPT,
   antigravityAppendsSystemPrompt,
@@ -362,21 +363,21 @@ export function makeAntigravityAcpAdapterFlavor(
           request,
         }),
     },
-    permissionDisposition: Effect.fn("AntigravityAdapterV2.permissionDisposition")(
-      function* (policy, request, modeId) {
-        const commandRules =
-          policy.runtimeMode === "auto" && options.commandRulesFile !== undefined
-            ? yield* readAntigravityCommandRules(options.commandRulesFile).pipe(
-                Effect.provideService(FileSystem.FileSystem, options.fileSystem),
-              )
-            : undefined;
-        return antigravityPermissionDisposition(policy, request, {
-          modeId,
-          autoEscalations: options.autoModeEscalations,
-          commandRules,
-        });
-      },
-    ),
+    permissionDisposition: (policy, request, modeId) => {
+      const session = { modeId, autoEscalations: options.autoModeEscalations };
+      const { commandRulesFile } = options;
+      return policy.runtimeMode === "auto" &&
+        modeId === "auto" &&
+        commandRulesFile !== undefined &&
+        typeof unknownRecord(request.toolCall.rawInput)?.CommandLine === "string"
+        ? readAntigravityCommandRules(commandRulesFile).pipe(
+            Effect.provideService(FileSystem.FileSystem, options.fileSystem),
+            Effect.map((commandRules) =>
+              antigravityPermissionDisposition(policy, request, { ...session, commandRules }),
+            ),
+          )
+        : Effect.succeed(antigravityPermissionDisposition(policy, request, session));
+    },
     denialContinuationPrompt: ANTIGRAVITY_DENIAL_CONTINUATION_PROMPT,
     approvalOptions: antigravityApprovalOptions,
     extractPermissionQuestion: (request) => {

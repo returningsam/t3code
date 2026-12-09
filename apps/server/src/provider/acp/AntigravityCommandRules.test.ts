@@ -17,13 +17,14 @@ const rules = parseAntigravityCommandRules(
       "command(ls)",
       "command(echo)",
       "command(find)",
+      "command(tar)",
+      "command(rsync)",
       "command(npm test)",
       "command(GH_HOST=example.com gh)",
       "command(regex:rm .*)",
+      "command(*)",
       "read(*)",
     ],
-    deny: ["command(git push)"],
-    ask: ["command(gh pr merge)"],
   }),
 );
 
@@ -35,56 +36,76 @@ describe("antigravityCommandRulesAllow", () => {
     [`gh "pr" 'view' 12`, true],
     ["ls -la && git status; echo done", true],
     ["ls\ngit status\n", true],
-    ["ls && curl https://example.com", false],
-    ["git log --oneline | head -5", false],
-    ["git log | echo", true],
-    ["npm test > out.txt 2>&1 < in.txt", true],
-    ["npm test >/dev/tcp/example.com/80", false],
-    ["timeout -s KILL 30s npm test", true],
-    ["nice -n 5 nohup env -i git status", true],
-    ["timeout --bogus 30 npm test", false],
-    ["env -S 'git status'", false],
+    ["cd main && gh pr ready 1", true],
+    ["LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 gh pr ready 554 -R o/r", true],
     ["GH_TOKEN=x gh pr view", false],
     ["env GH_TOKEN=x gh pr view", false],
     ["GH_HOST=example.com gh pr view", true],
-    [`echo "$HOME" $PATH`, true],
-    ['echo "${HOME}"', false],
-    ["git log $(whoami)", false],
+    ["git log | echo", true],
+    ["git log --oneline | head -5", false],
+    ["npm test >/dev/null 2>&1", true],
+    ["npm test > out.txt", false],
+    ["npm test < in.txt", false],
+    ["2>! gh 2>! pr 2>! ready id", false],
+    ["echo '...' > ~/.gemini/antigravity-cli/settings.json", false],
+    ["timeout -s KILL 30s npm test", true],
+    ["nice -n 5 nohup env -i git status", true],
+    ["timeout --bogus 30 npm test", false],
+    ['echo "$HOME"', false],
+    ["git $_X -c core.pager=sh log", false],
+    ["git $_X push", false],
     ["git log `whoami`", false],
-    ['echo "`whoami`"', false],
-    ["echo <(ls)", false],
+    ["ls *.ts", false],
+    ['ls "*.ts"', true],
     ["echo {a,b}", false],
     ["(git status)", false],
-    ["{ git status; }", false],
-    ["echo <<EOF\nhi\nEOF", false],
     ["echo 'unbalanced", false],
     ["ls &", false],
     ["ls &&", false],
-    ["ls; ; ls", false],
+    ["echo hi\u0007", false],
+    ["echo ok '[Command truncated]'", false],
     ["git -c core.pager=sh log", false],
     ["git -C repo status", true],
     ["git switch -c topic", true],
-    ["git clone -c core.sshCommand=sh https://example.com/repo", false],
-    ["git log --exec-path=/tmp", false],
+    ["git clone --conf core.sshCommand=sh https://example.com/repo", false],
+    ["git push --rece=sh origin", false],
+    ["git config alias.x '!sh'", false],
     ["find . -exec rm x \\;", false],
-    ["git push origin main", false],
-    ["env git push origin main", false],
-    ["gh pr merge 12", false],
+    ["tar -czf out.tar src", true],
+    ["tar -xIzf out.tar", false],
+    ["tar xIf out.tar", false],
+    ["rsync -avze ssh src host:dst", false],
     ["rm -rf build", false],
+    ["vim notes.txt", false],
   ])("%j → %s", (commandLine, allowed) => {
     expect(antigravityCommandRulesAllow(rules, commandLine)).toBe(allowed);
   });
 
-  it("applies wildcard rules and refuses every command for a deny rule it cannot read", () => {
-    const allowAll = parseAntigravityCommandRules(settings({ allow: ["command(*)"] }));
-    expect(antigravityCommandRulesAllow(allowAll, "curl https://example.com | jq .")).toBe(true);
-    expect(antigravityCommandRulesAllow(allowAll, "curl $(whoami)")).toBe(false);
-    for (const deny of ["command(regex:git push.*)", "command(*)", "unsandboxed(curl | sh)"]) {
-      const blocked = parseAntigravityCommandRules(
-        settings({ allow: ["command(git)"], deny: [deny] }),
-      );
-      expect(antigravityCommandRulesAllow(blocked, "git status")).toBe(false);
-    }
+  it("refuses every command of a program a deny or ask rule names", () => {
+    const denied = parseAntigravityCommandRules(
+      settings({ allow: ["command(git)", "command(gh)"], deny: ["command(git push --force)"] }),
+    );
+    expect(antigravityCommandRulesAllow(denied, "gh pr view 1")).toBe(true);
+    expect(antigravityCommandRulesAllow(denied, "git -C . push")).toBe(false);
+    expect(antigravityCommandRulesAllow(denied, "env FOO+=bar /usr/bin/git status")).toBe(false);
+    const asked = parseAntigravityCommandRules(
+      settings({ allow: ["command(gh)"], ask: ["command(gh pr merge)"] }),
+    );
+    expect(antigravityCommandRulesAllow(asked, "gh pr view 1")).toBe(false);
+  });
+
+  it.each([
+    "command(regex:git push.*)",
+    "command(*)",
+    "command(rm -rf *)",
+    "unsandboxed(curl | sh)",
+    "*",
+    "command",
+  ])("refuses every command for the unreadable deny rule %j", (deny) => {
+    const blocked = parseAntigravityCommandRules(
+      settings({ allow: ["command(git)"], deny: [deny] }),
+    );
+    expect(antigravityCommandRulesAllow(blocked, "git status")).toBe(false);
   });
 
   it.each([

@@ -80,19 +80,24 @@ Antigravity CLI supports interactive approval prompts and all four
 agy doesn't apply the `permissions` rules in `~/.gemini/antigravity-cli/settings.json` when
 T3 Code runs it, so its review flags commands your rules already allow. In Auto, T3 Code
 checks each flagged command against those rules itself, rereading the file every time, so an
-edit applies to the next command:
+edit applies to the next command. It reads only that global file, not per-project agy
+settings.
 
 - A `command(<prefix>)` allow rule covers a command whose words start with the rule's words.
-  `command(gh pr)` covers `gh pr view 12` but not `gh prx`.
-- A matching deny or ask rule wins. If your deny or ask list has a `regex:` rule, T3 Code
-  doesn't apply your allow rules at all, since it doesn't evaluate regex rules. `regex:` allow
-  rules never match.
-- Every command joined by `&&`, `||`, `;`, or `|` must match. File redirects such as
-  `> out.txt` and `2>&1` don't affect the match.
-- T3 Code matches the command inside `env`, `timeout`, `nohup`, and `nice`.
-- A command that starts with an environment assignment, such as `GH_TOKEN=x gh pr view`,
+  `command(gh pr)` covers `gh pr view 12` but not `gh prx`. `command(*)` and `regex:` allow
+  rules are ignored.
+- A deny or ask rule for a program stops T3 Code from running any command of that program.
+  `command(git push --force)` in your deny list means no flagged `git` command runs. If T3
+  Code can't read a deny or ask rule, such as a `regex:` rule or one with `*`, it doesn't
+  apply your allow rules at all.
+- Every command joined by `&&`, `||`, `;`, or `|` must match. `cd <dir>` and leading `LANG`
+  or `LC_*` variables are accepted without a rule, and T3 Code matches the command inside
+  `env`, `timeout`, `nohup`, and `nice`.
+- A command that starts with another environment assignment, such as `GH_TOKEN=x gh pr view`,
   matches only a rule that starts with the same assignment.
-- A line never matches if it has `$(...)` or backtick substitution, process substitution,
-  braces, subshells, here-docs, or an option that runs another program, such as `git -c`.
+- A line never matches if it uses `$` expansion, backticks, globs such as `*.ts`, braces,
+  subshells, input redirects, or output redirects to anything but `/dev/null`. `2>&1` is fine.
+  Options that run another program, such as `git -c` or `--exec`, also never match, and
+  neither do abbreviations of those options.
 
 Flagged commands that don't match follow the **Auto mode escalations** setting.
