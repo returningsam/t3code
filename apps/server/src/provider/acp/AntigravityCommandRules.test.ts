@@ -90,17 +90,73 @@ describe("antigravityCommandRulesAllow", () => {
     expect(antigravityCommandRulesAllow(rules, commandLine)).toBe(allowed);
   });
 
+  const pushRules = parseAntigravityCommandRules(
+    settings({
+      allow: ["command(git push)", "command(printf)", "command(GIT_SSH=/bin/ssh git push)"],
+    }),
+  );
+  const lock = "lockf -k /tmp/heavy-jobs.lock";
+  it.each([
+    ["wt heavy -- git -C /repo/main push origin HEAD:topic", true],
+    ["wt heavy git push", true],
+    ["wt heavy --fg -- nice -n 5 git push", true],
+    [`${lock} env HEAVY_JOBS_LOCKED=1 VITEST_MAX_WORKERS=2 git push origin HEAD:topic`, true],
+    [`${lock} env HEAVY_JOBS_LOCKED=1 wt heavy -- git push`, true],
+    ["wt heavy", false],
+    ["wt heavy --bogus -- git push", false],
+    ["wt heavy -- rm -rf x", false],
+    ["wt heavy -- zsh script.sh", false],
+    ["wt heavy -- zsh -c 'git push'", false],
+    ["wt heavy -- git push > out.txt", false],
+    ["wt new -- git push", false],
+    ["./wt heavy -- git push", false],
+    ["lockf /tmp/heavy-jobs.lock git push", false],
+    ["lockf -k /tmp/other.lock git push", false],
+    [`${lock} rm -rf x`, false],
+    [`${lock} env HEAVY_JOBS_LOCKED=x git push`, false],
+    [`${lock} env VITEST_MAX_WORKERS= git push`, false],
+    [`${lock} env VITEST_MAX_WORKERS=2 GIT_SSH_COMMAND=sh git push`, false],
+    ["wt heavy -- LANG=/evil git push", false],
+    ["wt heavy -- GIT_SSH=/bin/ssh git push", false],
+    ["wt heavy --fg -- printf %d 'path[$(sh)]'", false],
+    ["LANG='path[$(sh)]' wt heavy --fg -- printf %d LANG", false],
+    ["'LANG=/evil' git push", false],
+    ["git -C a -C b push", true],
+    ["git -C repo status", false],
+    ["git -C repo", false],
+    ["git -C push", false],
+    ["git -C repo -c core.sshCommand=y push", false],
+    ["git -c core.sshCommand=y -C repo push", false],
+    ["git -C repo --config-env=core.sshCommand=Y push", false],
+    ["git -C repo --exec-path=/evil push", false],
+    ["git -C repo --git-dir=/evil push", false],
+    ["git -C repo --work-tree /evil push", false],
+  ])("with narrow rules, %j → %s", (commandLine, allowed) => {
+    expect(antigravityCommandRulesAllow(pushRules, commandLine)).toBe(allowed);
+  });
+
   it("refuses every command of a program a deny or ask rule names", () => {
     const denied = parseAntigravityCommandRules(
       settings({ allow: ["command(git)", "command(gh)"], deny: ["command(git push --force)"] }),
     );
     expect(antigravityCommandRulesAllow(denied, "gh pr view 1")).toBe(true);
     expect(antigravityCommandRulesAllow(denied, "git -C . push")).toBe(false);
+    expect(antigravityCommandRulesAllow(denied, "wt heavy -- git status")).toBe(false);
+    expect(
+      antigravityCommandRulesAllow(
+        denied,
+        "lockf -k /tmp/heavy-jobs.lock env VITEST_MAX_WORKERS=2 git status",
+      ),
+    ).toBe(false);
     expect(antigravityCommandRulesAllow(denied, "env FOO+=bar /usr/bin/git status")).toBe(false);
     const asked = parseAntigravityCommandRules(
       settings({ allow: ["command(gh)"], ask: ["command(gh pr merge)"] }),
     );
     expect(antigravityCommandRulesAllow(asked, "gh pr view 1")).toBe(false);
+    const wrapperDenied = parseAntigravityCommandRules(
+      settings({ allow: ["command(git)"], deny: ["command(wt)"] }),
+    );
+    expect(antigravityCommandRulesAllow(wrapperDenied, "nice wt heavy -- git push")).toBe(false);
   });
 
   it.each([
