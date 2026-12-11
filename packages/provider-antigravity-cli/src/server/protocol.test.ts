@@ -237,20 +237,20 @@ describe("agy usage limits", () => {
       assert.equal(parsed?.limits.checkedAt, checkedAt);
       assert.deepEqual(parsed?.limits.windows, [
         {
-          id: "3p-5h",
-          kind: "session",
-          label: "Third-Party Models (5h)",
-          usedPercent: 20,
-          resetsAt: "2026-12-05T20:00:00.000Z",
-          windowDurationMins: 300,
-        },
-        {
           id: "gemini-pro-20h",
           kind: "session",
           label: "Gemini Pro",
           usedPercent: 6,
           resetsAt: "2026-12-05T22:18:12.000Z",
           windowDurationMins: 1200,
+        },
+        {
+          id: "3p-5h",
+          kind: "session",
+          label: "Third-Party Models (5h)",
+          usedPercent: 20,
+          resetsAt: "2026-12-05T20:00:00.000Z",
+          windowDurationMins: 300,
         },
         {
           id: "3p-7d",

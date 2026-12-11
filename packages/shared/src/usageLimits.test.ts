@@ -21,6 +21,7 @@ import {
   paceOf,
   paceRemainingPercent,
   resolveNewThreadModelSelection,
+  sortUsageWindows,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
 
@@ -1043,6 +1044,46 @@ describe("pooled account columns", () => {
       `${firstId}-weekly`,
       `${secondId}-5h`,
       `${secondId}-weekly`,
+    ]);
+  });
+
+  it("groups antigravityCli parenthesized labels and fallback bucket ids by family", () => {
+    const driver = ProviderDriverKind.make("antigravityCli");
+    const sorted = sortUsageWindows(driver, [
+      {
+        id: "Third-Party Models:7d",
+        kind: "weekly",
+        label: "Third-Party Models (7d)",
+        usedPercent: 40,
+        windowDurationMins: 10_080,
+      },
+      {
+        id: "Gemini Pro:20h",
+        kind: "session",
+        label: "Gemini Pro (20h)",
+        usedPercent: 10,
+        windowDurationMins: 1_200,
+      },
+      {
+        id: "Third-Party Models:5h",
+        kind: "session",
+        label: "Third-Party Models (5h)",
+        usedPercent: 20,
+        windowDurationMins: 300,
+      },
+      {
+        id: "Gemini Pro:7d",
+        kind: "weekly",
+        label: "Gemini Pro (7d)",
+        usedPercent: 50,
+        windowDurationMins: 10_080,
+      },
+    ]);
+    expect(sorted.map((row) => row.id)).toEqual([
+      "Gemini Pro:20h",
+      "Gemini Pro:7d",
+      "Third-Party Models:5h",
+      "Third-Party Models:7d",
     ]);
   });
 });

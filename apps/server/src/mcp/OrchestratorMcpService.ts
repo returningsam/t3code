@@ -77,6 +77,7 @@ import {
   exhaustedUsageWindow,
   isUsageWindowActive,
   remainingPercent,
+  sortUsageWindows,
 } from "@t3tools/shared/usageLimits";
 import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
 import {
@@ -539,7 +540,7 @@ function activeCapabilityUsage(provider: ServerProvider, now: number) {
   if (provider.usageLimits === undefined || provider.usageLimits.windows.length === 0) {
     return undefined;
   }
-  const windows = provider.usageLimits.windows
+  const windows = sortUsageWindows(provider.driver, provider.usageLimits.windows)
     .filter((window) => isUsageWindowActive(window, now))
     .map((window) => ({
       id: window.id,

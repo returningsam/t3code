@@ -2923,6 +2923,11 @@ it.effect.each([
   { name: "names mobile's temporary branch the same way", requested: "wt/0a1b2c3d", naming: "ok" },
   { name: "keeps a temporary branch when naming fails", requested: undefined, naming: "fails" },
   { name: "keeps a temporary branch when naming stalls", requested: undefined, naming: "stalls" },
+  {
+    name: "keeps a temporary branch when a naming provider ignores responseTimeout",
+    requested: undefined,
+    naming: "ignoresTimeout",
+  },
   { name: "keeps a requested branch without naming it", requested: "fix/login", naming: "skipped" },
 ] as const)("$name", (testCase) =>
   Effect.gen(function* () {
@@ -2940,7 +2945,9 @@ it.effect.each([
                   responseTimeout: input.responseTimeout,
                 }),
               )
-            : Effect.succeed({ branch: "wt/fix/i12-sidebar-counts" }),
+            : testCase.naming === "ignoresTimeout"
+              ? Effect.never
+              : Effect.succeed({ branch: "wt/fix/i12-sidebar-counts" }),
       createWorktree: (input, options) =>
         Effect.succeed({
           worktree: {
@@ -2963,7 +2970,7 @@ it.effect.each([
           },
         }),
       );
-      if (testCase.naming === "stalls") {
+      if (testCase.naming === "stalls" || testCase.naming === "ignoresTimeout") {
         const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
         yield* tracker.stream(launched.threadId).pipe(
           Stream.filter(
@@ -2974,7 +2981,7 @@ it.effect.each([
           ),
           Stream.runHead,
         );
-        yield* TestClock.adjust(Duration.seconds(30));
+        yield* TestClock.adjust(Duration.seconds(testCase.naming === "ignoresTimeout" ? 60 : 30));
       }
       const projection = yield* preparationSettled(launched.threadId);
       if (testCase.naming === "skipped") {

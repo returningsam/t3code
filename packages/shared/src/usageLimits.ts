@@ -614,7 +614,13 @@ function antigravityWindowGroup(window: Pick<ServerProviderUsageWindow, "id" | "
   readonly key: string;
 } {
   const separator = window.label.indexOf(" · ");
-  const labelGroup = separator > 0 ? window.label.slice(0, separator).trim().toLowerCase() : null;
+  const labelGroup =
+    separator > 0
+      ? window.label.slice(0, separator).trim().toLowerCase()
+      : (window.label
+          .match(/^(.+?)\s+\([^)]+\)$/)?.[1]
+          ?.trim()
+          .toLowerCase() ?? null);
   const idPrefix = window.id.match(/^(.+)-[^-]+$/)?.[1]?.toLowerCase() ?? null;
   const key =
     (labelGroup !== "antigravity" ? labelGroup : null) ?? idPrefix ?? window.id.toLowerCase();
@@ -629,7 +635,8 @@ function antigravityWindowGroup(window: Pick<ServerProviderUsageWindow, "id" | "
     idPrefix === "3p" ||
     idPrefix?.startsWith("3p-") ||
     labelGroup?.includes("claude") ||
-    labelGroup?.includes("gpt")
+    labelGroup?.includes("gpt") ||
+    labelGroup?.includes("third-party")
   ) {
     return { rank: 1, key };
   }
