@@ -45,7 +45,8 @@ import {
   readAntigravitySubagentTranscript,
 } from "../../provider/acp/AntigravityChildWork.ts";
 import { readAntigravityClientTextFile } from "../../provider/acp/AntigravityClientFiles.ts";
-import { readAntigravityCommandRules } from "../../provider/acp/AntigravityCommandRules.ts";
+import { parseAntigravityCommandRules } from "../../provider/acp/AntigravityCommandRules.ts";
+import { parseAntigravityFileRules } from "../../provider/acp/AntigravityFileRules.ts";
 import { watchAntigravityPromptOutcome } from "../../provider/acp/AntigravityTurnOutcome.ts";
 import {
   antigravityApprovalOptions,
@@ -131,8 +132,8 @@ export interface AntigravityAdapterV2Options {
   readonly requiresSignIn?: AcpAdapterV2Flavor["requiresSignIn"];
   /** What Auto does with an action agy's own review escalates. Defaults to asking the user. */
   readonly autoModeEscalations?: "deny" | "ask";
-  /** agy's `settings.json`, read on each escalation so Auto runs what its command rules allow. */
-  readonly commandRulesFile?: string;
+  /** agy's `settings.json`, read on each escalation so Auto runs what its allow rules cover. */
+  readonly permissionRulesFile?: string;
 }
 
 /**
@@ -365,15 +366,24 @@ export function makeAntigravityAcpAdapterFlavor(
     },
     permissionDisposition: (policy, request, modeId) => {
       const session = { modeId, autoEscalations: options.autoModeEscalations };
-      const { commandRulesFile } = options;
+      const { permissionRulesFile } = options;
       return policy.runtimeMode === "auto" &&
         modeId === "auto" &&
-        commandRulesFile !== undefined &&
-        typeof unknownRecord(request.toolCall.rawInput)?.CommandLine === "string"
-        ? readAntigravityCommandRules(commandRulesFile).pipe(
-            Effect.provideService(FileSystem.FileSystem, options.fileSystem),
-            Effect.map((commandRules) =>
-              antigravityPermissionDisposition(policy, request, { ...session, commandRules }),
+        permissionRulesFile !== undefined &&
+        (request.toolCall.kind === "edit" ||
+          typeof unknownRecord(request.toolCall.rawInput)?.CommandLine === "string")
+        ? options.fileSystem.readFileString(permissionRulesFile).pipe(
+            // A missing or unreadable file has no rules.
+            Effect.orElseSucceed(() => ""),
+            Effect.map((settings) =>
+              antigravityPermissionDisposition(policy, request, {
+                ...session,
+                commandRules: parseAntigravityCommandRules(settings),
+                fileRules: parseAntigravityFileRules(
+                  settings,
+                  options.path.dirname(options.path.dirname(permissionRulesFile)),
+                ),
+              }),
             ),
           )
         : Effect.succeed(antigravityPermissionDisposition(policy, request, session));
