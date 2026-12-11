@@ -22,6 +22,7 @@ import {
   waitForAntigravityProfileMcpServers,
 } from "./AntigravityAcpSupport.ts";
 import { parseAntigravityCommandRules } from "./AntigravityCommandRules.ts";
+import { parseAntigravityFileRules } from "./AntigravityFileRules.ts";
 
 const modelConfig = {
   id: "model",
@@ -275,6 +276,66 @@ describe("Antigravity Auto", () => {
       }
     },
   );
+});
+
+describe("antigravityPermissionDisposition in Auto", () => {
+  const auto = { runtimeMode: "auto", cwd: "/workspace" } as const;
+  const otherModes = ["approval-required", "auto-accept-edits", "full-access"] as const;
+  const request = (
+    toolCall: Omit<EffectAcpSchema.RequestPermissionRequest["toolCall"], "toolCallId">,
+  ): EffectAcpSchema.RequestPermissionRequest => ({
+    sessionId: "session-1",
+    toolCall: { toolCallId: "call-1", ...toolCall },
+    options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+  });
+
+  it("runs escalated edits the user's agy rules allow, in Auto only", () => {
+    const fileRules = parseAntigravityFileRules(
+      JSON.stringify({ permissions: { allow: ["write_file(/t3-rules/shots)"] } }),
+      [],
+    );
+    const session = { modeId: "auto", autoEscalations: "deny", fileRules } as const;
+    const edit = (Path: string) =>
+      request({ title: "File", kind: "edit", locations: [{ path: Path }], rawInput: { Path } });
+    const allowed = edit("/t3-rules/shots/a.md");
+    expect(antigravityPermissionDisposition(auto, allowed, session)).toBe("allow");
+    expect(antigravityPermissionDisposition(auto, edit("/t3-rules/a.md"), session)).toBe(
+      "deny-and-continue",
+    );
+    expect(antigravityPermissionDisposition(auto, allowed, { ...session, modeId: "default" })).toBe(
+      "ask",
+    );
+    for (const runtimeMode of otherModes) {
+      const policy = { runtimeMode, cwd: "/workspace" };
+      expect(antigravityPermissionDisposition(policy, allowed, session)).toBe(
+        antigravityPermissionDisposition(policy, allowed),
+      );
+    }
+  });
+
+  it("returns a tool_call that wraps another T3 call to the model, in Auto only", () => {
+    const nested = (inner: Record<string, unknown>, ServerName = "t3-code") =>
+      request({
+        title: "MCP Tool tool_call",
+        kind: "execute",
+        rawInput: { ServerName, ToolName: "tool_call", Arguments: inner },
+      });
+    const inner = { ServerName: "t3-code", ToolName: "pull_request_list", Arguments: {} };
+    expect(antigravityPermissionDisposition(auto, nested(inner))).toBe("allow");
+    for (const other of [
+      nested(inner, "other"),
+      nested({ ...inner, ServerName: "other" }),
+      nested({ ...inner, ToolName: "unknown_tool" }),
+      // T3 runs the tool `name` gives, whatever the rest says.
+      nested({ ...inner, name: "unknown_tool" }),
+    ]) {
+      expect(antigravityPermissionDisposition(auto, other)).toBe("ask");
+    }
+    for (const runtimeMode of ["approval-required", "auto-accept-edits"] as const) {
+      const policy = { runtimeMode, cwd: "/workspace" };
+      expect(antigravityPermissionDisposition(policy, nested(inner))).toBe("ask");
+    }
+  });
 });
 
 describe("applyAntigravityAcpModelSelection", () => {

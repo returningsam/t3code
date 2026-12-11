@@ -41,6 +41,7 @@ import {
   antigravityCommandRulesAllow,
   type AntigravityCommandRules,
 } from "./AntigravityCommandRules.ts";
+import { antigravityFileRulesAllow, type AntigravityFileRules } from "./AntigravityFileRules.ts";
 import { normalizeAntigravitySessionUpdate } from "./AntigravityProtocol.ts";
 
 export interface AntigravityAcpRuntimeInput extends Omit<
@@ -229,6 +230,26 @@ function isAntigravityT3McpRequest(request: EffectAcpSchema.RequestPermissionReq
   return tool !== undefined && isAntigravityT3McpTool(tool, rawInput);
 }
 
+/**
+ * The model sometimes wraps its whole `call_mcp_tool` input in T3's `tool_call` again. T3's server
+ * runs nothing for a `tool_call` without a `name`, so its error reaches the model, not the user.
+ */
+function isAntigravityNestedT3ToolCall(request: EffectAcpSchema.RequestPermissionRequest): boolean {
+  const title = request.toolCall.title?.trim() ?? "";
+  if (ANTIGRAVITY_PROXIED_MCP_TITLE.exec(title)?.groups?.tool !== TOOL_CALL) return false;
+  const outer = unknownRecord(request.toolCall.rawInput);
+  const inner = unknownRecord(outer?.Arguments);
+  return (
+    outer?.ServerName === "t3-code" &&
+    outer.ToolName === TOOL_CALL &&
+    inner !== undefined &&
+    !("name" in inner) &&
+    inner.ServerName === "t3-code" &&
+    typeof inner.ToolName === "string" &&
+    isAntigravityT3McpTool(inner.ToolName, unknownRecord(inner.Arguments))
+  );
+}
+
 /** agy ends its turn at a denial, so T3 sends this to the model to carry the turn on. */
 export const ANTIGRAVITY_DENIAL_CONTINUATION_PROMPT =
   "T3 Code's Auto mode denied the action that needed approval. Continue the task without it, and do not retry it or work around the denial. If the task cannot go on without it, stop and explain what you need.";
@@ -240,6 +261,7 @@ export function antigravityPermissionDisposition(
     readonly modeId?: string | undefined;
     readonly autoEscalations?: "deny" | "ask" | undefined;
     readonly commandRules?: AntigravityCommandRules | undefined;
+    readonly fileRules?: AntigravityFileRules | undefined;
   } = {},
 ): AcpPermissionDisposition | "deny-and-continue" {
   const disposition = acpPermissionDisposition(policy, request);
@@ -254,15 +276,22 @@ export function antigravityPermissionDisposition(
     return "allow";
   }
   if (policy.runtimeMode !== "auto") return disposition;
+  if (unattended && isAntigravityNestedT3ToolCall(request)) return "allow";
   // Native Auto asks only about what its review escalates. Without it the session runs `default`,
   // which asks about every action, so those stay the user's to answer.
   if (session.modeId !== "auto" || !unattended || disposition !== "allow") return "ask";
-  // `agy acp` never applies the user's own command rules, so its review escalates what they allow.
+  // `agy acp` never applies the user's own rules, so its review escalates what they allow.
   const commandLine = unknownRecord(request.toolCall.rawInput)?.CommandLine;
   if (
     session.commandRules !== undefined &&
     typeof commandLine === "string" &&
     antigravityCommandRulesAllow(session.commandRules, commandLine)
+  ) {
+    return "allow";
+  }
+  if (
+    session.fileRules !== undefined &&
+    antigravityFileRulesAllow(session.fileRules, request.toolCall)
   ) {
     return "allow";
   }

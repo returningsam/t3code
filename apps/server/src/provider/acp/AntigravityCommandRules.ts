@@ -1,5 +1,3 @@
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -32,6 +30,10 @@ const decodeAgySettings = Schema.decodeUnknownOption(
     }),
   ),
 );
+
+/** The rule lists in agy's `settings.json` text, or undefined when it has none or is malformed. */
+export const decodeAntigravityPermissions = (settingsJson: string) =>
+  Option.getOrUndefined(decodeAgySettings(settingsJson))?.permissions;
 
 interface SimpleCommand {
   readonly words: ReadonlyArray<string>;
@@ -174,7 +176,7 @@ const programName = (word: string) => word.slice(word.lastIndexOf("/") + 1);
 
 /** Reads agy's `settings.json` text. Malformed settings have no rules. */
 export function parseAntigravityCommandRules(settingsJson: string): AntigravityCommandRules {
-  const permissions = Option.getOrUndefined(decodeAgySettings(settingsJson))?.permissions;
+  const permissions = decodeAntigravityPermissions(settingsJson);
   if (permissions === undefined) return NO_ANTIGRAVITY_COMMAND_RULES;
   const allow: Array<ReadonlyArray<string>> = [];
   for (const entry of permissions.allow ?? []) {
@@ -199,17 +201,6 @@ export function parseAntigravityCommandRules(settingsJson: string): AntigravityC
   }
   return { allow, blockedPrograms, blockAll };
 }
-
-/** A missing or unreadable file has no rules. */
-export const readAntigravityCommandRules = Effect.fn("readAntigravityCommandRules")(function* (
-  settingsPath: string,
-) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  return yield* fileSystem.readFileString(settingsPath).pipe(
-    Effect.map(parseAntigravityCommandRules),
-    Effect.orElseSucceed(() => NO_ANTIGRAVITY_COMMAND_RULES),
-  );
-});
 
 const WRAPPERS = new Set(["env", "nice", "nohup", "timeout"]);
 const NICE_ADJUSTMENT = /^(?:-n|--adjustment=|-)[+-]?\d+$/;
