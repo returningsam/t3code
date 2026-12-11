@@ -292,7 +292,7 @@ describe("antigravityPermissionDisposition in Auto", () => {
   it("runs escalated edits the user's agy rules allow, in Auto only", () => {
     const fileRules = parseAntigravityFileRules(
       JSON.stringify({ permissions: { allow: ["write_file(/t3-rules/shots)"] } }),
-      "/t3-rules/.gemini",
+      [],
     );
     const session = { modeId: "auto", autoEscalations: "deny", fileRules } as const;
     const edit = (Path: string) =>

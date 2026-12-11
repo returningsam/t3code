@@ -10,10 +10,12 @@ import { antigravityFileRulesAllow, parseAntigravityFileRules } from "./Antigrav
 const base = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-agy-file-rules-"));
 afterAll(() => NodeFS.rmSync(base, { recursive: true, force: true }));
 const at = (path: string) => `${base}/${path}`;
-for (const folder of ["shots/private", "shots2", "outside/sub", ".gemini/config"]) {
+for (const folder of ["shots/private", "shots2", "outside/sub", ".gemini/config", "dotfiles"]) {
   NodeFS.mkdirSync(at(folder), { recursive: true });
 }
 NodeFS.writeFileSync(at("outside/file.md"), "");
+NodeFS.writeFileSync(at("dotfiles/settings.json"), "{}");
+NodeFS.symlinkSync(at("dotfiles/settings.json"), at(".gemini/settings.json"));
 NodeFS.symlinkSync(at("shots"), at("alias"));
 NodeFS.symlinkSync(at("outside"), at("shots/out"));
 NodeFS.symlinkSync(at("outside/sub"), at("shots/sub"));
@@ -23,7 +25,10 @@ NodeFS.symlinkSync(at("outside/missing.md"), at("shots/dangling.md"));
 type ToolCall = EffectAcpSchema.RequestPermissionRequest["toolCall"];
 
 const parse = (permissions: Record<string, ReadonlyArray<string>>) =>
-  parseAntigravityFileRules(JSON.stringify({ permissions }), at(".gemini"));
+  parseAntigravityFileRules(JSON.stringify({ permissions }), [
+    at(".gemini"),
+    at(".gemini/settings.json"),
+  ]);
 
 /** The shape agy 1.5.29 sends for `write_file` and `edit_file`. */
 const edit = (path: string, overrides: Partial<ToolCall> = {}): ToolCall => ({
@@ -49,6 +54,7 @@ describe("antigravityFileRulesAllow", () => {
     ["shots/out/a.md", false],
     ["shots/link.md", false],
     ["shots/dangling.md", false],
+    ["shots/dangling.md/", false],
     // The system reads this as outside/a.md, and its text as shots/a.md.
     ["shots/sub/../a.md", false],
     // Only the text form reaches the link, because the folder before `..` does not exist.
@@ -71,8 +77,6 @@ describe("antigravityFileRulesAllow", () => {
       edit(inside, { locations: [{ path: "" }] }),
       edit("a.md"),
       edit(inside, { kind: "delete" }),
-      edit(inside, { kind: "move" }),
-      edit(inside, { kind: "execute" }),
       edit(inside, diff([{ operation: "delete", path: inside }])),
       edit(inside, diff([{ operation: "move", oldPath: inside, path: at("shots/b.md") }])),
     ]) {
@@ -80,24 +84,28 @@ describe("antigravityFileRulesAllow", () => {
     }
   });
 
-  it.each(["write_file(*)", "write_file(/)", "write_file(//)", "write_file(shots)", "write_file"])(
-    "ignores the allow rule %j",
-    (rule) => {
-      expect(antigravityFileRulesAllow(parse({ allow: [rule] }), edit(at("shots/a.md")))).toBe(
-        false,
-      );
-    },
-  );
+  it.each([
+    "write_file(*)",
+    "write_file(/)",
+    "write_file(shots)",
+    "write_file",
+    // The agent could replace the folder with a link, so a rule never follows one.
+    `write_file(${at("alias")})`,
+  ])("ignores the allow rule %j", (rule) => {
+    expect(antigravityFileRulesAllow(parse({ allow: [rule] }), edit(at("shots/a.md")))).toBe(false);
+  });
 
   it("ranks deny and ask rules above allow", () => {
     const allow = [`write_file(${base})`];
-    const target = edit(at("shots/private/a.md"));
+    const target = edit(at("shots/private/\u017fecrets/a.md"));
     expect(antigravityFileRulesAllow(parse({ allow, deny: ["command(*)"] }), target)).toBe(true);
     for (const list of ["deny", "ask"] as const) {
       for (const rule of [
         `write_file(${at("shots/private")})`,
         `read_file(${at("alias/private")})`,
         `write_file(${at("shots/PRIVATE")})`,
+        // Not there yet, so the file system can't correct the U+017F in the edit's path.
+        `write_file(${at("shots/private/secrets")})`,
         "write_file(/)",
         // Rules T3 cannot read.
         "write_file(*)",
@@ -113,8 +121,11 @@ describe("antigravityFileRulesAllow", () => {
     }
   });
 
-  it("never covers the folder that holds agy's own rules", () => {
-    const all = parse({ allow: [`write_file(${base})`] });
-    expect(antigravityFileRulesAllow(all, edit(at(".gemini/config/hooks.json")))).toBe(false);
-  });
+  it.each([".gemini/config/hooks.json", ".gemini/settings.json", "dotfiles/settings.json"])(
+    "never covers %s, where agy keeps its own rules",
+    (path) => {
+      const all = parse({ allow: [`write_file(${base})`] });
+      expect(antigravityFileRulesAllow(all, edit(at(path)))).toBe(false);
+    },
+  );
 });

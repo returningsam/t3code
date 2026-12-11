@@ -379,10 +379,11 @@ export function makeAntigravityAcpAdapterFlavor(
               antigravityPermissionDisposition(policy, request, {
                 ...session,
                 commandRules: parseAntigravityCommandRules(settings),
-                fileRules: parseAntigravityFileRules(
-                  settings,
+                // The file can be a link out of agy's profile folder, so both are protected.
+                fileRules: parseAntigravityFileRules(settings, [
                   options.path.dirname(options.path.dirname(permissionRulesFile)),
-                ),
+                  permissionRulesFile,
+                ]),
               }),
             ),
           )

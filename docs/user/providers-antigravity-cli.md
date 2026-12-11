@@ -81,8 +81,8 @@ Antigravity CLI supports interactive approval prompts and all four
 agy doesn't apply the `permissions` rules in `~/.gemini/antigravity-cli/settings.json` when
 T3 Code runs it, so its review flags actions your rules already allow. In Auto, T3 Code
 checks each flagged command and file edit against those rules itself, rereading the file every
-time, so a change applies to the next action. It reads only that global file, not per-project
-agy settings.
+time, so a change applies to the next action. It reads only that global file, not
+per-project agy settings or the shared rules in `~/.gemini/config/config.json`.
 
 #### Commands
 
@@ -108,13 +108,17 @@ agy settings.
 - A `write_file(<absolute path>)` allow rule covers that file, or that folder and everything in
   it. `write_file(/tmp)` covers `/tmp/report/notes.md`. `write_file(*)`, `write_file(/)`, and
   relative paths are ignored.
+- A folder rule covers every file in the folder, including hidden ones such as `.git/hooks`. Name
+  the narrowest folder that works.
 - T3 Code follows symlinks and `..` first, so a link inside an allowed folder doesn't let the
-  agent write outside it.
+  agent write outside it. Write the rule with the folder's real path: a rule whose own path runs
+  through a symlink is ignored, except macOS's `/tmp`, `/var`, and `/etc`.
 - A `write_file` or `read_file` deny or ask rule for a path wins over an allow rule. If T3 Code
   can't read one of those rules, such as one with `*` or a relative path, it doesn't apply your
   `write_file` allow rules at all.
 - The rules cover creating and editing files. A delete or rename is never covered, and agy does
   both with shell commands, which need a `command(...)` rule.
-- No rule covers agy's own `~/.gemini` folder, which holds these rules.
+- No rule covers `~/.gemini`, or the file `settings.json` links to, because an edit there could
+  add more rules.
 
 Flagged actions that don't match follow the **Auto mode escalations** setting.
