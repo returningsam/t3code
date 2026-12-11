@@ -202,11 +202,16 @@ export function parseAntigravityCommandRules(settingsJson: string): AntigravityC
   return { allow, blockedPrograms, blockAll };
 }
 
-const WRAPPERS = new Set(["env", "nice", "nohup", "timeout"]);
+const WRAPPERS = new Set(["env", "lockf", "nice", "nohup", "timeout"]);
+/** The lock `wt heavy` takes. Agents also take it with `lockf` themselves. */
+const HEAVY_JOBS_LOCK = "/tmp/heavy-jobs.lock";
 const NICE_ADJUSTMENT = /^(?:-n|--adjustment=|-)[+-]?\d+$/;
 const TIMEOUT_DURATION = /^\d+(?:\.\d+)?[smhd]?$/;
 const ASSIGNMENT = /^[^= \t\n]+=/;
-const LOCALE_ASSIGNMENT = /^(?:LANG|LC_[A-Z]+)=/;
+const IGNORED_ASSIGNMENT = /^(?:(?:LANG|LC_[A-Z]+)=|(?:HEAVY_JOBS_LOCKED|VITEST_MAX_WORKERS)=\d+$)/;
+
+const isWrapper = (program: string, words: ReadonlyArray<string>) =>
+  WRAPPERS.has(program) || (program === "wt" && words[1] === "heavy");
 
 /** The command a wrapper runs, or undefined when the wrapper's options aren't ones it knows. */
 function unwrap(
@@ -228,6 +233,11 @@ function unwrap(
       }
       if (skipAssignments) while (at().includes("=")) index += 1;
       break;
+    case "lockf":
+      // Without -k, lockf deletes the lock file afterwards.
+      if (at() !== "-k" || at(1) !== HEAVY_JOBS_LOCK) return undefined;
+      index += 2;
+      break;
     case "nice":
       if (at() === "-n" && /^[+-]?\d+$/.test(at(1))) index += 2;
       else if (NICE_ADJUSTMENT.test(at())) index += 1;
@@ -247,6 +257,11 @@ function unwrap(
       if (!TIMEOUT_DURATION.test(at())) return undefined;
       index += 1;
       break;
+    case "wt":
+      index += 1;
+      while (at() === "--fg") index += 1;
+      if (at() === "--") index += 1;
+      break;
   }
   const inner = words.slice(index);
   return inner.length > 0 && !inner[0]!.startsWith("-") ? inner : undefined;
@@ -257,14 +272,23 @@ function dropLeading(words: ReadonlyArray<string>, pattern: RegExp): ReadonlyArr
   return start < 0 ? [] : words.slice(start);
 }
 
-/** The command allow rules see: locale assignments and transparent wrappers removed. */
+/** The command allow rules see: ignored assignments and transparent wrappers removed. */
 function allowedCommand(words: ReadonlyArray<string>): ReadonlyArray<string> | undefined {
-  let command: ReadonlyArray<string> | undefined = dropLeading(words, LOCALE_ASSIGNMENT);
-  while (command !== undefined && WRAPPERS.has(command[0] ?? "")) {
+  let command: ReadonlyArray<string> | undefined = dropLeading(words, IGNORED_ASSIGNMENT);
+  while (command !== undefined && isWrapper(command[0] ?? "", command)) {
     const inner: ReadonlyArray<string> | undefined = unwrap(command, false);
-    command = inner === undefined ? undefined : dropLeading(inner, LOCALE_ASSIGNMENT);
+    // Only env reads assignments. After any other wrapper, `NAME=value` is the program it runs.
+    command =
+      inner !== undefined && command[0] === "env" ? dropLeading(inner, IGNORED_ASSIGNMENT) : inner;
   }
   return command;
+}
+
+/** `git -C <dir>` is `cd <dir> && git`. Other global options stay, since some run programs. */
+function withoutGitDirectory(command: ReadonlyArray<string>): ReadonlyArray<string> {
+  let index = 1;
+  if (command[0] === "git") while (command[index] === "-C") index += 2;
+  return index === 1 ? command : ["git", ...command.slice(index)];
 }
 
 /** Every program the command runs, wrappers included, by basename. */
@@ -274,7 +298,7 @@ function programsOf(words: ReadonlyArray<string>): ReadonlyArray<string> {
   while (command !== undefined && command.length > 0) {
     const program = programName(command[0]!);
     programs.push(program);
-    const inner: ReadonlyArray<string> | undefined = WRAPPERS.has(program)
+    const inner: ReadonlyArray<string> | undefined = isWrapper(program, command)
       ? unwrap(command, true)
       : undefined;
     command = inner === undefined ? undefined : dropLeading(inner, ASSIGNMENT);
@@ -366,18 +390,18 @@ function commandAllowed(rules: AntigravityCommandRules, words: ReadonlyArray<str
   }
   if (words.length === 2 && words[0] === "cd" && !words[1]!.startsWith("-")) return true;
   const command = allowedCommand(words);
-  return (
-    command !== undefined &&
-    !runsOtherProgram(dropLeading(command, ASSIGNMENT)) &&
-    rules.allow.some((rule) => startsWithWords(command, rule))
+  if (command === undefined || runsOtherProgram(dropLeading(command, ASSIGNMENT))) return false;
+  const inDirectory = withoutGitDirectory(command);
+  return rules.allow.some(
+    (rule) => startsWithWords(command, rule) || startsWithWords(inDirectory, rule),
   );
 }
 
 /**
- * Whether agy's rules allow every command in the line. Each command, after `cd <dir>`, locale
- * variables, and transparent wrappers, starts with the words of an allow rule, and no deny or
- * ask rule names its program. Other leading `NAME=value` assignments stay part of the command,
- * so only a rule that starts with them allows it.
+ * Whether agy's rules allow every command in the line. Each command, after `cd <dir>`, ignored
+ * assignments, transparent wrappers, and `git -C <dir>`, starts with the words of an allow rule,
+ * and no deny or ask rule names a program it runs. Other leading `NAME=value` assignments stay
+ * part of the command, so only a rule that starts with them allows it.
  */
 export function antigravityCommandRulesAllow(
   rules: AntigravityCommandRules,

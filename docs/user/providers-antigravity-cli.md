@@ -95,7 +95,10 @@ per-project agy settings or the shared rules in `~/.gemini/config/config.json`.
   apply your allow rules at all.
 - Every command joined by `&&`, `||`, `;`, or `|` must match. `cd <dir>` and leading `LANG`
   or `LC_*` variables are accepted without a rule, and T3 Code matches the command inside
-  `env`, `timeout`, `nohup`, and `nice`.
+  `env`, `timeout`, `nohup`, `nice`, and `wt heavy`. `git -C <dir> push` matches like `git push`.
+- `lockf -k /tmp/heavy-jobs.lock <command>`, the lock `wt heavy` uses, also matches by its inner
+  command, and numeric `HEAVY_JOBS_LOCKED` and `VITEST_MAX_WORKERS` variables are accepted.
+  `lockf` on any other file never matches.
 - A command that starts with another environment assignment, such as `GH_TOKEN=x gh pr view`,
   matches only a rule that starts with the same assignment.
 - A line never matches if it uses `$` expansion, backticks, globs such as `*.ts`, braces,
