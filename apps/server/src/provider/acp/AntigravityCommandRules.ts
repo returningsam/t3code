@@ -208,7 +208,8 @@ const HEAVY_JOBS_LOCK = "/tmp/heavy-jobs.lock";
 const NICE_ADJUSTMENT = /^(?:-n|--adjustment=|-)[+-]?\d+$/;
 const TIMEOUT_DURATION = /^\d+(?:\.\d+)?[smhd]?$/;
 const ASSIGNMENT = /^[^= \t\n]+=/;
-const IGNORED_ASSIGNMENT = /^(?:(?:LANG|LC_[A-Z]+)=|(?:HEAVY_JOBS_LOCKED|VITEST_MAX_WORKERS)=\d+$)/;
+const IGNORED_ASSIGNMENT =
+  /^(?:(?:LANG|LC_[A-Z]+)=[\w.@-]*$|(?:HEAVY_JOBS_LOCKED|VITEST_MAX_WORKERS)=\d+$)/;
 
 const isWrapper = (program: string, words: ReadonlyArray<string>) =>
   WRAPPERS.has(program) || (program === "wt" && words[1] === "heavy");
