@@ -119,6 +119,8 @@ describe("antigravityCommandRulesAllow", () => {
     ["wt heavy -- LANG=/evil git push", false],
     ["wt heavy -- GIT_SSH=/bin/ssh git push", false],
     ["wt heavy --fg -- printf %d 'path[$(sh)]'", false],
+    ["LANG='path[$(sh)]' wt heavy --fg -- printf %d LANG", false],
+    ["'LANG=/evil' git push", false],
     ["git -C a -C b push", true],
     ["git -C repo status", false],
     ["git -C repo", false],
