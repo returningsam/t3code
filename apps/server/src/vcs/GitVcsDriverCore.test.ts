@@ -3729,7 +3729,10 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
               metadataOnly: true,
               includeFileFingerprints: true,
             });
-            const wtSub = worktreePreview.sources[0]!.files?.find((file) => file.path === "sub");
+            // Initialized submodules expand into their changed files, which also omit fingerprints.
+            const wtSub = worktreePreview.sources[0]!.files?.find(
+              (file) => file.path === "sub/sub.txt",
+            );
             assert.isDefined(wtSub);
             assert.isUndefined(wtSub!.fingerprint);
 
@@ -3743,7 +3746,9 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
               metadataOnly: true,
               includeFileFingerprints: true,
             });
-            const brSub = branchPreview.sources[0]!.files?.find((file) => file.path === "sub");
+            const brSub = branchPreview.sources[0]!.files?.find(
+              (file) => file.path === "sub/sub.txt",
+            );
             assert.isDefined(brSub);
             assert.isUndefined(brSub!.fingerprint);
 
@@ -3764,6 +3769,21 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             assert.isTrue(newOid!.length >= 7 && newSubSha.startsWith(newOid!));
             assert.match(conversionHash!, /^[0-9a-f]{16}$/);
             assert.equal(status, "M");
+
+            // Deinitializing leaves a bare worktree gitlink, which still omits its fingerprint.
+            yield* git(cwd, ["submodule", "deinit", "-f", "sub"]);
+            const bareBranchPreview = yield* driver.getReviewDiffPreview({
+              cwd,
+              baseRef: initialBranch,
+              sourceKind: "branch-range",
+              metadataOnly: true,
+              includeFileFingerprints: true,
+            });
+            const bareSub = bareBranchPreview.sources[0]!.files?.find(
+              (file) => file.path === "sub",
+            );
+            assert.isDefined(bareSub);
+            assert.isUndefined(bareSub!.fingerprint);
           }),
         ),
     );

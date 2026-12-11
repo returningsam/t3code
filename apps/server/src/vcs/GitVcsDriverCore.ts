@@ -40,6 +40,7 @@ import {
   type ReviewDiffPreviewSource,
   trimAsciiWhitespace,
   type VcsCreateWorktreeInput,
+  type VcsCreateWorktreeResult,
   type VcsRef,
 } from "@t3tools/contracts";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
@@ -9510,7 +9511,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     input: VcsCreateWorktreeInput,
     options: GitVcsDriver.CreateWorktreeOptions | undefined,
     resolveCommonDir: ReturnType<typeof readGitCommonDir>,
-  ) {
+  ): Effect.fn.Return<VcsCreateWorktreeResult, GitCommandError> {
     yield* refuseOptionLikeRefName("GitVcsDriver.createWorktree", input.cwd, input.refName);
     yield* refuseOptionLikeRefName("GitVcsDriver.createWorktree", input.cwd, input.newRefName);
     // Git reports the prefix from its physical cwd, so aliases and 8.3 names need no comparison.
@@ -9797,12 +9798,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const requestedBranch = yield* prefixGeneratedWtBranch(input.cwd, input.newRefName);
     const isFolderTaken = (branch: string) =>
       input.path === null
-        ? defaultWorktreePath(
-            input.cwd,
-            branch,
-            options.worktreesDirectory,
-            resolveCommonDir,
-          ).pipe(
+        ? defaultWorktreePath(input.cwd, branch, options.worktreesDirectory, resolveCommonDir).pipe(
             Effect.flatMap((worktreePath) => fileSystem.exists(worktreePath)),
             Effect.orElseSucceed(() => false),
           )

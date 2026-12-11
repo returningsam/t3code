@@ -712,9 +712,7 @@ const make = Effect.gen(function* () {
               projectId: input.projectId,
               responseTimeout: BRANCH_NAME_TIMEOUT,
             })
-            .pipe(
-              Effect.map((result) => result.branch),
-            );
+            .pipe(Effect.map((result) => result.branch));
         },
       );
 

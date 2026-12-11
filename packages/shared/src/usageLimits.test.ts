@@ -967,12 +967,17 @@ describe("pooled account columns", () => {
     expect(accounts).toEqual(snapshot);
   });
 
-  it.each([false, true])("groups Antigravity model families (unnamed: %s)", (unnamed) => {
+  it.each([
+    ["antigravity", false],
+    ["antigravity", true],
+    ["antigravityCli", false],
+    ["antigravityCli", true],
+  ] as const)("groups %s model families (unnamed: %s)", (driverName, unnamed) => {
     const firstId = unnamed ? "alpha" : "gemini";
     const firstLabel = unnamed ? "Antigravity" : "Gemini Models";
     const secondId = unnamed ? "beta" : "3p";
     const secondLabel = unnamed ? "Antigravity" : "Claude and GPT models";
-    const antigravity = ProviderDriverKind.make("antigravity");
+    const antigravity = ProviderDriverKind.make(driverName);
     const interleaved = [
       {
         id: `${firstId}-weekly`,
@@ -1006,7 +1011,7 @@ describe("pooled account columns", () => {
     const [pool] = collectLimitPools(
       [
         {
-          key: "antigravity:a@example.com",
+          key: `${driverName}:a@example.com`,
           driver: antigravity,
           displayName: "Antigravity",
           email: "a@example.com",
@@ -1029,7 +1034,7 @@ describe("pooled account columns", () => {
 
     const agyInstance = provider({
       driver: antigravity,
-      instanceId: ProviderInstanceId.make("antigravity"),
+      instanceId: ProviderInstanceId.make(driverName),
       usageLimits: { checkedAt: "2026-09-03T11:00:00.000Z", windows: interleaved },
     });
     const report = collectProviderUsageLimits(agyInstance.instanceId, [agyInstance], [], now);

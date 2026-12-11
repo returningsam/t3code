@@ -958,7 +958,7 @@ export function providerGoalControls(input: {
   readonly busy: boolean;
 }) {
   const { driver, goal } = input;
-  const canClear = driver !== "antigravity";
+  const canClear = driver !== "antigravity" && driver !== "antigravityCli";
   return {
     canClear,
     canResume:

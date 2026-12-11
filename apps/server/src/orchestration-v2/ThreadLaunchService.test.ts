@@ -2928,13 +2928,18 @@ it.effect.each([
   Effect.gen(function* () {
     const named = testCase.naming === "ok";
     const harness = makeHarness({
-      generateBranchName: () =>
+      generateBranchName: (input) =>
         testCase.naming === "fails"
           ? Effect.fail(
               new TextGenerationError({ operation: "generateBranchName", detail: "offline" }),
             )
           : testCase.naming === "stalls"
-            ? Effect.never
+            ? Effect.never.pipe(
+                TextGenerationOperations.timeoutResponse({
+                  operation: "generateBranchName",
+                  responseTimeout: input.responseTimeout,
+                }),
+              )
             : Effect.succeed({ branch: "wt/fix/i12-sidebar-counts" }),
       createWorktree: (input, options) =>
         Effect.succeed({

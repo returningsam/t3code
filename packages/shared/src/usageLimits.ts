@@ -636,12 +636,15 @@ function antigravityWindowGroup(window: Pick<ServerProviderUsageWindow, "id" | "
   return { rank: 2, key };
 }
 
+const isAntigravityDriver = (driver: ServerProvider["driver"] | undefined) =>
+  driver === "antigravity" || driver === "antigravityCli";
+
 function compareUsageWindows(
   driver: ServerProvider["driver"] | undefined,
   left: Pick<ServerProviderUsageWindow, "id" | "kind" | "label">,
   right: Pick<ServerProviderUsageWindow, "id" | "kind" | "label">,
 ): number {
-  if (driver === "antigravity") {
+  if (isAntigravityDriver(driver)) {
     const leftGroup = antigravityWindowGroup(left);
     const rightGroup = antigravityWindowGroup(right);
     return (
@@ -657,7 +660,7 @@ function compareUsageWindows(
 export function sortUsageWindows<
   T extends Pick<ServerProviderUsageWindow, "id" | "kind" | "label">,
 >(driver: ServerProvider["driver"] | undefined, windows: readonly T[]): readonly T[] {
-  if (driver !== "antigravity" || windows.length < 2) return windows;
+  if (!isAntigravityDriver(driver) || windows.length < 2) return windows;
   return [...windows].sort((left, right) => compareUsageWindows(driver, left, right));
 }
 
