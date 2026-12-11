@@ -111,7 +111,7 @@ per-project agy settings or the shared rules in `~/.gemini/config/config.json`.
 - A folder rule covers every file in the folder, including hidden ones such as `.git/hooks`. Name
   the narrowest folder that works.
 - T3 Code follows symlinks and `..` first, so a link inside an allowed folder doesn't let the
-  agent write outside it. Write the rule with the folder's real path: a rule whose own path runs
+  agent write outside it. Write the rule with the folder's real path and letter case: a rule whose own path runs
   through a symlink is ignored, except macOS's `/tmp`, `/var`, and `/etc`.
 - A `write_file` or `read_file` deny or ask rule for a path wins over an allow rule. If T3 Code
   can't read one of those rules, such as one with `*` or a relative path, it doesn't apply your

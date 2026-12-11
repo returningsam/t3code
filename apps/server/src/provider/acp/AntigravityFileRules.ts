@@ -86,9 +86,9 @@ function editedPaths(
   return paths.length > 0 && readable ? paths : undefined;
 }
 
-// The default macOS and Windows file systems ignore case. Upper case first folds letters such as
-// U+017F that lower case alone keeps apart.
-const foldCase = (path: string) => path.normalize("NFD").toUpperCase().toLowerCase();
+// The default macOS and Windows file systems ignore case. One lowercasing keeps U+017F and s apart,
+// and uppercasing first keeps U+1E9E and ss apart.
+const foldCase = (path: string) => path.normalize("NFD").toLowerCase().toUpperCase().toLowerCase();
 
 /** Whether a deny or ask rule covers any of the readings, as the rule is written or resolved. */
 function pathBlocked(readings: ReadonlyArray<string>, blocked: ReadonlyArray<string>): boolean {
@@ -111,8 +111,8 @@ function pathBlocked(readings: ReadonlyArray<string>, blocked: ReadonlyArray<str
 function allowedRoot(rule: string): string | undefined {
   const root = acpCanonicalPathForContainment(rule);
   if (root === undefined || NodePath.dirname(root) === root) return undefined;
-  const written = foldCase(NodePath.resolve(rule));
-  return [written, `/private${written}`].includes(foldCase(root)) ? root : undefined;
+  const written = NodePath.resolve(rule);
+  return [written, `/private${written}`].includes(root) ? root : undefined;
 }
 
 function pathAllowed(path: string, allow: ReadonlyArray<string>): boolean {
