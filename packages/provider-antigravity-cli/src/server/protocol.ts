@@ -1,6 +1,7 @@
 // Protocol parsers and helpers for the Antigravity CLI (`agy`) status probes,
 // model/effort options, slash commands, and quota usage responses.
 import {
+  ProviderDriverKind,
   type ModelCapabilities,
   type ModelSelection,
   type ServerProviderModel,
@@ -11,6 +12,7 @@ import {
 import { COMPACT_SLASH_COMMAND } from "@t3tools/provider-core/server/snapshotProbe";
 import { clampPercent, makeUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import { createModelCapabilities, getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { sortUsageWindows } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -548,7 +550,10 @@ export function parseAgyUsageResponse(
     status: parsed.status ?? undefined,
     error: undefined,
     groups: nonNullGroups,
-    limits: makeUsageLimits({ checkedAt, windows }),
+    limits: {
+      checkedAt,
+      windows: sortUsageWindows(ProviderDriverKind.make("antigravityCli"), windows),
+    },
   };
 }
 

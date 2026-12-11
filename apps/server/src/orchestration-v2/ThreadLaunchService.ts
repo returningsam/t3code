@@ -74,6 +74,8 @@ import * as TaskFolders from "../workspace/TaskFolders.ts";
 
 // Checkout waits for the branch name; a rate-limited provider would hold it for minutes.
 const BRANCH_NAME_TIMEOUT = "20 seconds";
+// Outer cap for providers whose startup or install gate runs outside responseTimeout.
+const BRANCH_NAME_WAIT_TIMEOUT = "60 seconds";
 
 export type ThreadLaunchWorkspaceStrategy =
   | { readonly type: "root"; readonly branch?: string | undefined }
@@ -711,20 +713,9 @@ const make = Effect.gen(function* () {
               ...(message.context ? { context: message.context } : {}),
               modelSelection,
               projectId: input.projectId,
+              responseTimeout: BRANCH_NAME_TIMEOUT,
             })
-            .pipe(
-              Effect.timeoutOrElse({
-                duration: BRANCH_NAME_TIMEOUT,
-                orElse: () =>
-                  Effect.fail(
-                    new TextGenerationError({
-                      operation: "generateBranchName",
-                      detail: `Timed out after ${BRANCH_NAME_TIMEOUT}.`,
-                    }),
-                  ),
-              }),
-              Effect.map((result) => result.branch),
-            );
+            .pipe(Effect.map((result) => result.branch));
         },
       );
 
@@ -741,6 +732,16 @@ const make = Effect.gen(function* () {
           initialMessage !== undefined &&
           (requestedBranch === undefined || isTemporaryWorktreeBranch(requestedBranch))
             ? yield* generateBranchNameFor(initialMessage).pipe(
+                Effect.timeoutOrElse({
+                  duration: BRANCH_NAME_WAIT_TIMEOUT,
+                  orElse: () =>
+                    Effect.fail(
+                      new TextGenerationError({
+                        operation: "generateBranchName",
+                        detail: `Timed out after ${BRANCH_NAME_WAIT_TIMEOUT}.`,
+                      }),
+                    ),
+                }),
                 Effect.map((generated) => ({ branch: generated, failure: null })),
                 Effect.catchCause((cause) =>
                   Effect.logWarning("Thread worktree branch naming failed", {

@@ -13,6 +13,7 @@ import {
   collectProviderUsageLimits,
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
+  collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
   elapsedShare,
@@ -20,6 +21,8 @@ import {
   paceOf,
   paceRemainingPercent,
   resolveNewThreadModelSelection,
+  sortUsageWindows,
+  unshownFailedHubAccounts,
 } from "./usageLimits.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
@@ -123,6 +126,8 @@ describe("new thread model fallback", () => {
     ["codex", ["individual"], "gpt-5.5", true, undefined, undefined],
     ["antigravity", ["3p-5h"], "gemini-4-carbon", false, undefined, undefined],
     ["antigravity", ["3p-5h"], "claude-opus-5-5", true, undefined, undefined],
+    ["antigravity", ["3p-5h"], "antigravity-default", false, undefined, undefined],
+    ["antigravity", ["gemini-5h"], "antigravity-default", true, undefined, undefined],
     ["antigravityCli", ["3p-5h"], "gemini-4-carbon", false, undefined, undefined],
     ["antigravityCli", ["3p-5h"], "claude-opus-5-5", true, undefined, undefined],
     ["opencode", ["go_weekly"], "opencode/big-pickle", false, undefined, undefined],
@@ -149,6 +154,16 @@ describe("new thread model fallback", () => {
           providers: [
             provider({
               driver: ProviderDriverKind.make(driver),
+              // Antigravity's saved default is an alias of the model the instance advertises.
+              models: [
+                {
+                  slug: "gemini-4-carbon",
+                  name: "Gemini 4 Carbon",
+                  isCustom: false,
+                  aliases: ["antigravity-default"],
+                  capabilities: null,
+                },
+              ],
               usageLimits: {
                 checkedAt: limited.checkedAt,
                 windows: ids.map((id) => ({
@@ -564,6 +579,72 @@ describe("pools", () => {
     },
   );
 
+  it.each([
+    ["an anonymous remote quota source once", "http://100.64.0.1:8320/quota", ["Gateway"]],
+    [
+      "a loopback quota source per environment",
+      "http://localhost:8320/quota",
+      ["Laptop · Gateway", "Desktop · Gateway"],
+    ],
+  ] as const)("shows %s", (_, endpoint, labels) => {
+    const quota = (at: string) => ({
+      ...source,
+      kind: "http" as const,
+      label: "Gateway",
+      endpoint,
+      checkedAt: at,
+      accounts: [],
+      quotaAccounts: [{ id: "a", label: at, windows: [window] }],
+    });
+    const input = new Map([
+      [
+        EnvironmentId.make("env-a"),
+        { ...laptop, serverConfig: { providers: [], usageLimitSources: [quota(checkedAt)] } },
+      ],
+      [
+        EnvironmentId.make("env-b"),
+        {
+          entry: { target: { label: "Desktop" } },
+          serverConfig: { providers: [], usageLimitSources: [quota("2026-09-03T11:30:00.000Z")] },
+        },
+      ],
+    ]);
+    const sources = collectHttpQuotaSources(input);
+    expect(sources.map((quotaSource) => quotaSource.label)).toEqual(labels);
+    expect(sources.at(-1)?.quotaAccounts?.[0]?.label).toBe("2026-09-03T11:30:00.000Z");
+  });
+
+  it("names a failed account of a hub shared by two environments once", () => {
+    const hub = {
+      ...source,
+      endpoint: "http://100.64.0.1:8317",
+      accounts: [
+        {
+          id: "acct",
+          driver: claude,
+          email: "failed@example.com",
+          usageLimits: { checkedAt, windows: [], unavailable: { reason: "probeFailed" as const } },
+        },
+      ],
+    };
+    const failed = unshownFailedHubAccounts(
+      new Map([
+        [
+          EnvironmentId.make("env-a"),
+          { ...laptop, serverConfig: { providers: [], usageLimitSources: [hub] } },
+        ],
+        [
+          EnvironmentId.make("env-b"),
+          {
+            entry: { target: { label: "Desktop" } },
+            serverConfig: { providers: [], usageLimitSources: [structuredClone(hub)] },
+          },
+        ],
+      ]),
+    );
+    expect([...failed.values()]).toEqual(["failed@example.com"]);
+  });
+
   it("pools Codex windows by kind, whichever slot reported them", () => {
     const codexAccount = (id: string, slots: readonly string[]) => ({
       id,
@@ -885,6 +966,125 @@ describe("pooled account columns", () => {
     expect.soft(claude?.windows.map((row) => row.remainingPercent)).toEqual([40, 1, 70]);
     expect.soft(cursor?.windows.map((row) => row.remainingPercent)).toEqual([60, 0, 80]);
     expect(accounts).toEqual(snapshot);
+  });
+
+  it.each([
+    ["antigravity", false],
+    ["antigravity", true],
+    ["antigravityCli", false],
+    ["antigravityCli", true],
+  ] as const)("groups %s model families (unnamed: %s)", (driverName, unnamed) => {
+    const firstId = unnamed ? "alpha" : "gemini";
+    const firstLabel = unnamed ? "Antigravity" : "Gemini Models";
+    const secondId = unnamed ? "beta" : "3p";
+    const secondLabel = unnamed ? "Antigravity" : "Claude and GPT models";
+    const antigravity = ProviderDriverKind.make(driverName);
+    const interleaved = [
+      {
+        id: `${firstId}-weekly`,
+        kind: "weekly" as const,
+        label: `${firstLabel} · Weekly`,
+        usedPercent: 55,
+        windowDurationMins: 10_080,
+      },
+      {
+        id: `${secondId}-5h`,
+        kind: "session" as const,
+        label: `${secondLabel} · 5-hour`,
+        usedPercent: 10,
+        windowDurationMins: 300,
+      },
+      {
+        id: `${firstId}-5h`,
+        kind: "session" as const,
+        label: `${firstLabel} · 5-hour`,
+        usedPercent: 80,
+        windowDurationMins: 300,
+      },
+      {
+        id: `${secondId}-weekly`,
+        kind: "weekly" as const,
+        label: `${secondLabel} · Weekly`,
+        usedPercent: 25,
+        windowDurationMins: 10_080,
+      },
+    ];
+    const [pool] = collectLimitPools(
+      [
+        {
+          key: `${driverName}:a@example.com`,
+          driver: antigravity,
+          displayName: "Antigravity",
+          email: "a@example.com",
+          plan: undefined,
+          accentColor: undefined,
+          environments: [{ environmentId: EnvironmentId.make("env-a"), label: "Laptop" }],
+          sourceLabel: null,
+          redeem: null,
+          limits: { checkedAt: "2026-09-03T11:00:00.000Z", windows: interleaved },
+        },
+      ],
+      now,
+    );
+    expect(pool?.windows.map((row) => row.id)).toEqual([
+      `${firstId}-5h`,
+      `${firstId}-weekly`,
+      `${secondId}-5h`,
+      `${secondId}-weekly`,
+    ]);
+
+    const agyInstance = provider({
+      driver: antigravity,
+      instanceId: ProviderInstanceId.make(driverName),
+      usageLimits: { checkedAt: "2026-09-03T11:00:00.000Z", windows: interleaved },
+    });
+    const report = collectProviderUsageLimits(agyInstance.instanceId, [agyInstance], [], now);
+    expect(report?.accounts[0]?.limits.windows.map((row) => row.id)).toEqual([
+      `${firstId}-5h`,
+      `${firstId}-weekly`,
+      `${secondId}-5h`,
+      `${secondId}-weekly`,
+    ]);
+  });
+
+  it("groups antigravityCli parenthesized labels and fallback bucket ids by family", () => {
+    const driver = ProviderDriverKind.make("antigravityCli");
+    const sorted = sortUsageWindows(driver, [
+      {
+        id: "Third-Party Models:7d",
+        kind: "weekly",
+        label: "Third-Party Models (7d)",
+        usedPercent: 40,
+        windowDurationMins: 10_080,
+      },
+      {
+        id: "Gemini Pro:20h",
+        kind: "session",
+        label: "Gemini Pro (20h)",
+        usedPercent: 10,
+        windowDurationMins: 1_200,
+      },
+      {
+        id: "Third-Party Models:5h",
+        kind: "session",
+        label: "Third-Party Models (5h)",
+        usedPercent: 20,
+        windowDurationMins: 300,
+      },
+      {
+        id: "Gemini Pro:7d",
+        kind: "weekly",
+        label: "Gemini Pro (7d)",
+        usedPercent: 50,
+        windowDurationMins: 10_080,
+      },
+    ]);
+    expect(sorted.map((row) => row.id)).toEqual([
+      "Gemini Pro:20h",
+      "Gemini Pro:7d",
+      "Third-Party Models:5h",
+      "Third-Party Models:7d",
+    ]);
   });
 });
 

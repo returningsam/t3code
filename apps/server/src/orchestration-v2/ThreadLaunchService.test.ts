@@ -46,6 +46,7 @@ import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
+import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -225,6 +226,7 @@ function makeHarness(options: HarnessOptions = {}) {
       snapshot: Effect.die("unused"),
       getShell: () => Effect.die("unused"),
       listShells: () => Effect.die("unused"),
+      topologyRevision: Effect.succeed(0),
     }),
     Layer.mock(GitWorkflow.GitWorkflowService)({
       repositoryRoot: () => Effect.succeed(project.workspaceRoot),
@@ -2921,19 +2923,31 @@ it.effect.each([
   { name: "names mobile's temporary branch the same way", requested: "wt/0a1b2c3d", naming: "ok" },
   { name: "keeps a temporary branch when naming fails", requested: undefined, naming: "fails" },
   { name: "keeps a temporary branch when naming stalls", requested: undefined, naming: "stalls" },
+  {
+    name: "keeps a temporary branch when a naming provider ignores responseTimeout",
+    requested: undefined,
+    naming: "ignoresTimeout",
+  },
   { name: "keeps a requested branch without naming it", requested: "fix/login", naming: "skipped" },
 ] as const)("$name", (testCase) =>
   Effect.gen(function* () {
     const named = testCase.naming === "ok";
     const harness = makeHarness({
-      generateBranchName: () =>
+      generateBranchName: (input) =>
         testCase.naming === "fails"
           ? Effect.fail(
               new TextGenerationError({ operation: "generateBranchName", detail: "offline" }),
             )
           : testCase.naming === "stalls"
-            ? Effect.never
-            : Effect.succeed({ branch: "wt/fix/i12-sidebar-counts" }),
+            ? Effect.never.pipe(
+                TextGenerationOperations.timeoutResponse({
+                  operation: "generateBranchName",
+                  responseTimeout: input.responseTimeout,
+                }),
+              )
+            : testCase.naming === "ignoresTimeout"
+              ? Effect.never
+              : Effect.succeed({ branch: "wt/fix/i12-sidebar-counts" }),
       createWorktree: (input, options) =>
         Effect.succeed({
           worktree: {
@@ -2956,7 +2970,7 @@ it.effect.each([
           },
         }),
       );
-      if (testCase.naming === "stalls") {
+      if (testCase.naming === "stalls" || testCase.naming === "ignoresTimeout") {
         const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
         yield* tracker.stream(launched.threadId).pipe(
           Stream.filter(
@@ -2967,7 +2981,7 @@ it.effect.each([
           ),
           Stream.runHead,
         );
-        yield* TestClock.adjust(Duration.seconds(30));
+        yield* TestClock.adjust(Duration.seconds(testCase.naming === "ignoresTimeout" ? 60 : 30));
       }
       const projection = yield* preparationSettled(launched.threadId);
       if (testCase.naming === "skipped") {
@@ -3025,8 +3039,14 @@ it.effect("starts the agent on the temporary branch when branch naming hangs", (
     const branchNameStarted = yield* Deferred.make<void>();
     const harness = makeHarness({
       // A rate-limited provider retries until the CLI's own timeout, minutes later.
-      generateBranchName: () =>
-        Deferred.succeed(branchNameStarted, undefined).pipe(Effect.andThen(Effect.never)),
+      generateBranchName: (input) =>
+        Deferred.succeed(branchNameStarted, undefined).pipe(
+          Effect.andThen(Effect.never),
+          TextGenerationOperations.timeoutResponse({
+            operation: "generateBranchName",
+            responseTimeout: input.responseTimeout,
+          }),
+        ),
     });
     yield* Effect.gen(function* () {
       const launches = yield* ThreadLaunch.ThreadLaunchService;
