@@ -261,6 +261,8 @@ function unwrap(
       index += 1;
       while (at() === "--fg") index += 1;
       if (at() === "--") index += 1;
+      // `wt heavy` is a zsh script, and zsh builtins such as printf run a quoted `x[$(cmd)]`.
+      if (words.slice(index).some((word) => /[$`]/.test(word))) return undefined;
       break;
   }
   const inner = words.slice(index);
@@ -277,9 +279,10 @@ function allowedCommand(words: ReadonlyArray<string>): ReadonlyArray<string> | u
   let command: ReadonlyArray<string> | undefined = dropLeading(words, IGNORED_ASSIGNMENT);
   while (command !== undefined && isWrapper(command[0] ?? "", command)) {
     const inner: ReadonlyArray<string> | undefined = unwrap(command, false);
+    if (inner === undefined) return undefined;
     // Only env reads assignments. After any other wrapper, `NAME=value` is the program it runs.
-    command =
-      inner !== undefined && command[0] === "env" ? dropLeading(inner, IGNORED_ASSIGNMENT) : inner;
+    if (command[0] !== "env" && ASSIGNMENT.test(inner[0]!)) return undefined;
+    command = dropLeading(inner, IGNORED_ASSIGNMENT);
   }
   return command;
 }
