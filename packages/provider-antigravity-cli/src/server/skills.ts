@@ -22,6 +22,8 @@ const FRONTMATTER_PATTERN = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 const SKILL_MENTION_PATTERN =
   /(^|\s)\p{Sc}(?![0-9][0-9_]*(?:[kKmMbBtT]|[eE][0-9]+)?(?:\s|$))(?=[a-zA-Z0-9:_-]*[a-zA-Z])([a-zA-Z0-9][a-zA-Z0-9:_-]*)(?=\s|$)/gu;
 const LEADING_COMMANDS_PATTERN = /^(?:\/[a-zA-Z0-9][a-zA-Z0-9:_-]*(?:\s+|$))+/u;
+const LINE_COMMAND_PATTERN = /^[ \t]*\/([a-zA-Z0-9][a-zA-Z0-9:_-]*)(?=\s|$)/u;
+const CODE_FENCE_PATTERN = /^[ \t]*(?:```|~~~)/u;
 const MAX_SKILL_BYTES = 1_000_000;
 const SKILLS_CLI_TIMEOUT_MS = 10_000;
 
@@ -250,8 +252,25 @@ export const discoverAgySkills = Effect.fn("discoverAgySkills")(function* (
   return [...skillsByName.values()].sort((left, right) => left.name.localeCompare(right.name));
 });
 
-// agy expands only the `/name` tokens that open a prompt, so known `$name` mentions become
-// leading `/name` commands. Text before `mentionsFrom` is handoff history and stays as is.
+/** Known skills named by a `/name` that opens a line outside a code fence, in order. */
+function lineSkillCommands(prompt: string, skillNames: ReadonlySet<string>): string[] {
+  const names: string[] = [];
+  let fenced = false;
+  for (const line of prompt.split(/\r?\n/u)) {
+    if (CODE_FENCE_PATTERN.test(line)) {
+      fenced = !fenced;
+      continue;
+    }
+    const name = fenced ? undefined : LINE_COMMAND_PATTERN.exec(line)?.[1];
+    if (name !== undefined && skillNames.has(name) && !names.includes(name)) names.push(name);
+  }
+  return names;
+}
+
+// agy expands only the `/name` tokens that open a prompt, so known `$name` mentions, and known
+// `/name` commands that open a later line, become leading `/name` commands. Agents sending a
+// request often put a note before its command. Text before `mentionsFrom` is handoff history
+// and stays as is.
 export function rewriteAgySkillMentions(
   prompt: string,
   skillNames: ReadonlySet<string>,
@@ -271,6 +290,9 @@ export function rewriteAgySkillMentions(
     if (!mentioned.includes(name)) mentioned.push(name);
     return `${prefix}/${name}`;
   });
+  for (const name of lineSkillCommands(prompt, skillNames)) {
+    if (!mentioned.includes(name)) mentioned.push(name);
+  }
   const leadingPrefix = LEADING_COMMANDS_PATTERN.exec(rewritten)?.[0] ?? "";
   const leading = new Set(
     leadingPrefix

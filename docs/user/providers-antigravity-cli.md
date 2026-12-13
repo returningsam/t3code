@@ -53,7 +53,8 @@ skills (`.gemini/skills`, `.agents/skills`, `.agent/skills`), and the skills of 
 in `~/.gemini/config/plugins`, named `<plugin>:<skill>`. See
 [commands and skills](./composer.md#commands-and-skills) for invoking them. agy loads a skill
 only when its `/name` opens the message, so T3 Code moves the skills you pick to the front when
-it sends.
+it sends. It also moves a skill's `/name` that starts a later line, outside code blocks, so a
+message with a note before the command still loads the skill.
 
 ## Quota and usage limits
 
