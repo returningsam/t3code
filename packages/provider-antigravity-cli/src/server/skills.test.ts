@@ -113,6 +113,20 @@ describe("rewriteAgySkillMentions", () => {
     );
   });
 
+  it("puts a known skill command that opens a later line at the front", () => {
+    const request = "Round 2 for PR #44.\n\n/wt:pr https://github.com/o/r/pull/44\n\nSteps follow.";
+    assert.equal(rewriteAgySkillMentions(request, skills), `/wt:pr ${request}`);
+    assert.equal(
+      rewriteAgySkillMentions("See:\n```\n/wt:pr url\n```\n/usr/bin/env and /unknown x", skills),
+      "See:\n```\n/wt:pr url\n```\n/usr/bin/env and /unknown x",
+    );
+    const context = "Earlier:\n/unslop the docs\n\nUser message:\n";
+    assert.equal(
+      rewriteAgySkillMentions(`${context}note first\n/wt:pr url`, skills, context.length),
+      `/wt:pr ${context}note first\n/wt:pr url`,
+    );
+  });
+
   it("works alongside leading prompt-level slash commands", () => {
     assert.equal(
       rewriteAgySkillMentions("/goal $herd-review fix the bug", skills),
