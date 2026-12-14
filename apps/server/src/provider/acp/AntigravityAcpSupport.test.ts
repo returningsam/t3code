@@ -228,6 +228,19 @@ describe("Antigravity Auto", () => {
           ToolName: "tool_call",
           Arguments: { name: "preview_status", arguments: {} },
         }),
+        // T3 runs nothing for a `tool_call` without a `name`, so its error goes to the model.
+        request("Run mcp_t3-code_tool_call?", { action: "list" }),
+        request("Run mcp_t3-code_tool_call?", { name: " ", arguments: {} }),
+        request("MCP Tool tool_call", {
+          ServerName: "t3-code",
+          ToolName: "tool_call",
+          Arguments: { action: "list" },
+        }),
+        request("MCP Tool tool_call", {
+          ServerName: "t3-code",
+          ToolName: "tool_call",
+          Arguments: { ServerName: "other", ToolName: "create_issue", Arguments: {} },
+        }),
       ]) {
         expect(antigravityPermissionDisposition(policy, t3Call)).toBe("allow");
         expect(antigravityPermissionDisposition(policy, t3Call, denyEscalations)).toBe("allow");
@@ -245,7 +258,9 @@ describe("Antigravity Auto", () => {
         // Names no server, so another MCP server's tool of the same name looks identical.
         request("Running preview_status"),
         request("Running tool_call"),
+        // Without its arguments the request can't show it has no `name`.
         request("Run mcp_t3-code_tool_call?"),
+        request("MCP Tool tool_call", { ServerName: "t3-code", ToolName: "tool_call" }),
         request("Run mcp_t3-code_tool_call?", { name: "tool_call", arguments: {} }),
         request("Run mcp_t3-code_tool_call?", { name: "tool_search", arguments: {} }),
         request("Run mcp_t3-code_tool_call?", { name: "unknown_tool", arguments: {} }),
@@ -313,7 +328,7 @@ describe("antigravityPermissionDisposition in Auto", () => {
     }
   });
 
-  it("returns a tool_call that wraps another T3 call to the model, in Auto only", () => {
+  it("asks about a nameless tool_call outside the Auto modes, and when `name` is set", () => {
     const nested = (inner: Record<string, unknown>, ServerName = "t3-code") =>
       request({
         title: "MCP Tool tool_call",
@@ -324,17 +339,13 @@ describe("antigravityPermissionDisposition in Auto", () => {
     expect(antigravityPermissionDisposition(auto, nested(inner))).toBe("allow");
     for (const other of [
       nested(inner, "other"),
-      nested({ ...inner, ServerName: "other" }),
-      nested({ ...inner, ToolName: "unknown_tool" }),
       // T3 runs the tool `name` gives, whatever the rest says.
       nested({ ...inner, name: "unknown_tool" }),
     ]) {
       expect(antigravityPermissionDisposition(auto, other)).toBe("ask");
     }
-    for (const runtimeMode of ["approval-required", "auto-accept-edits"] as const) {
-      const policy = { runtimeMode, cwd: "/workspace" };
-      expect(antigravityPermissionDisposition(policy, nested(inner))).toBe("ask");
-    }
+    const supervised = { runtimeMode: "approval-required", cwd: "/workspace" } as const;
+    expect(antigravityPermissionDisposition(supervised, nested(inner))).toBe("ask");
   });
 });
 
