@@ -205,13 +205,11 @@ const isAntigravityT3McpTool = (
 ): boolean => {
   if (T3_MCP_TOOL_NAMES.has(tool) || tool === TOOL_SEARCH) return true;
   if (tool !== TOOL_CALL) return false;
-  const target = typeof toolArgs?.name === "string" ? toolArgs.name.trim() : "";
-  return (
-    target.length > 0 &&
-    target !== TOOL_CALL &&
-    target !== TOOL_SEARCH &&
-    T3_MCP_TOOL_NAMES.has(target)
-  );
+  if (toolArgs === undefined) return false;
+  const target = typeof toolArgs.name === "string" ? toolArgs.name.trim() : "";
+  // T3's server runs nothing for a `tool_call` without a `name`, so its error reaches the model.
+  if (target.length === 0) return true;
+  return target !== TOOL_CALL && target !== TOOL_SEARCH && T3_MCP_TOOL_NAMES.has(target);
 };
 
 function isAntigravityT3McpRequest(request: EffectAcpSchema.RequestPermissionRequest): boolean {
@@ -228,26 +226,6 @@ function isAntigravityT3McpRequest(request: EffectAcpSchema.RequestPermissionReq
   if (typeof rawInput?.CommandLine === "string") return false;
   const tool = ANTIGRAVITY_T3_MCP_TITLE.exec(title)?.groups?.tool;
   return tool !== undefined && isAntigravityT3McpTool(tool, rawInput);
-}
-
-/**
- * The model sometimes wraps its whole `call_mcp_tool` input in T3's `tool_call` again. T3's server
- * runs nothing for a `tool_call` without a `name`, so its error reaches the model, not the user.
- */
-function isAntigravityNestedT3ToolCall(request: EffectAcpSchema.RequestPermissionRequest): boolean {
-  const title = request.toolCall.title?.trim() ?? "";
-  if (ANTIGRAVITY_PROXIED_MCP_TITLE.exec(title)?.groups?.tool !== TOOL_CALL) return false;
-  const outer = unknownRecord(request.toolCall.rawInput);
-  const inner = unknownRecord(outer?.Arguments);
-  return (
-    outer?.ServerName === "t3-code" &&
-    outer.ToolName === TOOL_CALL &&
-    inner !== undefined &&
-    !("name" in inner) &&
-    inner.ServerName === "t3-code" &&
-    typeof inner.ToolName === "string" &&
-    isAntigravityT3McpTool(inner.ToolName, unknownRecord(inner.Arguments))
-  );
 }
 
 /** agy ends its turn at a denial, so T3 sends this to the model to carry the turn on. */
@@ -276,7 +254,6 @@ export function antigravityPermissionDisposition(
     return "allow";
   }
   if (policy.runtimeMode !== "auto") return disposition;
-  if (unattended && isAntigravityNestedT3ToolCall(request)) return "allow";
   // Native Auto asks only about what its review escalates. Without it the session runs `default`,
   // which asks about every action, so those stay the user's to answer.
   if (session.modeId !== "auto" || !unattended || disposition !== "allow") return "ask";
