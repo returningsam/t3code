@@ -1,4 +1,4 @@
-import { MaterialRadioIndicator } from "../../components/MaterialRadioIndicator";
+import { RadioIndicator } from "../../components/ui/RadioIndicator";
 import {
   ModelRowContent,
   ChoiceRowContent,
@@ -12,8 +12,7 @@ export function ModelRow(props: ModelRowProps) {
       {...props}
       labelNumberOfLines={2}
       minimumHeight={56}
-      selectedClassName={props.selected ? "bg-secondary" : undefined}
-      leadingSelection={<MaterialRadioIndicator selected={props.selected} />}
+      leadingSelection={<RadioIndicator selected={props.selected} />}
     />
   );
 }
@@ -23,7 +22,7 @@ export function ChoiceRow(props: ChoiceRowProps) {
     <ChoiceRowContent
       {...props}
       minimumHeight={56}
-      leadingSelection={<MaterialRadioIndicator selected={props.selected} />}
+      leadingSelection={<RadioIndicator selected={props.selected} />}
     />
   );
 }

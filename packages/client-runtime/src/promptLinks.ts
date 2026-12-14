@@ -1,58 +1,159 @@
 import {
   repositoryGroupingKeyOf,
+  type EnvironmentId,
   type ModelSelection,
+  type PullRequestLinkedThreadsResult,
   type RepositoryIdentity,
   type ServerProvider,
   type ThreadLinkedPullRequest,
+  type ThreadId,
   type ThreadPullRequestLink,
 } from "@t3tools/contracts";
+import { canonicalRepositoryPath } from "@t3tools/shared/git";
 import { resolveSelectableModel, type SelectableModelOption } from "@t3tools/shared/model";
-import type { PromptLinkPullRequest, PromptLinkRepository } from "@t3tools/shared/promptLinks";
+import type { AsyncResult } from "effect/reactivity";
+import type {
+  NewThreadLink,
+  PromptLinkPullRequest,
+  PromptLinkRepository,
+  PromptLinkResult,
+  PromptLinkSourceControl,
+} from "@t3tools/shared/promptLinks";
+import {
+  type PromptLinkFormatOptions,
+  parseNewThreadLink as parseNewThreadLinkWith,
+} from "@t3tools/shared/promptLinksCopy";
+import { mFallback, type M } from "gt-i18n";
+import { sourceControlClients } from "./sourceControlClients.ts";
 import {
   threadPullRequestKeyOf,
   threadPullRequestsOf,
   visibleThreadPullRequests,
-} from "@t3tools/shared/threadPullRequests";
+} from "./threadPullRequests.ts";
+
+/** The repository URL a change request, commit or page URL is in; else the value itself. */
+function repositoryUrlOf(value: string): string {
+  const changeRequest = sourceControlClients.parseChangeRequestUrl(value);
+  if (changeRequest !== null) return changeRequest.link.repositoryUrl;
+  const commit = sourceControlClients.parseCommitUrl(value);
+  if (commit !== null) {
+    const url = new URL(value);
+    const depth = commit.link.repository.split("/").length;
+    return `${url.origin}/${url.pathname.split("/").filter(Boolean).slice(0, depth).join("/")}`;
+  }
+  return sourceControlClients.repositoryUrlFromPage(value) ?? value;
+}
+
+// Only the host knows how deep its repository paths go, so a path is a repository when the host
+// reads a change request built below it as that repository's. A deeper page never passes.
+function isRepositoryRoot(kind: string, host: string, path: string, webUrl: string): boolean {
+  const changeRequestUrl = sourceControlClients
+    .find(kind)
+    ?.changeRequestUrl({ host, repository: path, number: 1, webUrl });
+  const parsed = changeRequestUrl
+    ? sourceControlClients.parseChangeRequestUrl(changeRequestUrl)
+    : null;
+  return parsed !== null && parsed.link.repository === canonicalRepositoryPath(path);
+}
+
+function readRepository(value: string): PromptLinkRepository | null {
+  // An issue's page reduces to its repository on some hosts; a link naming one is a mistake.
+  if (sourceControlClients.parseIssueUrl(value) !== null) return null;
+  let url: URL;
+  try {
+    url = new URL(repositoryUrlOf(value));
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.hostname.toLowerCase() === "www.github.com") url.hostname = "github.com";
+  // A link may only clone from a host T3 Code knows.
+  const kind = sourceControlClients.recognizeRemote(url.href)?.kind ?? "unknown";
+  if (kind === "unknown") return null;
+  const written = url.pathname.replace(/\/+$/u, "").replace(/^\/+/u, "");
+  // Most hosts drop a trailing `.git`; one whose repository keys keep it (Azure) names it literally.
+  const keepsGitSuffix = /\.git$/iu.test(
+    sourceControlClients.repositoryKeyFromRemote(`${url.origin}/${written}`),
+  );
+  const path = keepsGitSuffix ? written : written.replace(/\.git$/iu, "");
+  const segments = path.split("/");
+  if (segments.length < 2 || segments.some((segment) => /^(?:\.+)?$/u.test(segment))) return null;
+  const host = url.hostname.toLowerCase();
+  // A link may say http, but the clone it offers always goes over https.
+  const webUrl = `https://${url.host}/${path}`;
+  return isRepositoryRoot(kind, host, path, webUrl) ? { host, path, url: webUrl } : null;
+}
+
+/** Reads a link's repository and pull request URLs with every built-in source control host. */
+export const promptLinkSourceControl: PromptLinkSourceControl = {
+  repository: readRepository,
+  pullRequest: (value) => {
+    const parsed = sourceControlClients.parseChangeRequestUrl(value);
+    if (parsed === null) return null;
+    const { definition, link } = parsed;
+    const repository = readRepository(link.repositoryUrl);
+    if (repository === null) return null;
+    const url = definition.changeRequestUrl({
+      host: link.host,
+      repository: repository.path,
+      number: link.number,
+      webUrl: repository.url,
+    });
+    return { repository, number: link.number, url: url ?? value };
+  },
+};
+
+export function parseNewThreadLink(
+  search: string,
+  resolve: M = mFallback,
+  options?: PromptLinkFormatOptions,
+): PromptLinkResult<NewThreadLink> {
+  return parseNewThreadLinkWith(search, promptLinkSourceControl, resolve, options);
+}
+
+// GitCafe syncs a repository two-way with GitHub under the same path, so a checkout cloned from
+// git.cafe counts as the linked GitHub repository.
+const PROMPT_LINK_REPOSITORY_MIRRORS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  "github.com": ["git.cafe", "staging.git.cafe"],
+};
+
+const repositoryKey = (key: string) =>
+  sourceControlClients.canonicalRepositoryKey(key.toLowerCase());
 
 /**
- * How web and mobile resolve a prompt link against what this client knows. Both read the same
- * shells, so a link lands in the same project and thread on every surface.
+ * The repository's projects in the order given. Callers pass projects most recently active
+ * first and open the first, so the user lands where they last worked.
  */
-
-const repositoryKey = (repository: PromptLinkRepository) =>
-  `github.com/${repository.owner}/${repository.name}`.toLowerCase();
-
-/**
- * The project a link's repository names. Callers pass projects most recently active first, so
- * the user lands where they last worked. A fork only matches its own owner, not its upstream.
- */
-export function findPromptLinkProject<
+export function findPromptLinkProjects<
   P extends { readonly repositoryIdentity?: RepositoryIdentity | null | undefined },
->(projects: ReadonlyArray<P>, repository: PromptLinkRepository): P | undefined {
-  const key = repositoryKey(repository);
-  return projects.find(
+>(projects: ReadonlyArray<P>, repository: PromptLinkRepository): P[] {
+  const hosts = [repository.host, ...(PROMPT_LINK_REPOSITORY_MIRRORS[repository.host] ?? [])];
+  const keys = new Set(hosts.map((host) => repositoryKey(`${host}/${repository.path}`)));
+  return projects.filter(
     (project) =>
       project.repositoryIdentity != null &&
-      repositoryGroupingKeyOf(project.repositoryIdentity).toLowerCase() === key,
+      keys.has(repositoryKey(repositoryGroupingKeyOf(project.repositoryIdentity))),
   );
 }
 
-/** The most recently updated thread linked to the pull request, across every environment given. */
 export function findPromptLinkPullRequestThread<
   T extends {
     readonly updatedAt: string;
     readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink> | undefined;
     readonly linkedPullRequest?: ThreadLinkedPullRequest | null | undefined;
+    readonly lineage?: { readonly sideChat?: boolean | undefined } | undefined;
   },
 >(threads: ReadonlyArray<T>, pullRequest: PromptLinkPullRequest): T | undefined {
   const key = threadPullRequestKeyOf({
-    host: "github.com",
-    repository: `${pullRequest.owner}/${pullRequest.name}`,
+    host: pullRequest.repository.host,
+    repository: pullRequest.repository.path,
     number: pullRequest.number,
   });
   let latest: T | undefined;
   for (const thread of threads) {
     if (latest !== undefined && thread.updatedAt <= latest.updatedAt) continue;
+    // Side chats inherit their parent's links but stay hidden.
+    if (thread.lineage?.sideChat === true) continue;
     const linked = visibleThreadPullRequests(threadPullRequestsOf(thread)).some(
       (link) => threadPullRequestKeyOf(link) === key,
     );
@@ -61,13 +162,33 @@ export function findPromptLinkPullRequestThread<
   return latest;
 }
 
-// People write the name they know. Driver kinds are what the server reports.
+/**
+ * The first open thread from per-environment pull request lookups, in the order given, once
+ * every lookup before it has answered. `null` when none has one; `undefined` until then.
+ */
+export function pickPromptLinkPullRequestThread(
+  lookups: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly result: AsyncResult.AsyncResult<PullRequestLinkedThreadsResult, unknown>;
+  }>,
+): { readonly environmentId: EnvironmentId; readonly id: ThreadId } | null | undefined {
+  for (const { environmentId, result } of lookups) {
+    if (result._tag === "Initial" || result.waiting) return undefined;
+    const thread =
+      result._tag === "Success"
+        ? result.value.threads.find((candidate) => candidate.archivedAt === null)
+        : undefined;
+    if (thread !== undefined) return { environmentId, id: thread.id };
+  }
+  return null;
+}
+
 const PROVIDER_ALIASES: Record<string, string> = { claude: "claudeagent" };
 
 /**
- * The selection a link asks for, on one of the user's own provider instances. `exact` is false
- * when the instance exists but the model does not, so its default model stands in. Null when
- * no usable instance of that provider exists; the user's default applies then.
+ * Ready instances are searched before warning ones for the requested model. `exact` is
+ * false when none offers it, so the first instance's default model stands in. Null when no
+ * usable instance of that provider exists; the user's default applies then.
  */
 export function resolvePromptLinkModelSelection(
   providers: ReadonlyArray<
@@ -86,20 +207,28 @@ export function resolvePromptLinkModelSelection(
       provider.enabled &&
       provider.availability !== "unavailable",
   );
-  const instance =
-    usable.find((provider) => provider.status === "ready") ??
-    usable.find((provider) => provider.status === "warning");
-  if (instance === undefined) return null;
-  const requested =
-    request.model === null
-      ? null
-      : resolveSelectableModel(instance.driver, request.model, instance.models);
-  const model =
-    requested ??
-    (instance.models.find((candidate) => candidate.isDefault) ?? instance.models[0])?.slug;
+  const candidates = [
+    ...usable.filter((provider) => provider.status === "ready"),
+    ...usable.filter((provider) => provider.status === "warning"),
+  ];
+  const fallback = candidates[0];
+  if (fallback === undefined) return null;
+  if (request.model !== null) {
+    for (const candidate of candidates) {
+      const requested = resolveSelectableModel(candidate.driver, request.model, candidate.models);
+      if (requested !== null) {
+        return {
+          selection: { instanceId: candidate.instanceId, model: requested },
+          exact: true,
+        };
+      }
+    }
+  }
+  const model = (fallback.models.find((candidate) => candidate.isDefault) ?? fallback.models[0])
+    ?.slug;
   if (model === undefined) return null;
   return {
-    selection: { instanceId: instance.instanceId, model },
-    exact: request.model === null || requested !== null,
+    selection: { instanceId: fallback.instanceId, model },
+    exact: request.model === null,
   };
 }

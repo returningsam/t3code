@@ -1,5 +1,5 @@
 import { RefreshIcon } from "~/components/ui/refresh-icon";
-import { CheckIcon, CircleArrowUpIcon, DownloadIcon, RotateCwIcon } from "lucide-react";
+import { CheckIcon, CircleArrowUpIcon, ClockIcon, DownloadIcon, RotateCwIcon } from "lucide-react";
 import type { AnimationEventHandler } from "react";
 
 const DOWNLOAD_PROGRESS_RADIUS = 14;
@@ -11,8 +11,7 @@ export type DesktopUpdateStatusIconState =
   | "available"
   | "downloading"
   | "downloaded"
-  // Other machines or providers have updates. Matches the server update icon
-  // in Connections settings; the download arrow stays for this app's own file.
+  | "queued"
   | "everything";
 
 function normalizeDesktopUpdateDownloadPercent(percent: number | null): number {
@@ -91,12 +90,16 @@ function DesktopUpdateDownloadingIcon({ percent }: { readonly percent: number | 
   );
 }
 
-function DesktopUpdateDownloadedIcon() {
+function DesktopUpdateDownloadedIcon({ queued }: { readonly queued: boolean }) {
+  const BadgeIcon = queued ? ClockIcon : CheckIcon;
   return (
     <span className="relative grid size-4 place-items-center">
-      <RotateCwIcon className="size-4" />
-      <span className="absolute -right-1 -bottom-1 grid size-2.5 place-items-center rounded-full bg-foreground text-background ring-2 ring-background">
-        <CheckIcon className="size-2" strokeWidth={3} />
+      {/* Start the arc (lucide's first path) 15 units in, past the stretch that runs under the
+          badge, so it ends in its own round cap about 2px from the badge. Covering it with a
+          ring instead left its tip peeking out and painted the ring over the button surface. */}
+      <RotateCwIcon className="size-4 [&>path:first-child]:[stroke-dasharray:100] [&>path:first-child]:[stroke-dashoffset:-15]" />
+      <span className="absolute -right-1 -bottom-1 grid size-2.5 place-items-center rounded-full bg-foreground text-background">
+        <BadgeIcon className="size-2" strokeWidth={3} />
       </span>
     </span>
   );
@@ -117,7 +120,9 @@ export function DesktopUpdateStatusIcon({
   if (status === "downloading") {
     return <DesktopUpdateDownloadingIcon percent={downloadPercent ?? null} />;
   }
-  if (status === "downloaded") return <DesktopUpdateDownloadedIcon />;
+  if (status === "downloaded" || status === "queued") {
+    return <DesktopUpdateDownloadedIcon queued={status === "queued"} />;
+  }
   if (status === "everything") return <CircleArrowUpIcon className="size-4" />;
 
   return (

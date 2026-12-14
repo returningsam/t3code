@@ -1,0 +1,50 @@
+{
+  "conversation_id": "",
+  "status": "SUCCESS",
+  "response": "antigravity-guide\tComprehensive guide for Antigravity CLI.\nherd-review\tReview a change with subagents.\nrelease\tShip a release.\nwt:pr\tImplement and open a PR.\n",
+  "duration_seconds": 0,
+  "num_turns": 0,
+  "usage": {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "thinking_tokens": 0,
+    "cache_read_tokens": 0,
+    "total_tokens": 0
+  },
+  "command": {
+    "name": "skills",
+    "data": {
+      "skills": [
+        {
+          "name": "antigravity-guide",
+          "description": "Comprehensive guide for Antigravity CLI.",
+          "path": "/home/dev/.gemini/antigravity-cli/builtin/skills/antigravity_guide/SKILL.md",
+          "builtin": true,
+          "model_invocable": true
+        },
+        {
+          "name": "herd-review",
+          "description": "Review a change with subagents.",
+          "path": "/home/dev/.gemini/config/skills/herd-review/SKILL.md",
+          "builtin": false,
+          "model_invocable": true
+        },
+        {
+          "name": "release",
+          "description": "Ship a release.",
+          "path": "/workspace/project/.agents/skills/release/SKILL.md",
+          "builtin": false,
+          "model_invocable": false
+        },
+        {
+          "name": "wt:pr",
+          "description": "Implement and open a PR.",
+          "path": "/home/dev/.gemini/config/plugins/wt/skills/pr/SKILL.md",
+          "plugin": "wt",
+          "builtin": false,
+          "model_invocable": true
+        }
+      ]
+    }
+  }
+}

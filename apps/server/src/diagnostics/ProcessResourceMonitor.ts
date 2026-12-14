@@ -28,7 +28,7 @@ function isLegacyBackendCategory(category: ResourceTelemetryProcessCategory): bo
   );
 }
 
-/** @public Service construction is part of the canonical Effect module API. */
+/** @public */
 export const make = Effect.fn("makeProcessResourceMonitor")(function* () {
   const telemetry = yield* ResourceTelemetry.ResourceTelemetry;
   const readHistory: ProcessResourceMonitor["Service"]["readHistory"] = (input) =>
@@ -78,6 +78,7 @@ export const make = Effect.fn("makeProcessResourceMonitor")(function* () {
               message,
             })),
           ),
+          ...(history.incremental === true ? { incremental: true } : {}),
         };
       }),
     );

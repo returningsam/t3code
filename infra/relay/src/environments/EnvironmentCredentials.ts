@@ -1,5 +1,7 @@
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -81,15 +83,57 @@ export class EnvironmentCredentials extends Context.Service<
   }
 >()("t3code-relay/environments/EnvironmentCredentials") {}
 
+/** Per-isolate TTL cache keyed by credential hash; Maps iterate in insertion order, so a full cache drops its oldest entry. */
+function makeIsolateCache<A>(ttlMs: number, limit: number) {
+  const entries = new Map<string, { readonly value: A; readonly expiresAt: number }>();
+  return {
+    get: (key: string, nowMs: number): A | undefined => {
+      const entry = entries.get(key);
+      if (entry === undefined) return undefined;
+      if (entry.expiresAt > nowMs) return entry.value;
+      entries.delete(key);
+      return undefined;
+    },
+    set: (key: string, value: A, nowMs: number) => {
+      entries.delete(key);
+      if (entries.size >= limit) {
+        const oldest = entries.keys().next();
+        if (!oldest.done) entries.delete(oldest.value);
+      }
+      entries.set(key, { value, expiresAt: nowMs + ttlMs });
+    },
+    clear: () => entries.clear(),
+  };
+}
+
+// A rejected credential never authenticates again: relinking issues a new credential and revokes
+// the old one. Revoked hosts retry every thread every minute, so remembering the rejection keeps
+// that traffic off Postgres.
+const isolateRejectedCredentials = makeIsolateCache<true>(10 * 60_000, 10_000);
+// Every host request authenticates; a short positive cache means a revoked credential keeps working
+// in an isolate for at most this long after revocation.
+const ACCEPTED_CREDENTIAL_TTL_MS = 30_000;
+const isolateAcceptedCredentials = makeIsolateCache<EnvironmentCredentialPrincipal>(
+  ACCEPTED_CREDENTIAL_TTL_MS,
+  10_000,
+);
+
+export function __resetCredentialCachesForTest(): void {
+  isolateRejectedCredentials.clear();
+  isolateAcceptedCredentials.clear();
+}
+
 const make = Effect.gen(function* () {
   const db = yield* RelayDb.RelayDb;
-  const crypto = yield* Crypto.Crypto;
+  const random = yield* SecureRandom.SecureRandom;
+  const digest = yield* Digest.Digest;
   const hashToken = (token: string) =>
-    crypto.digest("SHA-256", new TextEncoder().encode(token)).pipe(Effect.map(Base64Url.encode));
+    digest
+      .digest(Digest.sha256, new TextEncoder().encode(token))
+      .pipe(Effect.map(Base64Url.encode));
   const randomTokenPart = (segments: number) =>
-    Effect.map(
-      Effect.all(Array.from({ length: segments }, () => crypto.randomUUIDv4())),
-      (values) => values.join("").replaceAll("-", ""),
+    Effect.map(Effect.all(Array.from({ length: segments }, () => random.uuidV4())), (values) =>
+      values.join("").replaceAll("-", ""),
     );
   const makeCredential = Effect.fnUntraced(function* () {
     const credentialId = yield* randomTokenPart(2);
@@ -185,6 +229,19 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
+      const nowMs = yield* Clock.currentTimeMillis;
+      if (isolateRejectedCredentials.get(credentialHash, nowMs)) {
+        yield* Effect.annotateCurrentSpan({ "relay.auth.rejected_credential_cached": true });
+        return Option.none();
+      }
+      const accepted = isolateAcceptedCredentials.get(credentialHash, nowMs);
+      if (accepted !== undefined) {
+        yield* Effect.annotateCurrentSpan({
+          "relay.auth.accepted_credential_cached": true,
+          "relay.environment_id": accepted.environmentId,
+        });
+        return Option.some(accepted);
+      }
       const rows = yield* db
         .select({
           credentialId: relayEnvironmentCredentials.credentialId,
@@ -227,16 +284,18 @@ const make = Effect.gen(function* () {
           ),
         );
       const row = rows[0];
-      if (row) {
-        yield* Effect.annotateCurrentSpan({ "relay.environment_id": row.environmentId });
+      if (!row) {
+        isolateRejectedCredentials.set(credentialHash, true, nowMs);
+        return Option.none();
       }
-      return row
-        ? Option.some({
-            credentialId: row.credentialId,
-            environmentId: row.environmentId,
-            environmentPublicKey: row.environmentPublicKey,
-          })
-        : Option.none();
+      yield* Effect.annotateCurrentSpan({ "relay.environment_id": row.environmentId });
+      const principal: EnvironmentCredentialPrincipal = {
+        credentialId: row.credentialId,
+        environmentId: row.environmentId,
+        environmentPublicKey: row.environmentPublicKey,
+      };
+      isolateAcceptedCredentials.set(credentialHash, principal, nowMs);
+      return Option.some(principal);
     }),
 
     revokeForEnvironmentPublicKey: Effect.fn(

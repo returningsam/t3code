@@ -1,5 +1,5 @@
 import { EnvironmentId } from "@t3tools/contracts";
-import { mediaMimeType } from "@t3tools/shared/filePreview";
+import { mediaMimeType } from "@t3tools/shared/mediaPreview";
 import {
   getProjectFaviconCacheKey,
   getProjectFaviconResourceKey,
@@ -11,8 +11,7 @@ import * as Schema from "effect/Schema";
 
 export const PROJECT_FAVICON_THUMBNAIL_SIZE = 96;
 export const PROJECT_FAVICON_MAX_DATA_URL_LENGTH = 32 * 1024;
-/** Larger sources are not worth decoding for an icon and are left to the remote URL. */
-export const PROJECT_FAVICON_MAX_SOURCE_BYTES = 4 * 1024 * 1024;
+const PROJECT_FAVICON_MAX_SOURCE_BYTES = 4 * 1024 * 1024;
 export const PROJECT_FAVICON_CACHE_MAX_BYTES = 1024 * 1024;
 export const PROJECT_FAVICON_CACHE_MAX_ENTRIES = 128;
 
@@ -44,7 +43,6 @@ function keyFor(target: ProjectFaviconTarget) {
 }
 
 export interface ProjectFaviconStorage {
-  /** Every persisted record; entries that fail validation are ignored. */
   readonly list: () => Promise<ReadonlyArray<unknown>>;
   readonly put: (key: string, entry: ProjectFaviconEntry) => Promise<void>;
   readonly remove: (key: string, entry: ProjectFaviconEntry) => Promise<void>;
@@ -52,10 +50,13 @@ export interface ProjectFaviconStorage {
 
 async function readBounded(response: Response, maxBytes: number) {
   const declared = Number(response.headers.get("content-length"));
-  if (declared > maxBytes) throw new Error("Project icon is too large to decode.");
+  if (declared > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
   if (!response.body) {
     const bytes = new Uint8Array<ArrayBuffer>(await response.arrayBuffer());
-    if (bytes.byteLength > maxBytes) throw new Error("Project icon is too large to decode.");
+    if (bytes.byteLength > maxBytes) return null;
     return bytes;
   }
   const reader = response.body.getReader();
@@ -66,7 +67,7 @@ async function readBounded(response: Response, maxBytes: number) {
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > maxBytes) throw new Error("Project icon is too large to decode.");
+      if (total > maxBytes) return null;
       chunks.push(value);
     }
   } finally {
@@ -82,10 +83,8 @@ async function readBounded(response: Response, maxBytes: number) {
 }
 
 /**
- * Fetches an icon and inlines its bytes when they fit the cache limit, so SVGs
- * and small bitmaps are stored exactly as served. Larger bitmaps go through the
- * platform downscaler; larger SVGs stay remote because rasterizing them without
- * intrinsic dimensions is unreliable.
+ * Larger bitmaps go through the platform downscaler; larger SVGs stay remote because rasterizing
+ * them without intrinsic dimensions is unreliable.
  */
 export function createProjectFaviconImageLoader(input: {
   readonly fetch?: typeof fetch;
@@ -99,7 +98,7 @@ export function createProjectFaviconImageLoader(input: {
   ) => Promise<string>;
 }) {
   const fetchImpl = input.fetch ?? globalThis.fetch;
-  return async (url: string, signal: AbortSignal): Promise<string> => {
+  return async (url: string, signal: AbortSignal): Promise<string | null> => {
     const response = await fetchImpl(url, { signal });
     if (!response.ok) throw new Error(`Project icon request failed with ${response.status}.`);
     const contentType = response.headers
@@ -111,17 +110,17 @@ export function createProjectFaviconImageLoader(input: {
     if (!mimeType) throw new Error("Project icon has no image type.");
     const bytes = await readBounded(response, PROJECT_FAVICON_MAX_SOURCE_BYTES);
     signal.throwIfAborted();
+    if (!bytes) return null;
     const dataUrl = `data:${mimeType};base64,${Base64.encode(bytes)}`;
     if (isImageDataUrl(dataUrl)) return dataUrl;
-    if (mimeType === "image/svg+xml") throw new Error("Project icon exceeds the cache limit.");
+    if (mimeType === "image/svg+xml") return null;
     return input.downscale({ url, mimeType, bytes }, signal);
   };
 }
 
-/** Stores small, self-contained images so startup never needs an old signed URL. */
 export function createProjectFaviconCache(input: {
   readonly storage: ProjectFaviconStorage;
-  readonly load: (url: string, signal: AbortSignal) => Promise<string>;
+  readonly load: (url: string, signal: AbortSignal) => Promise<string | null>;
 }) {
   const entries = new Map<string, ProjectFaviconEntry>();
   const environmentRevisions = new Map<EnvironmentId, number>();
@@ -132,9 +131,7 @@ export function createProjectFaviconCache(input: {
 
   const persist = (operation: () => Promise<void>) => {
     const task: Promise<void> = operation()
-      .catch(() => {
-        // Keep the in-memory image if local storage is full or unavailable.
-      })
+      .catch(() => {})
       .finally(() => pending.delete(task));
     pending.add(task);
   };
@@ -168,9 +165,7 @@ export function createProjectFaviconCache(input: {
           if (Option.isSome(entry)) entries.set(keyFor(entry.value), entry.value);
         }
         trim();
-      } catch {
-        // A missing, corrupt, or unavailable cache must not prevent startup.
-      }
+      } catch {}
     })());
 
   const peek = (target: ProjectFaviconTarget) => entries.get(keyFor(target))?.dataUrl ?? null;
@@ -219,9 +214,9 @@ export function createProjectFaviconCache(input: {
         trim();
         return dataUrl;
       }
-    } catch {
-      // An outage or failed decode leaves the last successful image visible.
-    }
+      if (cached && entries.get(key) === cached) remove(key);
+      return url;
+    } catch {}
     return peek(target) ?? url;
   };
 

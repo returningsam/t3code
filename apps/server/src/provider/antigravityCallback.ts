@@ -9,7 +9,6 @@ export interface AntigravityPendingCallback {
   readonly state: string;
 }
 
-/** Only the callback advertised by this running ACP process may receive a request. */
 export const validateAntigravityCallbackUrl = Effect.fn("validateAntigravityCallbackUrl")(
   function* (
     instanceId: ProviderInstanceId,
@@ -43,12 +42,10 @@ export const validateAntigravityCallbackUrl = Effect.fn("validateAntigravityCall
     }
     const codes = callback.searchParams.getAll("code");
     const errors = callback.searchParams.getAll("error");
-    if (
-      !(
-        (codes.length === 1 && Boolean(codes[0]) && errors.length === 0) ||
-        (errors.length === 1 && Boolean(errors[0]) && codes.length === 0)
-      )
-    ) {
+    if (!(
+      (codes.length === 1 && Boolean(codes[0]) && errors.length === 0) ||
+      (errors.length === 1 && Boolean(errors[0]) && codes.length === 0)
+    )) {
       return yield* invalid("The redirect URL must contain one Google sign-in response.");
     }
     const issuers = callback.searchParams.getAll("iss");
@@ -62,7 +59,6 @@ export const validateAntigravityCallbackUrl = Effect.fn("validateAntigravityCall
   },
 );
 
-/** Sends one callback, without proxies, redirects, readiness probes, or response logging. */
 export const forwardAntigravityCallback = (
   instanceId: ProviderInstanceId,
   callback: URL,

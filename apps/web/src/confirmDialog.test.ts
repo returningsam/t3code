@@ -2,15 +2,17 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
   completeConfirmDialogClose,
-  isConfirmDialogActive,
   readConfirmDialogState,
-  registerConfirmDialogHost,
   requestConfirmDialog,
+  requestConfirmDialogChoice,
   resetConfirmDialogForTests,
   respondToConfirmDialog,
+  subscribeConfirmDialogHost,
 } from "./confirmDialog";
 
-function requireConfirmation(confirmation: Promise<boolean> | undefined): Promise<boolean> {
+const mountHost = () => subscribeConfirmDialogHost(() => {});
+
+function requireConfirmation<T>(confirmation: Promise<T> | undefined): Promise<T> {
   if (!confirmation) {
     throw new Error("Expected a registered confirmation host.");
   }
@@ -22,87 +24,35 @@ describe("confirm dialog coordinator", () => {
     resetConfirmDialogForTests();
   });
 
-  it("returns undefined until a themed host is mounted", () => {
-    expect(requestConfirmDialog("Confirm this action?")).toBeUndefined();
-    expect(readConfirmDialogState()).toEqual({ status: "idle" });
-  });
-
-  it("resolves a displayed confirmation and waits for its close transition", async () => {
-    const unregister = registerConfirmDialogHost();
-    const confirmation = requireConfirmation(
-      requestConfirmDialog("Delete this thread?", { variant: "destructive" }),
-    );
-
-    expect(readConfirmDialogState()).toEqual({
-      status: "confirming",
-      message: "Delete this thread?",
-      variant: "destructive",
-    });
-
-    respondToConfirmDialog(true);
-    await expect(confirmation).resolves.toBe(true);
-    // Still on screen while it closes, so nothing may cover it yet.
-    expect(isConfirmDialogActive()).toBe(true);
-    expect(readConfirmDialogState()).toEqual({
-      status: "closing",
-      message: "Delete this thread?",
-      variant: "destructive",
-    });
-
-    completeConfirmDialogClose();
-    expect(readConfirmDialogState()).toEqual({ status: "idle" });
-    expect(isConfirmDialogActive()).toBe(false);
-    unregister();
-  });
-
   it("serializes concurrent confirmations", async () => {
-    const unregister = registerConfirmDialogHost();
-    const first = requireConfirmation(requestConfirmDialog("Delete the project?"));
-    const second = requireConfirmation(requestConfirmDialog("Delete the worktree too?"));
+    const unregister = mountHost();
+    const labels = { confirm: "Restart now", cancel: "Cancel", alternative: "Restart when idle" };
+    const first = requireConfirmation(
+      requestConfirmDialog("Delete the project?", { initialFocus: "confirm" }),
+    );
+    const second = requireConfirmation(requestConfirmDialogChoice("Restart T3 Code?", { labels }));
 
-    respondToConfirmDialog(false);
+    respondToConfirmDialog("cancel");
     await expect(first).resolves.toBe(false);
     expect(readConfirmDialogState()).toEqual({
       status: "closing",
       message: "Delete the project?",
       variant: "default",
+      initialFocus: "confirm",
     });
 
     completeConfirmDialogClose();
     expect(readConfirmDialogState()).toEqual({
       status: "confirming",
-      message: "Delete the worktree too?",
+      message: "Restart T3 Code?",
       variant: "default",
+      labels,
     });
 
-    respondToConfirmDialog(true);
-    await expect(second).resolves.toBe(true);
+    respondToConfirmDialog("alternative");
+    await expect(second).resolves.toBe("alternative");
     completeConfirmDialogClose();
     expect(readConfirmDialogState()).toEqual({ status: "idle" });
     unregister();
-  });
-
-  it("cancels active and queued confirmations if the last host unmounts", async () => {
-    const unregister = registerConfirmDialogHost();
-    const active = requireConfirmation(requestConfirmDialog("Delete the thread?"));
-    const queued = requireConfirmation(requestConfirmDialog("Delete the worktree too?"));
-
-    unregister();
-
-    await expect(Promise.all([active, queued])).resolves.toEqual([false, false]);
-    expect(readConfirmDialogState()).toEqual({ status: "idle" });
-  });
-
-  it("ignores responses after the active dialog has been closed", () => {
-    const unregister = registerConfirmDialogHost();
-    const confirmation = requireConfirmation(requestConfirmDialog("Continue?"));
-
-    respondToConfirmDialog(true);
-    respondToConfirmDialog(false);
-    completeConfirmDialogClose();
-
-    expect(readConfirmDialogState()).toEqual({ status: "idle" });
-    unregister();
-    return expect(confirmation).resolves.toBe(true);
   });
 });

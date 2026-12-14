@@ -1,0 +1,55 @@
+{
+  "conversation_id": "",
+  "status": "SUCCESS",
+  "response": "Gemini Pro\tTwenty Hour Limit Remaining\t94%\t2026-12-05T22:18:12Z\nThird-Party Models\tFive Hour Limit Remaining\t80%\t2026-12-05T20:00:00Z\nThird-Party Models\tWeekly Limit Remaining\t50%\t2026-12-10T00:00:00Z\n",
+  "duration_seconds": 0,
+  "num_turns": 0,
+  "usage": {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "thinking_tokens": 0,
+    "cache_read_tokens": 0,
+    "total_tokens": 0
+  },
+  "command": {
+    "name": "usage",
+    "data": {
+      "groups": [
+        {
+          "name": "Gemini Pro",
+          "description": "Models within this group: Gemini Pro",
+          "buckets": [
+            {
+              "id": "gemini-pro-20h",
+              "name": "Twenty Hour Limit Remaining",
+              "description": "Your 20-hour limit refreshes in 6 hours.",
+              "window": "20h",
+              "remaining_fraction": 0.9420571327209473,
+              "reset_time": "2026-12-05T22:18:12Z"
+            }
+          ]
+        },
+        {
+          "name": "Third-Party Models",
+          "description": "Models within this group: Claude Opus 5.5",
+          "buckets": [
+            {
+              "id": "3p-5h",
+              "name": "Five Hour Limit Remaining",
+              "window": "5h",
+              "remaining_fraction": 0.8,
+              "reset_time": "2026-12-05T20:00:00Z"
+            },
+            {
+              "id": "3p-7d",
+              "name": "Weekly Limit Remaining",
+              "window": "7d",
+              "remaining_fraction": 0.5,
+              "reset_time": "2026-12-10T00:00:00Z"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

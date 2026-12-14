@@ -1,11 +1,4 @@
-/**
- * The text generation operations every provider shares. A provider supplies a
- * runner that sends one prompt and decodes the reply; prompts, linked source
- * control context, and output sanitizing live here so providers cannot drift
- * on them.
- *
- * @module textGeneration/TextGenerationOperations
- */
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -27,45 +20,41 @@ import {
   sanitizeThreadTitle,
 } from "./textGenerationUtils.ts";
 
+export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: Schema.String });
+
 export type Operation = keyof ProviderTextGeneration;
 
-/** One prompt for a provider to run. */
 export interface Request<S extends Schema.Top> {
   readonly operation: Operation;
   readonly cwd: string;
   readonly prompt: string;
   readonly outputSchema: S;
   readonly modelSelection: ModelSelection;
-  /** The user's attachments, already listed in the prompt. Providers that accept images send them. */
   readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
-  /**
-   * Set when the model must investigate `cwd` before answering: it may read files and run
-   * read-only commands there, over as many turns as it needs, and must change nothing. Absent,
-   * the prompt carries everything and the model runs with no tools at all. A runner that cannot
-   * guarantee read-only tools fails rather than answering blind.
-   */
-  readonly investigate?: { readonly timeoutMs: number } | undefined;
+  /** Bounds the model's answer; a runner that times it itself excludes its provider's startup. */
+  readonly responseTimeout?: `${number} ${Duration.Unit}` | undefined;
+  /** Investigate cwd with read-only tools across turns; fail if the runner cannot guarantee read-only access. */
+  readonly investigate?:
+    | {
+        readonly timeoutMs: number;
+        /** cwd holds the content under review; paths the user configured resolve here instead. */
+        readonly projectCwd: string;
+      }
+    | undefined;
 }
 
-/** How long an investigating run may take; a large change needs far longer than a title. */
 const INVESTIGATION_TIMEOUT_MS = 15 * 60_000;
 
-/** The refusal a runner gives when it has no read-only tool mode to investigate with. */
 export const investigationUnsupported = (operation: Operation, provider: string) =>
   new TextGenerationError({
     operation,
     detail: `${provider} cannot investigate a checkout read-only. Choose another review guide model, or source control writer model when none is set.`,
   });
 
-/** Runs one request and decodes the reply as its `outputSchema`. */
 export type Runner = <S extends Schema.Top>(
   request: Request<S>,
 ) => Effect.Effect<S["Type"], TextGenerationError, S["DecodingServices"]>;
 
-/**
- * For a runner with no read-only tool mode: it answers prompts that carry everything, and
- * refuses an investigation rather than answering one blind.
- */
 export const withoutInvestigation =
   (provider: string, run: Runner): Runner =>
   (request) =>
@@ -73,13 +62,31 @@ export const withoutInvestigation =
       ? Effect.fail(investigationUnsupported(request.operation, provider))
       : run(request);
 
-/** Decodes the JSON object in a text reply, which models often wrap in prose. */
+export const timeoutResponse =
+  (request: Pick<Request<Schema.Top>, "operation" | "responseTimeout">) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E | TextGenerationError, R> => {
+    const duration = request.responseTimeout;
+    return duration === undefined
+      ? effect
+      : effect.pipe(
+          Effect.timeoutOrElse({
+            duration,
+            orElse: () =>
+              Effect.fail(
+                new TextGenerationError({
+                  operation: request.operation,
+                  detail: `Timed out after ${duration}.`,
+                }),
+              ),
+          }),
+        );
+  };
+
 export const decodeJsonReply = <S extends Schema.Top>(
   request: Pick<Request<S>, "operation" | "outputSchema">,
   provider: string,
   text: string,
 ) => {
-  // Each request builds its own output schema, so the decoder cannot be hoisted.
   const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(request.outputSchema));
   return decodeOutput(extractJsonObject(text)).pipe(
     Effect.mapError(
@@ -93,8 +100,28 @@ export const decodeJsonReply = <S extends Schema.Top>(
   );
 };
 
-/** The text generation service over `run`. `name` prefixes each operation's span. */
-export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
+export const generatedThreadTitle = (raw: string) => {
+  const title = sanitizeThreadTitle(raw);
+  // Some models echo the output schema's key instead of a title.
+  return title.toLowerCase() === "title"
+    ? Effect.fail(
+        new TextGenerationError({
+          operation: "generateThreadTitle",
+          detail: 'The model returned the placeholder title "title".',
+        }),
+      )
+    : Effect.succeed(title);
+};
+
+export function fromRunner(
+  name: string,
+  runner: Runner,
+  options?: { readonly timesResponse?: boolean },
+): ProviderTextGeneration {
+  const run: Runner = options?.timesResponse
+    ? runner
+    : (request) => runner(request).pipe(timeoutResponse(request));
+
   const generateCommitMessage: ProviderTextGeneration["generateCommitMessage"] = Effect.fn(
     `${name}.generateCommitMessage`,
   )(function* (input) {
@@ -134,6 +161,8 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
         diffPatch: input.diffPatch,
         policy: input.policy,
         changeRequestTemplate: input.changeRequestTemplate,
+        threadContext: input.threadContext,
+        producedBy: input.producedBy,
       }),
     });
     return { title: sanitizePrTitle(generated.title), body: generated.body.trim() };
@@ -147,6 +176,7 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
       cwd: input.cwd,
       modelSelection: input.modelSelection,
       attachments: input.attachments,
+      responseTimeout: input.responseTimeout,
       ...buildBranchNamePrompt({
         message: input.message,
         attachments: input.attachments,
@@ -166,16 +196,30 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
       attachments: input.attachments,
       ...buildThreadTitlePrompt({
         message: input.message,
+        projectTitle: input.projectTitle,
         previousTitle: input.previousTitle,
+        forkSource: input.forkSource,
         linkedContext: input.linkedContext,
         attachments: input.attachments,
+        instructions: input.instructions,
       }),
     });
     return {
-      title: sanitizeThreadTitle(generated.title),
+      title: yield* generatedThreadTitle(generated.title),
       ...(generated.needsRefinement ? { needsRefinement: true } : {}),
     };
   });
+
+  const generateTranscriptionPostProcessing: ProviderTextGeneration["generateTranscriptionPostProcessing"] =
+    Effect.fn(`${name}.generateTranscriptionPostProcessing`)(function* (input) {
+      return yield* run({
+        operation: "generateTranscriptionPostProcessing",
+        cwd: input.cwd,
+        prompt: input.prompt,
+        outputSchema: TranscriptionPostProcessingOutput,
+        modelSelection: input.modelSelection,
+      });
+    });
 
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = Effect.fn(
     `${name}.generateReviewGuide`,
@@ -184,7 +228,7 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
       operation: "generateReviewGuide",
       cwd: input.cwd,
       modelSelection: input.modelSelection,
-      investigate: { timeoutMs: INVESTIGATION_TIMEOUT_MS },
+      investigate: { timeoutMs: INVESTIGATION_TIMEOUT_MS, projectCwd: input.projectCwd },
       ...buildReviewGuidePrompt(input),
     });
   });
@@ -195,5 +239,6 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
     generateBranchName,
     generateThreadTitle,
     generateReviewGuide,
+    generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;
 }
