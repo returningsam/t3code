@@ -370,19 +370,36 @@ describe("antigravityDenialContinuationPrompt", () => {
     rawInput: { TargetFile: "/workspace/.env" },
   });
 
-  it("names the denied command or file write", () => {
-    expect(antigravityDenialContinuationPrompt([command])).toBe(
+  it("names the denied command or file", () => {
+    expect(antigravityDenialContinuationPrompt([command, command])).toBe(
       "T3 Code's Auto mode denied `` rm -rf `pwd`/build ``. Continue the task without it, and do not retry it or work around the denial. If you need it, stop and say exactly what you need and why.",
     );
-    expect(antigravityDenialContinuationPrompt([write])).toContain(
-      "denied a write to `/workspace/.env`.",
-    );
+    expect(
+      antigravityDenialContinuationPrompt([
+        request({ kind: "execute", rawInput: { CommandLine: "ls\ngit status\n" } }),
+      ]),
+    ).toContain("denied `ls\ngit status`.");
+    expect(
+      antigravityDenialContinuationPrompt([
+        request({ title: "File", kind: "edit", rawInput: { Path: "/workspace/a.ts" } }),
+      ]),
+    ).toContain("denied a write to `/workspace/a.ts`.");
+    expect(
+      antigravityDenialContinuationPrompt([
+        request({ kind: "read", locations: [{ path: "/home/me/.aws/credentials" }] }),
+      ]),
+    ).toContain("denied a read of `/home/me/.aws/credentials`.");
   });
 
   it("falls back to the request title", () => {
     expect(
       antigravityDenialContinuationPrompt([request({ title: "Open URL", kind: "fetch" })]),
     ).toContain("denied `Open URL`.");
+    expect(
+      antigravityDenialContinuationPrompt([
+        request({ title: "File", kind: "edit", rawInput: { CommandLine: " ", TargetFile: "" } }),
+      ]),
+    ).toContain("denied `File`.");
     expect(antigravityDenialContinuationPrompt([request({})])).toContain(
       "denied an action that needed approval.",
     );

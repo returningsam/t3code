@@ -9267,11 +9267,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     ? yield* Ref.get(activeTurn)
                     : yield* activeContext;
                   const rootSession = params.sessionId === (yield* Ref.get(activeSessionId));
+                  const decidedRequest = policyRequest(
+                    rootSession ? context?.tools.get(params.toolCall.toolCallId) : undefined,
+                  );
                   const decided = yield* dispositionFor(
                     context?.input.runtimePolicy ?? latestRuntimePolicy,
-                    policyRequest(
-                      rootSession ? context?.tools.get(params.toolCall.toolCallId) : undefined,
-                    ),
+                    decidedRequest,
                   );
                   // A flavor may read files to decide, and a Stop that restarts the runtime does
                   // not wait for this callback, so the turn may have ended meanwhile.
@@ -9293,7 +9294,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   const disposition =
                     decided === "deny-and-continue" && rootSession && !promptOpen ? "ask" : decided;
                   if (disposition === "deny-and-continue" && rootSession && context !== null) {
-                    context.continuableDenials.push(params);
+                    context.continuableDenials.push(decidedRequest);
                   }
                   if (disposition === "allow") {
                     const optionId = selectAutoApprovedPermissionOption(answerableParams);

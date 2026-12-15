@@ -229,19 +229,41 @@ function isAntigravityT3McpRequest(request: EffectAcpSchema.RequestPermissionReq
 }
 
 const codeSpan = (text: string) => {
-  const fence = "`".repeat(Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length)) + 1);
+  const longestRun = (text.match(/`+/g) ?? []).reduce(
+    (longest, run) => Math.max(longest, run.length),
+    0,
+  );
+  const fence = "`".repeat(longestRun + 1);
   return `${fence}${fence.length > 1 ? ` ${text} ` : text}${fence}`;
+};
+
+const nonBlank = (value: unknown): value is string =>
+  typeof value === "string" && value.trim().length > 0;
+
+const DENIED_FILE_ACTION: Partial<Record<string, string>> = {
+  edit: "a write to",
+  read: "a read of",
+  delete: "a delete of",
+  move: "a move of",
 };
 
 function describeAntigravityDeniedAction(request: EffectAcpSchema.RequestPermissionRequest) {
   const rawInput = unknownRecord(request.toolCall.rawInput);
-  if (typeof rawInput?.CommandLine === "string") return codeSpan(rawInput.CommandLine);
-  // agy names the file `TargetFile` or `Path`.
-  const path = [rawInput?.TargetFile, rawInput?.Path, request.toolCall.locations?.[0]?.path].find(
-    (value): value is string => typeof value === "string" && value.length > 0,
-  );
-  if (request.toolCall.kind === "edit" && path !== undefined) {
-    return `a write to ${codeSpan(path)}`;
+  if (nonBlank(rawInput?.CommandLine)) return codeSpan(rawInput.CommandLine.trim());
+  const fileAction = DENIED_FILE_ACTION[request.toolCall.kind ?? ""];
+  if (fileAction !== undefined) {
+    // agy names the file under keys like `TargetFile`, `Path`, or `AbsolutePath`.
+    const paths = new Set(
+      [
+        ...Object.entries(rawInput ?? {})
+          .filter(([key]) => /(?:path|file)$/i.test(key))
+          .map(([, value]) => value),
+        ...(request.toolCall.locations ?? []).map((location) => location.path),
+      ]
+        .filter(nonBlank)
+        .map((path) => path.trim()),
+    );
+    if (paths.size > 0) return `${fileAction} ${[...paths].map(codeSpan).join(", ")}`;
   }
   const title = request.toolCall.title?.trim();
   return title ? codeSpan(title) : "an action that needed approval";
@@ -252,8 +274,8 @@ export function antigravityDenialContinuationPrompt(
   denied: ReadonlyArray<EffectAcpSchema.RequestPermissionRequest>,
 ): string {
   const actions = [...new Set(denied.map(describeAntigravityDeniedAction))];
-  if (actions.length === 1) {
-    return `T3 Code's Auto mode denied ${actions[0]}. Continue the task without it, and do not retry it or work around the denial. If you need it, stop and say exactly what you need and why.`;
+  if (actions.length <= 1) {
+    return `T3 Code's Auto mode denied ${actions[0] ?? "an action that needed approval"}. Continue the task without it, and do not retry it or work around the denial. If you need it, stop and say exactly what you need and why.`;
   }
   return `T3 Code's Auto mode denied these actions:\n${actions.map((action) => `- ${action}`).join("\n")}\nContinue the task without them, and do not retry them or work around the denials. If you need one of them, stop and say exactly what you need and why.`;
 }
