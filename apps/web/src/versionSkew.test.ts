@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const branding = vi.hoisted(() => ({ APP_VERSION: "0.0.34" }));
 vi.mock("./branding", () => branding);
-import { manualServerUpdateCommand, resolveVersionMismatch } from "./versionSkew";
+import {
+  manualServerUpdateCommand,
+  resolveVersionMismatch,
+  serverUpdateTargetVersion,
+} from "./versionSkew";
 
 const MISMATCH_HINT =
   "Version mismatch. Try syncing the client and server to the same T3 Code version.";
@@ -29,6 +33,26 @@ describe("versionSkew", () => {
         baseDir: "/data/t3 home",
       }),
     ).toBe("'/opt/maria'\\''s bin/t3' update --base-dir '/data/t3 home' 0.0.45");
+  });
+
+  it("names the upstream release when this client is a fork build", () => {
+    expect(manualServerUpdateCommand("0.0.45-fork.1234")).toBe("npx t3@0.0.45");
+    expect(
+      manualServerUpdateCommand("0.0.45-fork.1234", { kind: "npm-global", prefix: "/opt/node" }),
+    ).toBe("npm install --global --prefix '/opt/node' t3@0.0.45");
+    expect(
+      manualServerUpdateCommand("0.0.45-fork.1234", {
+        kind: "t3-launcher",
+        launcher: "t3",
+        baseDir: "/home/u/.t3",
+      }),
+    ).toBe("'t3' update --base-dir '/home/u/.t3' 0.0.45");
+  });
+
+  it("keeps the fork version only for servers that update from the desktop app", () => {
+    expect(serverUpdateTargetVersion("desktop-managed", "0.1.0-fork.1234")).toBe("0.1.0-fork.1234");
+    expect(serverUpdateTargetVersion("boot-service", "0.1.0-fork.1234")).toBe("0.1.0");
+    expect(serverUpdateTargetVersion(null, "0.1.0-fork.1234")).toBe("0.1.0");
   });
   beforeEach(() => {
     branding.APP_VERSION = "0.0.34";
@@ -59,4 +83,22 @@ describe("versionSkew", () => {
       });
     },
   );
+  it("compares two fork builds by their full versions", () => {
+    branding.APP_VERSION = "0.0.34-fork.200";
+
+    expect(resolveVersionMismatch("0.0.34-fork.150")).toEqual({
+      clientVersion: "0.0.34-fork.200",
+      serverVersion: "0.0.34-fork.150",
+      hint: MISMATCH_HINT,
+    });
+    expect(resolveVersionMismatch("0.0.34-fork.200")).toBeNull();
+    expect(resolveVersionMismatch("0.0.34-fork.250")).toBeNull();
+  });
+
+  it("compares a fork build with an upstream build by their core versions", () => {
+    branding.APP_VERSION = "0.0.34-fork.200";
+
+    expect(resolveVersionMismatch("0.0.34")).toBeNull();
+    expect(resolveVersionMismatch("0.0.33")).not.toBeNull();
+  });
 });

@@ -1,3 +1,4 @@
+import { cliReleaseVersionOf } from "@t3tools/shared/cliRelease";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -35,6 +36,8 @@ import {
 } from "./connectRequest.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
 import * as CliService from "./service.ts";
+
+const releaseVersion = cliReleaseVersionOf(packageJson.version);
 
 type Route = "connect" | "lan";
 type Routes = Readonly<Record<Route, boolean>>;
@@ -164,7 +167,7 @@ const formatSetup = (setup: Setup, hints: Hints) => {
       !service.supported
         ? "unavailable"
         : service.installed
-          ? `installed · t3@${service.installedVersion ?? packageJson.version}`
+          ? `installed · t3@${service.installedVersion ?? releaseVersion}`
           : "not installed",
     ],
     ...(setup.connect === null
@@ -303,7 +306,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
   const { installedVersion } = before.service;
   const newer =
     installedVersion !== undefined &&
-    compareExactServiceVersions(installedVersion, packageJson.version) > 0;
+    compareExactServiceVersions(installedVersion, releaseVersion) > 0;
   // Asked before anything changes, so a declined restart leaves service.env
   // matching what the running service read when it started.
   // A stopped service of this version is not current, so reconcile starts it;

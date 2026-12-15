@@ -17,6 +17,9 @@ it("keeps a same-or-newer server and replaces an older or unidentified one", () 
   assert.isFalse(
     keepsRunningServer(runtime({ serverVersion: "0.1.7-nightly.20261102.4080" }), 42, "0.1.7"),
   );
+  assert.isTrue(keepsRunningServer(runtime({ serverVersion: "0.1.6-fork.500" }), 42, "0.1.6"));
+  assert.isTrue(keepsRunningServer(runtime({ serverVersion: "0.1.6" }), 42, "0.1.6-fork.500"));
+  assert.isFalse(keepsRunningServer(runtime({ serverVersion: "0.1.5-fork.500" }), 42, "0.1.6"));
   assert.isFalse(keepsRunningServer(runtime({ serverVersion: "0.1.5" }), 42, "0.1.6"));
   assert.isFalse(keepsRunningServer(runtime({ serverVersion: "0.1.6" }), 7, "0.1.6"));
   assert.isFalse(keepsRunningServer(runtime({}), 42, "0.1.6"));

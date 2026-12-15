@@ -14,6 +14,7 @@ import {
   isVersionMismatchDismissed,
   resolveServerConfigVersionMismatch,
   resolveServerSelfUpdateCapability,
+  serverUpdateTargetVersion,
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
 import {
@@ -65,7 +66,10 @@ export function useAutoBalanceUpdateBanner(
         selfUpdate,
         installation: environment.serverConfig?.environment.capabilities.serverInstallation,
         desktopAppUpdate,
-        targetVersion: state.status === "idle" ? mismatch!.clientVersion : state.targetVersion,
+        targetVersion:
+          state.status === "idle"
+            ? serverUpdateTargetVersion(selfUpdate, mismatch!.clientVersion)
+            : state.targetVersion,
         connected: environment.connection.phase === "connected",
         remoteUpdate: selfUpdate !== null && (selfUpdate !== "desktop-managed" || desktopAppUpdate),
         state,

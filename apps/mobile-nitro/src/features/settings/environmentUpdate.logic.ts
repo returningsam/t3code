@@ -1,4 +1,8 @@
-import { cliReleaseChannelOf, newestCliReleaseVersion } from "@t3tools/shared/cliRelease";
+import {
+  cliReleaseChannelOf,
+  cliReleaseVersionOf,
+  newestCliReleaseVersion,
+} from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as Schema from "effect/Schema";
 
@@ -16,11 +20,12 @@ export function releasesFromFeed(feed: string): ReadonlyArray<Release> {
   );
 }
 
-/** The newest release on `currentVersion`'s channel when newer; null when current; undefined when none is listed. */
+/** The newest release on `serverVersion`'s channel when newer; null when current; undefined when none is listed. */
 export function newerRelease(
-  currentVersion: string,
+  serverVersion: string,
   releases: ReadonlyArray<Release>,
 ): string | null | undefined {
+  const currentVersion = cliReleaseVersionOf(serverVersion);
   const version = newestCliReleaseVersion(releases, cliReleaseChannelOf(currentVersion));
   if (version === undefined) return undefined;
   return compareSemverVersions(version, currentVersion) > 0 ? version : null;

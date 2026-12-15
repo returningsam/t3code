@@ -5,6 +5,7 @@ import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 
+import { cliReleaseVersionOf } from "@t3tools/shared/cliRelease";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -149,7 +150,10 @@ export const keepsRunningServer = (runtimeJson: string, pid: number, ownVersion:
     onSome: (runtime) =>
       runtime.pid === pid &&
       isExactServiceVersion(runtime.serverVersion) &&
-      compareExactServiceVersions(runtime.serverVersion, ownVersion) >= 0,
+      compareExactServiceVersions(
+        cliReleaseVersionOf(runtime.serverVersion),
+        cliReleaseVersionOf(ownVersion),
+      ) >= 0,
   });
 
 /** Exits 0 when the managed server `pid` runs this version or a newer one, else 1. */

@@ -34,6 +34,7 @@ import {
   type EnvironmentId,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
 } from "@t3tools/contracts";
+import { cliReleaseVersionOf } from "@t3tools/shared/cliRelease";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -315,9 +316,10 @@ const authenticateDesktopSshEnvironment = Effect.fn(
       const error = sshPreparationError(cause);
       // A reused remote server on another build can fail to decode the grant
       // the desktop's runner just minted, and answers 500 on every retry.
+      const expectedServerVersion = cliReleaseVersionOf(APP_VERSION);
       if (
         error._tag === "ConnectionBlockedError" ||
-        descriptor.serverVersion === APP_VERSION ||
+        cliReleaseVersionOf(descriptor.serverVersion) === expectedServerVersion ||
         !error.detail.includes("[ssh_http:500]")
       ) {
         return error;
@@ -325,7 +327,7 @@ const authenticateDesktopSshEnvironment = Effect.fn(
       return new ConnectionBlockedError({
         reason: "configuration",
         detail: m(
-          msg`${{ label: descriptor.label }} runs T3 Code ${{ serverVersion: descriptor.serverVersion }}, but this desktop is ${{ appVersion: APP_VERSION }}, and that server could not accept its pairing. Restart the T3 server on ${{ label: descriptor.label }} so it runs ${{ appVersion: APP_VERSION }}, then retry.`,
+          msg`${{ label: descriptor.label }} runs T3 Code ${{ serverVersion: descriptor.serverVersion }}, but this desktop is ${{ appVersion: expectedServerVersion }}, and that server could not accept its pairing. Restart the T3 server on ${{ label: descriptor.label }} so it runs ${{ appVersion: expectedServerVersion }}, then retry.`,
         ),
       });
     },

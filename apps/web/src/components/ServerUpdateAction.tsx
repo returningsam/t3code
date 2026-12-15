@@ -38,8 +38,8 @@ import { useServerConfigs } from "~/state/entities";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { environmentPresentations } from "~/state/presentation";
 import { ManagedControl } from "./ManagedPolicy";
-import { manualServerUpdateCommand } from "~/versionSkew";
-import { crossesReleaseTrack } from "@t3tools/shared/cliRelease";
+import { manualServerUpdateCommand, serverUpdateTargetVersion } from "~/versionSkew";
+import { cliReleaseVersionOf, crossesReleaseTrack } from "@t3tools/shared/cliRelease";
 import { Button } from "./ui/button";
 import { toastManager } from "./ui/toast";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
@@ -148,7 +148,7 @@ export function useServerUpdate() {
     const result = await updateServer({
       environmentId,
       input: {
-        targetVersion,
+        targetVersion: serverUpdateTargetVersion(selfUpdate, targetVersion),
         ...(target.channel === undefined ? {} : { channel: target.channel }),
         ...(target.targetDatabaseMigration === undefined
           ? {}
@@ -447,7 +447,7 @@ export function OutdatedServerUpdateAction({
     pendingUpdateEnvironmentIds.add(environmentId);
     const result = await update({
       environmentId,
-      input: { targetVersion },
+      input: { targetVersion: cliReleaseVersionOf(targetVersion) },
       ...(fromVersion === undefined ? {} : { fromVersion }),
     });
     pendingUpdateEnvironmentIds.delete(environmentId);

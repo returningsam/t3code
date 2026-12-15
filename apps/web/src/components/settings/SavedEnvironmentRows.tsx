@@ -55,6 +55,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "..
 import {
   resolveServerConfigVersionMismatch,
   resolveServerSelfUpdateCapability,
+  serverUpdateTargetVersion,
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
@@ -270,7 +271,12 @@ export function SavedBackendListRow({
         : gt`Switched off`
   }${
     versionMismatch
-      ? `\n${gt`Update available: ${{ serverVersion: versionMismatch.serverVersion }} → ${{ clientVersion: versionMismatch.clientVersion }}`}`
+      ? `\n${gt`Update available: ${{ serverVersion: versionMismatch.serverVersion }} → ${{
+          clientVersion: serverUpdateTargetVersion(
+            resolveServerSelfUpdateCapability(environment.serverConfig),
+            versionMismatch.clientVersion,
+          ),
+        }}`}`
       : ""
   }`;
 

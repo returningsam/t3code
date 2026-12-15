@@ -85,6 +85,11 @@ export const CLI_RELEASE_CHANNELS: ReadonlyArray<CliReleaseChannel> = [
   "preview",
 ];
 
+/** Fork builds publish no CLI archives, so they resolve to their upstream base release. */
+export function cliReleaseVersionOf(version: string): string {
+  return version.replace(/-fork\.\d+$/, "");
+}
+
 export function cliReleaseChannelOf(version: string): CliReleaseChannel {
   const channel = /^[^-+]+-(nightly|preview)\.\d{8}\.\d+$/.exec(version)?.[1];
   return channel === "nightly" || channel === "preview" ? channel : "stable";

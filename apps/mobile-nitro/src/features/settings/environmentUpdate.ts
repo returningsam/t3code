@@ -3,6 +3,7 @@ import {
   CLI_RELEASES_PAGE_URL,
   cliReleaseChannelOf,
   cliReleaseIndexPageUrl,
+  cliReleaseVersionOf,
 } from "@t3tools/shared/cliRelease";
 import * as Effect from "effect/Effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -32,8 +33,9 @@ const get = (url: string, accept: string) =>
  * shared by devices on one network, then the API index when the feed holds no release on the channel.
  */
 const findEnvironmentUpdate = Effect.fn("NitroSettings.findEnvironmentUpdate")(function* (
-  currentVersion: string,
+  serverVersion: string,
 ) {
+  const currentVersion = cliReleaseVersionOf(serverVersion);
   const stable = cliReleaseChannelOf(currentVersion) === "stable";
   const first = stable
     ? [
