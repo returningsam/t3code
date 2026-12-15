@@ -14,6 +14,7 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import {
   applyAntigravityAcpModelSelection,
+  antigravityDenialContinuationPrompt,
   antigravityPermissionDisposition,
   antigravityServesT3Code,
   antigravitySessionMeta,
@@ -346,6 +347,51 @@ describe("antigravityPermissionDisposition in Auto", () => {
     }
     const supervised = { runtimeMode: "approval-required", cwd: "/workspace" } as const;
     expect(antigravityPermissionDisposition(supervised, nested(inner))).toBe("ask");
+  });
+});
+
+describe("antigravityDenialContinuationPrompt", () => {
+  const request = (
+    toolCall: Omit<EffectAcpSchema.RequestPermissionRequest["toolCall"], "toolCallId">,
+  ): EffectAcpSchema.RequestPermissionRequest => ({
+    sessionId: "session-1",
+    toolCall: { toolCallId: "call-1", ...toolCall },
+    options: [],
+  });
+  const command = request({
+    title: "Run command",
+    kind: "execute",
+    rawInput: { CommandLine: "rm -rf `pwd`/build" },
+  });
+  const write = request({
+    title: "File",
+    kind: "edit",
+    locations: [{ path: "/workspace/.env" }],
+    rawInput: { TargetFile: "/workspace/.env" },
+  });
+
+  it("names the denied command or file write", () => {
+    expect(antigravityDenialContinuationPrompt([command])).toBe(
+      "T3 Code's Auto mode denied `` rm -rf `pwd`/build ``. Continue the task without it, and do not retry it or work around the denial. If you need it, stop and say exactly what you need and why.",
+    );
+    expect(antigravityDenialContinuationPrompt([write])).toContain(
+      "denied a write to `/workspace/.env`.",
+    );
+  });
+
+  it("falls back to the request title", () => {
+    expect(
+      antigravityDenialContinuationPrompt([request({ title: "Open URL", kind: "fetch" })]),
+    ).toContain("denied `Open URL`.");
+    expect(antigravityDenialContinuationPrompt([request({})])).toContain(
+      "denied an action that needed approval.",
+    );
+  });
+
+  it("lists each denied action once", () => {
+    expect(antigravityDenialContinuationPrompt([command, write, command])).toBe(
+      "T3 Code's Auto mode denied these actions:\n- `` rm -rf `pwd`/build ``\n- a write to `/workspace/.env`\nContinue the task without them, and do not retry them or work around the denials. If you need one of them, stop and say exactly what you need and why.",
+    );
   });
 });
 

@@ -23,7 +23,7 @@ import type { AntigravityAuth } from "../../provider/AntigravityAuth.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { unknownRecord } from "@t3tools/provider-acp/server/clientPolicy";
 import {
-  ANTIGRAVITY_DENIAL_CONTINUATION_PROMPT,
+  antigravityDenialContinuationPrompt,
   antigravityAppendsSystemPrompt,
   antigravityPermissionDisposition,
   antigravityPermissionMode,
@@ -393,7 +393,7 @@ export function makeAntigravityAcpAdapterFlavor(
           )
         : Effect.succeed(antigravityPermissionDisposition(policy, request, session));
     },
-    denialContinuationPrompt: ANTIGRAVITY_DENIAL_CONTINUATION_PROMPT,
+    denialContinuationPrompt: antigravityDenialContinuationPrompt,
     approvalOptions: antigravityApprovalOptions,
     extractPermissionQuestion: (request) => {
       const question = extractAntigravityUserInputQuestion(request);
