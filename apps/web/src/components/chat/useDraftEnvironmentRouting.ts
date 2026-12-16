@@ -23,6 +23,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { isTriagePrompt, replaceTriagePlaybookLink } from "@t3tools/shared/triagePrompt";
+import { linkedPlaybook, replacePlaybookLink } from "@t3tools/playbooks/prompt";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { shallow } from "zustand/shallow";
@@ -124,6 +125,9 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
   const getComposerDraft = useComposerDraftStore((store) => store.getComposerDraft);
   const setPrompt = useComposerDraftStore((store) => store.setPrompt);
   const prepareTriage = useAtomCommand(serverEnvironment.prepareTriage, { reportFailure: false });
+  const preparePlaybook = useAtomCommand(serverEnvironment.preparePlaybook, {
+    reportFailure: false,
+  });
   const setLogicalProjectDraftThreadId = useComposerDraftStore(
     (store) => store.setLogicalProjectDraftThreadId,
   );
@@ -453,10 +457,11 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         return null;
       return currentDraft;
     };
-    // `triagePrompt` is the prompt the target machine prepared for a triage draft.
+    // `triagePrompt` and `playbookPrompt` are the prompts the target machine prepared.
     const retarget = async (
       project: (typeof allProjects)[number],
       triagePrompt?: string,
+      playbookPrompt?: string,
     ): Promise<void> => {
       const draft = readSwitchingDraft();
       if (!draft) return;
@@ -496,7 +501,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         return;
       }
       if (controller.signal.aborted || destination.workspaceRoot !== workspaceRoot) {
-        return retarget(destination, triagePrompt);
+        return retarget(destination, triagePrompt, playbookPrompt);
       }
       const workspace =
         currentDraft.workspaceExplicit || currentDraft.worktreePath !== null
@@ -506,6 +511,11 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         // Read now, so text typed while the machine prepared the session is kept.
         const prompt = getComposerDraft(draftId)?.prompt ?? "";
         const nextPrompt = replaceTriagePlaybookLink(prompt, triagePrompt);
+        if (nextPrompt !== prompt) setPrompt(draftId, nextPrompt);
+      }
+      if (playbookPrompt !== undefined && followedPlaybook !== null) {
+        const prompt = getComposerDraft(draftId)?.prompt ?? "";
+        const nextPrompt = replacePlaybookLink(prompt, playbookPrompt, followedPlaybook);
         if (nextPrompt !== prompt) setPrompt(draftId, nextPrompt);
       }
       const moved = changesProject(currentDraft, projectRef);
@@ -537,15 +547,14 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     );
     // The playbook and context files exist only on the machine that prepared them.
     const followsTriage = isTriagePrompt(getComposerDraft(draftId)?.prompt ?? "");
+    const followedPlaybook = linkedPlaybook(getComposerDraft(draftId)?.prompt ?? "");
     if (target.projectId !== null && !knownProject) {
       finish();
       return;
     }
-    const prepareTriagePrompt = async () => {
-      const prepared = await prepareTriage({
-        environmentId: target.environmentId,
-        input: { client: currentClientMetadata() },
-      });
+    const preparedPrompt = (
+      prepared: Awaited<ReturnType<typeof prepareTriage | typeof preparePlaybook>>,
+    ) => {
       if (prepared._tag === "Success") return prepared.value.prompt;
       if (!isAtomCommandInterrupted(prepared)) {
         const error = squashAtomCommandFailure(prepared);
@@ -560,12 +569,29 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
       return null;
     };
     const switchMachine = async () => {
-      const triagePrompt = followsTriage ? await prepareTriagePrompt() : undefined;
+      const triagePrompt = followsTriage
+        ? preparedPrompt(
+            await prepareTriage({
+              environmentId: target.environmentId,
+              input: { client: currentClientMetadata() },
+            }),
+          )
+        : undefined;
       if (triagePrompt === null) return;
+      const playbookPrompt =
+        followedPlaybook === null
+          ? undefined
+          : preparedPrompt(
+              await preparePlaybook({
+                environmentId: target.environmentId,
+                input: { playbook: followedPlaybook },
+              }),
+            );
+      if (playbookPrompt === null) return;
       const project =
         knownProject ??
         (await openScratchProject(target.environmentId, m(msg("Could not switch machine"))));
-      if (project) await retarget(project, triagePrompt);
+      if (project) await retarget(project, triagePrompt, playbookPrompt);
     };
     setBusyEnvironmentChange(request);
     void switchMachine().finally(finish);

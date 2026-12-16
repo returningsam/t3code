@@ -35,6 +35,7 @@ import type {
   ChatFileAttachment,
   EnvironmentId,
   ModelSelection,
+  PlaybookId,
   ProjectId,
   PreviewAnnotationPayload,
   ThreadContextRecord,
@@ -58,7 +59,12 @@ import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
 } from "@t3tools/contracts";
 import type { EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
@@ -221,6 +227,8 @@ import { useThreadContextDrop, threadContextDropTargetProps } from "./threadCont
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
 import { readThreadShell } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
+import { serverEnvironment } from "~/state/server";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import type {
   ComposerContextRecord,
@@ -2206,6 +2214,59 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     };
   };
 
+  const preparePlaybook = useAtomCommand(serverEnvironment.preparePlaybook, {
+    reportFailure: false,
+  });
+  // The link lands only where the user asked for it: same draft, machine, and trigger text.
+  const applyPreparedPlaybook = (
+    request: {
+      readonly environmentId: EnvironmentId;
+      readonly targetKey: string;
+      readonly triggerText: string;
+    },
+    prompt: string,
+  ) => {
+    if (
+      !composerMountedRef.current ||
+      attachmentTargetKeyRef.current !== request.targetKey ||
+      environmentId !== request.environmentId
+    ) {
+      return;
+    }
+    const { snapshot, trigger } = resolveActiveComposerTrigger();
+    if (
+      !trigger ||
+      snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd) !== request.triggerText
+    ) {
+      return;
+    }
+    const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
+      snapshot.value,
+      trigger.rangeEnd,
+      prompt,
+    );
+    const applied = applyPromptReplacement(trigger.rangeStart, replacementRangeEnd, prompt, {
+      expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
+    });
+    if (applied) setComposerHighlightedItemId(null);
+  };
+  const applyPreparedPlaybookLatest = useStableCallback(applyPreparedPlaybook);
+  const insertPlaybook = async (playbook: PlaybookId, label: string, triggerText: string) => {
+    const request = { environmentId, targetKey: attachmentTargetKeyRef.current, triggerText };
+    const prepared = await preparePlaybook({ environmentId, input: { playbook } });
+    if (prepared._tag === "Success") {
+      applyPreparedPlaybookLatest(request, prepared.value.prompt);
+      return;
+    }
+    if (isAtomCommandInterrupted(prepared)) return;
+    toastManager.add({
+      type: "error",
+      title: gt`Could not add ${{ command: label }}`,
+      description:
+        thrownErrorMessage(squashAtomCommandFailure(prepared), m) ?? gt`An error occurred.`,
+    });
+  };
+
   const { onUsageLimitsCommand } = props;
   const onSelectComposerItem = (item: ComposerCommandItem) => {
     if (composerSelectLockRef.current) return;
@@ -2290,6 +2351,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (applied) {
         setComposerHighlightedItemId(null);
       }
+      return;
+    }
+    if (item.type === "playbook") {
+      void insertPlaybook(
+        item.playbook,
+        item.label,
+        snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+      );
       return;
     }
     if (item.type === "skill") {

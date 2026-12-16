@@ -7,6 +7,7 @@ import {
 import {
   type EnvironmentId,
   type EnvironmentMachineKind,
+  type PlaybookId,
   type ProjectEntry,
   type ProviderDriverKind,
   type ProviderInstanceId,
@@ -33,6 +34,8 @@ import { Badge } from "../ui/badge";
 import { Command, CommandGroup, CommandItem, CommandList } from "../ui/command";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { T3Wordmark } from "../T3Wordmark";
+import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
@@ -68,6 +71,13 @@ export type ComposerCommandItem =
       type: "skill";
       provider: ProviderDriverKind;
       skill: ServerProviderSkill;
+      label: string;
+      description: string;
+    }
+  | {
+      id: string;
+      type: "playbook";
+      playbook: PlaybookId;
       label: string;
       description: string;
     }
@@ -338,6 +348,12 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           theme={props.resolvedTheme}
         />
       ) : null}
+      {props.item.type === "playbook" ? (
+        <PullRequestGlyph.pullRequest
+          aria-hidden="true"
+          className="size-4 shrink-0 text-secondary-label"
+        />
+      ) : null}
       {props.item.type === "thread" ? (
         <MessagesSquareIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
       ) : null}
@@ -396,6 +412,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
             showSkillSuffix={props.triggerKind === "skill"}
           />
         ) : null}
+        {props.item.type === "playbook" ? <BuiltInBadge /> : null}
       </span>
     </CommandItem>
   );
@@ -451,6 +468,15 @@ const SKILL_SOURCE_LABEL_BY_KIND: Record<
     skillLabel: msg("Provider Skill"),
   },
 };
+
+function BuiltInBadge() {
+  return (
+    <Badge className="ms-auto" variant="secondary">
+      <T3Wordmark aria-hidden="true" className="text-current" />
+      T3 Code
+    </Badge>
+  );
+}
 
 function SkillSourceBadge(props: { kind: ProviderSkillSourceKind; showSkillSuffix: boolean }) {
   const m = useMessages();

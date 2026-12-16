@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./prompt": {
+      "types": "./src/prompt.ts",
+      "import": "./src/prompt.ts"
+    },
     "./registry": {
       "types": "./src/registry.ts",
       "import": "./src/registry.ts"

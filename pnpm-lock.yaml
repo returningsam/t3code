@@ -1390,6 +1390,9 @@ importers:
       '@t3tools/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@t3tools/playbooks':
+        specifier: workspace:*
+        version: link:../../packages/playbooks
       '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../../packages/provider-core
