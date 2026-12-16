@@ -40,7 +40,6 @@ import * as ServerConfig from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as ModelManifest from "../ModelManifest.ts";
 import * as ProviderHostLive from "../ProviderHostLive.ts";
-import { ANTIGRAVITY_DENIAL_CONTINUATION_PROMPT } from "../acp/AntigravityAcpSupport.ts";
 import { AntigravityCliDriver } from "./AntigravityCliDriver.ts";
 
 const hostPlatform = HostProcess.Platform.defaultValue();
@@ -1209,9 +1208,9 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
     () =>
       Effect.gen(function* () {
         const auto = yield* openAutoSession(yield* makeHarness(), "auto-deny");
-        const continuation = JSON.stringify([
-          { type: "text", text: ANTIGRAVITY_DENIAL_CONTINUATION_PROMPT },
-        ]);
+        const continuationText =
+          "T3 Code's Auto mode denied `cat ~/.ssh/id_rsa`. Continue the task without it, and do not retry it or work around the denial. If you need it, stop and say exactly what you need and why.";
+        const continuation = JSON.stringify([{ type: "text", text: continuationText }]);
         const denied = JSON.stringify({ outcome: "selected", optionId: "reject_once" });
 
         // agy ends its prompt at the denial, so T3 carries the same turn on with one more.
@@ -1223,7 +1222,7 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
         );
         expect((yield* auto.prompts).slice(1)).toEqual([continuation]);
         expect(yield* auto.permissionAnswers).toEqual([denied]);
-        expect(JSON.stringify(continued)).not.toContain(ANTIGRAVITY_DENIAL_CONTINUATION_PROMPT);
+        expect(JSON.stringify(continued)).not.toContain("Auto mode denied");
 
         // A model that keeps hitting escalations gets three continuations, then the turn ends.
         yield* auto.startTurn("[escalate-always] keep trying", 2);
