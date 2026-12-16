@@ -541,6 +541,22 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage quota rate limit reset recover continue")],
   },
   {
+    id: "agent-routing",
+    title: msg("Agent routing"),
+    to: "/settings/threads",
+    searchTerms: [msg("delegate subagent role provider model effort usage limits headroom")],
+    environmentOnly: true,
+    scope: "environment-defaults",
+  },
+  {
+    id: "agent-routing-floors",
+    title: msg("Routing usage floors"),
+    to: "/settings/threads",
+    searchTerms: [msg("delegate subagent hard sticky floor gap tie usage limits headroom")],
+    environmentOnly: true,
+    scope: "environment-defaults",
+  },
+  {
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",
