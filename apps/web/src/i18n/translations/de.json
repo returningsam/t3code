@@ -23183,5 +23183,9 @@
   "1c6ec2910cd4fc23": "Wird in t3.json neben dem Haupt-Checkout gespeichert, außerhalb des Repositorys.",
   "8c6833052682e9bf": "Über diese Verbindung lassen sich keine Repository-Einstellungen ändern.",
   "ceabe1a300ce8223": "Container-Layout",
-  "b17567b6bdd21348": "Haupt-Checkout worktrees Ordner Branch Präfix wt t3.json Projektboard main checkout folder branch prefix project board"
+  "b17567b6bdd21348": "Haupt-Checkout worktrees Ordner Branch Präfix wt t3.json Projektboard main checkout folder branch prefix project board",
+  "85be638abaf9451a": "t3.json neben dem Haupt-Checkout enthält Kommentare oder nachgestellte Kommas, daher können diese Einstellungen nicht gespeichert werden.",
+  "387feb9ffb5b7ebf": "t3.json neben dem Haupt-Checkout kann nicht gelesen werden, daher können diese Einstellungen nicht gespeichert werden.",
+  "e6f3cd3f1d1b6557": "t3.json neben dem Haupt-Checkout ist ein symbolischer Link, daher können diese Einstellungen nicht gespeichert werden.",
+  "3bca9688718b5015": "Branch-Präfix für Worktrees"
 }

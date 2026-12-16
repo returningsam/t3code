@@ -190,6 +190,10 @@ function makeHarness(options: HarnessOptions = {}) {
     (_input: Parameters<GitWorkflow.GitWorkflowService["Service"]["deleteLocalBranch"]>[0]) =>
       Effect.void,
   );
+  const unlinkTrackingBranch = vi.fn(
+    (_input: Parameters<GitWorkflow.GitWorkflowService["Service"]["unlinkTrackingBranch"]>[0]) =>
+      Effect.void,
+  );
   const runSetup = vi.fn(
     options.runSetup ?? (() => Effect.succeed({ status: "no-script" as const })),
   );
@@ -244,6 +248,7 @@ function makeHarness(options: HarnessOptions = {}) {
       listLocalBranchNames: () => Effect.succeed([]),
       removeWorktree,
       deleteLocalBranch,
+      unlinkTrackingBranch,
       ...options.git,
     }),
     Layer.succeed(ProjectSetupScriptRunner.ProjectSetupScriptRunner, {
@@ -344,6 +349,7 @@ function makeHarness(options: HarnessOptions = {}) {
     createWorktree,
     removeWorktree,
     deleteLocalBranch,
+    unlinkTrackingBranch,
     generateBranchName,
     generateThreadTitle,
     runSetup,
@@ -2850,7 +2856,11 @@ it.effect(
             ) ?? Effect.void
           ).pipe(
             Effect.andThen(
-              options?.progress?.onTrackingBranchCreated?.("main-checkout-branch") ?? Effect.void,
+              options?.progress?.onTrackingBranchLinked?.({
+                branch: "main-checkout-branch",
+                trackingBranch: `${input.newRefName}-1`,
+                created: true,
+              }) ?? Effect.void,
             ),
             Effect.andThen(Deferred.succeed(claimed, undefined)),
             Effect.andThen(Effect.never),
@@ -2870,13 +2880,20 @@ it.effect(
         yield* Deferred.await(claimed);
         assert.isTrue(yield* tracker.cancel(launched.threadId));
         assert.equal(harness.removeWorktree.mock.calls[0]?.[0].path, "/repo-worktrees/feature");
-        // The main checkout's branch goes first, without force, while its upstream still exists.
+        assert.deepEqual(harness.unlinkTrackingBranch.mock.calls[0]?.[0], {
+          cwd: "/repo",
+          branch: "main-checkout-branch",
+          trackingBranch: "generated-branch-1",
+          created: true,
+        });
+        // The main checkout's branch is undone first, while its upstream still exists.
+        assert.isBelow(
+          harness.unlinkTrackingBranch.mock.invocationCallOrder[0]!,
+          harness.removeWorktree.mock.invocationCallOrder[0]!,
+        );
         assert.deepEqual(
           harness.deleteLocalBranch.mock.calls.map(([input]) => [input.refName, input.force]),
-          [
-            ["main-checkout-branch", undefined],
-            ["generated-branch-1", true],
-          ],
+          [["generated-branch-1", true]],
         );
       }).pipe(Effect.provide(harness.layer));
     }),

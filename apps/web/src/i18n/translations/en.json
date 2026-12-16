@@ -22822,5 +22822,9 @@
   "1c6ec2910cd4fc23": "Saved in t3.json beside the main checkout, outside the repository.",
   "8c6833052682e9bf": "This connection cannot change repository settings.",
   "ceabe1a300ce8223": "Container layout",
-  "b17567b6bdd21348": "main checkout worktrees folder branch prefix wt t3.json project board"
+  "b17567b6bdd21348": "main checkout worktrees folder branch prefix wt t3.json project board",
+  "85be638abaf9451a": "t3.json beside the main checkout has comments or trailing commas, so these settings can't be saved.",
+  "387feb9ffb5b7ebf": "t3.json beside the main checkout can't be read, so these settings can't be saved.",
+  "e6f3cd3f1d1b6557": "t3.json beside the main checkout is a symbolic link, so these settings can't be saved.",
+  "3bca9688718b5015": "Worktree branch prefix"
 }

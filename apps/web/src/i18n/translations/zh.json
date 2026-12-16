@@ -21550,5 +21550,9 @@
   "1c6ec2910cd4fc23": "保存在主工作副本旁边的 t3.json 中，位于仓库之外。",
   "8c6833052682e9bf": "此连接无法更改仓库设置。",
   "ceabe1a300ce8223": "容器布局",
-  "b17567b6bdd21348": "主工作副本 worktrees 文件夹 分支 前缀 wt t3.json 项目看板 main checkout folder branch prefix project board"
+  "b17567b6bdd21348": "主工作副本 worktrees 文件夹 分支 前缀 wt t3.json 项目看板 main checkout folder branch prefix project board",
+  "85be638abaf9451a": "主工作副本旁边的 t3.json 含有注释或尾随逗号，因此无法保存这些设置。",
+  "387feb9ffb5b7ebf": "无法读取主工作副本旁边的 t3.json，因此无法保存这些设置。",
+  "e6f3cd3f1d1b6557": "主工作副本旁边的 t3.json 是符号链接，因此无法保存这些设置。",
+  "3bca9688718b5015": "工作树分支前缀"
 }

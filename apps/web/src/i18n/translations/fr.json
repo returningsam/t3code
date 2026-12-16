@@ -23219,5 +23219,9 @@
   "1c6ec2910cd4fc23": "Enregistré dans t3.json à côté du checkout principal, hors du dépôt.",
   "8c6833052682e9bf": "Cette connexion ne peut pas modifier les paramètres du dépôt.",
   "ceabe1a300ce8223": "Disposition en conteneur",
-  "b17567b6bdd21348": "checkout principal worktrees dossier branche préfixe wt t3.json tableau de projet main checkout folder branch prefix project board"
+  "b17567b6bdd21348": "checkout principal worktrees dossier branche préfixe wt t3.json tableau de projet main checkout folder branch prefix project board",
+  "85be638abaf9451a": "t3.json à côté du checkout principal contient des commentaires ou des virgules finales, donc ces réglages ne peuvent pas être enregistrés.",
+  "387feb9ffb5b7ebf": "t3.json à côté du checkout principal ne peut pas être lu, donc ces réglages ne peuvent pas être enregistrés.",
+  "e6f3cd3f1d1b6557": "t3.json à côté du checkout principal est un lien symbolique, donc ces réglages ne peuvent pas être enregistrés.",
+  "3bca9688718b5015": "Préfixe de branche des worktrees"
 }

@@ -311,6 +311,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
           createWorktree,
           removeWorktree,
           deleteLocalBranch,
+          containerLayout: () => Effect.succeed(null),
           ...options.git,
         } satisfies Partial<GitWorkflowService.GitWorkflowService["Service"]>),
         Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({

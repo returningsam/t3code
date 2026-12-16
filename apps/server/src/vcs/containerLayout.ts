@@ -1,6 +1,11 @@
 import { ContainerFile, T3_PROJECT_FILE_NAME } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
-import { isTemporaryWorktreeBranch, WORKTREE_BRANCH_PREFIX } from "@t3tools/shared/git";
+import {
+  formatStaticBranchPrefix,
+  isTemporaryWorktreeBranch,
+  WORKTREE_BRANCH_PREFIX,
+} from "@t3tools/shared/git";
+import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -27,11 +32,29 @@ export interface LegacyWtFile {
   readonly project: string | null;
 }
 
+/**
+ * `missing` and `json` files can be saved. A `lenient` one parses only with comments, trailing
+ * commas or a byte order mark, which a save would drop. `invalid`, `unreadable` and `symlink`
+ * files are neither read nor replaced.
+ */
+export type ContainerFileStatus =
+  | "missing"
+  | "json"
+  | "lenient"
+  | "invalid"
+  | "unreadable"
+  | "symlink";
+
 export interface ContainerFileContents {
-  /** The whole file, or null when it exists but is not a JSON object, so it is never replaced. */
+  readonly status: ContainerFileStatus;
+  /** The file as a JSON object, or null when it is not one or wasn't read. */
   readonly json: Readonly<Record<string, unknown>> | null;
   readonly settings: ContainerFile;
 }
+
+export type WritableContainerFile = ContainerFileContents & {
+  readonly json: Readonly<Record<string, unknown>>;
+};
 
 export interface ContainerSettings {
   readonly containerLayout: boolean;
@@ -119,24 +142,43 @@ export function parseLegacyWtFile(contents: string): LegacyWtFile {
 }
 
 const decodeContainerFile = Schema.decodeUnknownOption(ContainerFile);
+// Read as upstream reads t3.json, with comments and trailing commas allowed.
+const decodeLenientJson = Schema.decodeUnknownOption(fromLenientJson(Schema.Unknown));
+
+const isJsonObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const unreadFile = (status: ContainerFileStatus): ContainerFileContents => ({
+  status,
+  json: null,
+  settings: {},
+});
+
+const parsesAsStrictJson = (contents: string) => {
+  try {
+    JSON.parse(contents);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /** Reads a container's t3.json, given its contents or null when the file is missing. */
 export function parseContainerFile(contents: string | null): ContainerFileContents {
-  if (contents === null) return { json: {}, settings: {} };
-  let json: unknown;
-  try {
-    json = JSON.parse(contents);
-  } catch {
-    return { json: null, settings: {} };
-  }
-  if (typeof json !== "object" || json === null || Array.isArray(json)) {
-    return { json: null, settings: {} };
-  }
+  if (contents === null) return { status: "missing", json: {}, settings: {} };
+  const json = Option.getOrNull(decodeLenientJson(contents));
+  if (!isJsonObject(json)) return unreadFile("invalid");
   return {
-    json: json as Record<string, unknown>,
+    status: parsesAsStrictJson(contents) ? "json" : "lenient",
+    json,
     settings: Option.getOrElse(decodeContainerFile(json), (): ContainerFile => ({})),
   };
 }
+
+export const isWritableContainerFile = (
+  file: ContainerFileContents,
+): file is WritableContainerFile =>
+  (file.status === "missing" || file.status === "json") && file.json !== null;
 
 export const serializeContainerFile = (json: Readonly<Record<string, unknown>>) =>
   `${JSON.stringify(json, null, 2)}\n`;
@@ -179,6 +221,22 @@ export function normalizeContainerBranchPrefix(raw: string): string | null {
   return prefix.length > 0 && isValidBranchName(`${prefix}/x`) ? prefix : null;
 }
 
+/** The prefix and each folder above it, as `t3`, `t3/team`. A branch at any of them blocks the prefix. */
+export function branchPrefixPaths(prefix: string): ReadonlyArray<string> {
+  const segments = prefix.split("/");
+  return segments.map((_, index) => segments.slice(0, index + 1).join("/"));
+}
+
+/**
+ * The prefixes worktree branches may carry: the layout's and the `wt` that T3 and the wt CLI used
+ * before, longest first.
+ */
+export function worktreeBranchPrefixes(layout: ContainerLayout | null): ReadonlyArray<string> {
+  return [
+    ...new Set([layout?.branchPrefix ?? WORKTREE_BRANCH_PREFIX, WORKTREE_BRANCH_PREFIX]),
+  ].toSorted((left, right) => right.length - left.length);
+}
+
 /** A GitHub Projects board as `owner/number`, e.g. `UseAllFive/16`. */
 export function isProjectBoard(value: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9-]*\/[1-9][0-9]*$/.test(value);
@@ -211,7 +269,11 @@ export function legacyWtFileMigration(
   file: ContainerFileContents,
   legacy: LegacyWtFile | null,
 ): Record<string, unknown> | null {
-  if (legacy === null || file.json === null || file.settings.containerLayout !== undefined) {
+  if (
+    legacy === null ||
+    !isWritableContainerFile(file) ||
+    file.settings.containerLayout !== undefined
+  ) {
     return null;
   }
   return mergeContainerFile(file.json, {
@@ -227,7 +289,7 @@ export function legacyWtFileMigration(
 
 /**
  * The branch new work uses in the layout: `<prefix>/<name>`. A name already under the prefix and
- * a temporary `wt/<hex>` name stay as they are, and `staticPrefix`, the static naming prefix the
+ * a temporary `wt/<hex>` name stay as they are, and `staticPrefix`, the static naming setting the
  * name may carry, gives way to the layout's.
  */
 export function containerLayoutBranchName(
@@ -236,11 +298,13 @@ export function containerLayoutBranchName(
   staticPrefix?: string,
 ): string {
   if (isTemporaryWorktreeBranch(name) || name.startsWith(`${branchPrefix}/`)) return name;
-  const replaced = staticPrefix?.replace(/^\/+|\/+$/g, "");
+  const replaced = staticPrefix === undefined ? "" : formatStaticBranchPrefix(staticPrefix);
   const rest = replaced && name.startsWith(`${replaced}/`) ? name.slice(replaced.length + 1) : name;
+  // A temporary name that carried the static prefix stays temporary, so it gets no main checkout
+  // branch until it is renamed.
+  const temporary = `${WORKTREE_BRANCH_PREFIX}/${rest}`;
+  if (rest !== name && isTemporaryWorktreeBranch(temporary)) return temporary;
   const prefixed = `${branchPrefix}/${rest}`;
-  // `<prefix>/<8 hex>` reads as a temporary branch, which suits a temporary name that carried the
-  // static prefix but not a name of its own.
   return isTemporaryWorktreeBranch(prefixed) && rest === name ? name : prefixed;
 }
 
@@ -260,7 +324,7 @@ const isInsideGitWorkTree = Effect.fn("isInsideGitWorkTree")(function* (
 });
 
 /** The legacy `.wt` file in `container`, or null without one. */
-export const readLegacyWtFile = Effect.fn("readLegacyWtFile")(function* (
+const readLegacyWtFile = Effect.fn("readLegacyWtFile")(function* (
   fileSystem: FileSystem.FileSystem,
   path: Path.Path,
   container: string,
@@ -271,16 +335,25 @@ export const readLegacyWtFile = Effect.fn("readLegacyWtFile")(function* (
   return Option.isNone(contents) ? null : parseLegacyWtFile(contents.value);
 });
 
-const readContainerFile = (fileSystem: FileSystem.FileSystem, path: Path.Path, container: string) =>
-  fileSystem.readFileString(path.join(container, T3_PROJECT_FILE_NAME)).pipe(
+const readContainerFile = Effect.fn("readContainerFile")(function* (
+  fileSystem: FileSystem.FileSystem,
+  path: Path.Path,
+  container: string,
+) {
+  const filePath = path.join(container, T3_PROJECT_FILE_NAME);
+  // A write would go through the link to its target, which may be a tracked file elsewhere.
+  if (Option.isSome(yield* fileSystem.readLink(filePath).pipe(Effect.option))) {
+    return unreadFile("symlink");
+  }
+  return yield* fileSystem.readFileString(filePath).pipe(
     Effect.map(parseContainerFile),
     Effect.catchIf(
       (error) => error.reason._tag === "NotFound",
       () => Effect.succeed(parseContainerFile(null)),
     ),
-    // A file that can't be read can't be safely replaced either.
-    Effect.orElseSucceed((): ContainerFileContents => ({ json: null, settings: {} })),
+    Effect.orElseSucceed(() => unreadFile("unreadable")),
   );
+});
 
 /**
  * The container layout settings of the repository whose common Git directory is `gitCommonDir`.
@@ -326,16 +399,14 @@ const containerFileLocks = new Map<string, Semaphore.Semaphore>();
 
 /**
  * Replaces `<container>/t3.json` with what `change` makes of it, one write per container at a
- * time. Writes nothing, returning false, when the container is inside a Git work tree, the file is
- * not a JSON object, or `change` returns null.
+ * time. Writes nothing, returning false, when the container is inside a Git work tree, the file
+ * can't be saved, or `change` returns null or the same contents.
  */
 export const updateContainerFile = Effect.fn("updateContainerFile")(function* (
   fileSystem: FileSystem.FileSystem,
   path: Path.Path,
   container: string,
-  change: (
-    file: ContainerFileContents & { readonly json: Readonly<Record<string, unknown>> },
-  ) => Readonly<Record<string, unknown>> | null,
+  change: (file: WritableContainerFile) => Readonly<Record<string, unknown>> | null,
 ) {
   const key = path.resolve(container);
   if (yield* isInsideGitWorkTree(fileSystem, path, key)) return false;
@@ -347,12 +418,15 @@ export const updateContainerFile = Effect.fn("updateContainerFile")(function* (
   return yield* lock.withPermit(
     Effect.gen(function* () {
       const file = yield* readContainerFile(fileSystem, path, key);
-      if (file.json === null) return false;
-      const next = change({ ...file, json: file.json });
+      if (!isWritableContainerFile(file)) return false;
+      const next = change(file);
       if (next === null) return false;
+      const contents = serializeContainerFile(next);
+      // Merges keep key order, so equal text means nothing changed.
+      if (contents === serializeContainerFile(file.json)) return false;
       yield* writeFileStringAtomically({
         filePath: path.join(key, T3_PROJECT_FILE_NAME),
-        contents: serializeContainerFile(next),
+        contents,
       }).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),

@@ -24749,5 +24749,9 @@
   "1c6ec2910cd4fc23": "Zapisywane w t3.json obok głównego checkoutu, poza repozytorium.",
   "8c6833052682e9bf": "To połączenie nie może zmieniać ustawień repozytorium.",
   "ceabe1a300ce8223": "Układ kontenera",
-  "b17567b6bdd21348": "główny checkout worktrees folder gałąź prefiks wt t3.json tablica projektu main checkout folder branch prefix project board"
+  "b17567b6bdd21348": "główny checkout worktrees folder gałąź prefiks wt t3.json tablica projektu main checkout folder branch prefix project board",
+  "85be638abaf9451a": "t3.json obok głównego checkoutu zawiera komentarze lub końcowe przecinki, więc nie można zapisać tych ustawień.",
+  "387feb9ffb5b7ebf": "Nie można odczytać t3.json obok głównego checkoutu, więc nie można zapisać tych ustawień.",
+  "e6f3cd3f1d1b6557": "t3.json obok głównego checkoutu jest dowiązaniem symbolicznym, więc nie można zapisać tych ustawień.",
+  "3bca9688718b5015": "Prefiks gałęzi worktree"
 }

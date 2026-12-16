@@ -23124,5 +23124,9 @@
   "1c6ec2910cd4fc23": "Salvo em t3.json ao lado do checkout principal, fora do repositório.",
   "8c6833052682e9bf": "Esta conexão não pode alterar as configurações do repositório.",
   "ceabe1a300ce8223": "Layout de contêiner",
-  "b17567b6bdd21348": "checkout principal worktrees pasta branch prefixo wt t3.json quadro de projeto main checkout folder branch prefix project board"
+  "b17567b6bdd21348": "checkout principal worktrees pasta branch prefixo wt t3.json quadro de projeto main checkout folder branch prefix project board",
+  "85be638abaf9451a": "O t3.json ao lado do checkout principal tem comentários ou vírgulas finais, então estas configurações não podem ser salvas.",
+  "387feb9ffb5b7ebf": "Não é possível ler o t3.json ao lado do checkout principal, então estas configurações não podem ser salvas.",
+  "e6f3cd3f1d1b6557": "O t3.json ao lado do checkout principal é um link simbólico, então estas configurações não podem ser salvas.",
+  "3bca9688718b5015": "Prefixo do branch dos worktrees"
 }

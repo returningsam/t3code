@@ -101,6 +101,8 @@ export class GitWorkflowService extends Context.Service<
       input: VcsCreateWorktreeInput,
       options?: GitVcsDriver.CreateWorktreeOptions,
     ) => Effect.Effect<VcsCreateWorktreeResult, GitCommandError>;
+    readonly containerLayout: GitVcsDriver.GitVcsDriver["Service"]["containerLayout"];
+    readonly unlinkTrackingBranch: GitVcsDriver.GitVcsDriver["Service"]["unlinkTrackingBranch"];
     readonly updateWorktreeSubmodules: (input: {
       readonly cwd: string;
       readonly worktreePath: string;
@@ -591,6 +593,12 @@ export const make = Effect.gen(function* () {
     createWorktree: Effect.fn("GitWorkflowService.createWorktree")(function (input, options) {
       return ensureGitCommand("GitWorkflowService.createWorktree", input.cwd).pipe(
         Effect.andThen(gitManager.createWorktree(input, options)),
+      );
+    }),
+    containerLayout: git.containerLayout,
+    unlinkTrackingBranch: Effect.fn("GitWorkflowService.unlinkTrackingBranch")(function (input) {
+      return ensureGitCommand("GitWorkflowService.unlinkTrackingBranch", input.cwd).pipe(
+        Effect.andThen(git.unlinkTrackingBranch(input)),
       );
     }),
     updateWorktreeSubmodules: Effect.fn("GitWorkflowService.updateWorktreeSubmodules")(

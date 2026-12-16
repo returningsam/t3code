@@ -14,7 +14,9 @@ import * as Path from "effect/Path";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import {
+  branchPrefixPaths,
   CONTAINER_MAIN_FOLDER,
+  type ContainerFileStatus,
   type ContainerLayoutState,
   DEFAULT_CONTAINER_BRANCH_PREFIX,
   isProjectBoard,
@@ -43,18 +45,23 @@ export class ContainerLayoutSettings extends Context.Service<
   }
 >()("t3/project/ContainerLayoutSettings") {}
 
+const FILE_UNAVAILABLE_REASONS = {
+  missing: null,
+  json: null,
+  lenient: "commented-file",
+  invalid: "invalid-file",
+  unreadable: "unreadable-file",
+  symlink: "symlink-file",
+} as const satisfies Record<ContainerFileStatus, ContainerLayoutUnavailableReason | null>;
+
 const unavailableReason = (
   state: ContainerLayoutState | null,
-): ContainerLayoutUnavailableReason | null =>
-  state === null
-    ? "not-git"
-    : state.container === null
-      ? "no-main-folder"
-      : state.insideWorkTree
-        ? "inside-work-tree"
-        : state.file?.json == null
-          ? "invalid-file"
-          : null;
+): ContainerLayoutUnavailableReason | null => {
+  if (state === null) return "not-git";
+  if (state.container === null) return "no-main-folder";
+  if (state.insideWorkTree || state.file === null) return "inside-work-tree";
+  return FILE_UNAVAILABLE_REASONS[state.file.status];
+};
 
 const settingsOf = (state: ContainerLayoutState | null): ProjectContainerLayout => ({
   unavailable: unavailableReason(state),
@@ -126,10 +133,12 @@ const make = Effect.gen(function* () {
     if (cwd === null) return null;
     const commonDir = yield* gitStdout("ContainerLayoutSettings.commonDir", cwd, [
       "rev-parse",
-      "--path-format=absolute",
       "--git-common-dir",
     ]);
-    return commonDir === null ? null : yield* readContainerLayoutState(fileSystem, path, commonDir);
+    if (!commonDir) return null;
+    // Git reports a relative path from the physical folder, which a symlink can make differ.
+    const physicalCwd = yield* fileSystem.realPath(cwd).pipe(Effect.orElseSucceed(() => cwd));
+    return yield* readContainerLayoutState(fileSystem, path, path.resolve(physicalCwd, commonDir));
   });
 
   const save = Effect.fn("ContainerLayoutSettings.save")(function* (
@@ -155,17 +164,7 @@ const make = Effect.gen(function* () {
   const read: ContainerLayoutSettings["Service"]["read"] = Effect.fn(
     "ContainerLayoutSettings.read",
   )(function* (projectId) {
-    const state = yield* readState("read", projectId);
-    if (state === null || unavailableReason(state) !== null) return settingsOf(state);
-    if (state.file !== null && legacyWtFileMigration(state.file, state.legacy) !== null) {
-      yield* save(state, {}).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("could not copy the .wt file's settings into t3.json", { cause }),
-        ),
-      );
-      return settingsOf(yield* readState("read", projectId));
-    }
-    return settingsOf(state);
+    return settingsOf(yield* readState("read", projectId));
   });
 
   const update: ContainerLayoutSettings["Service"]["update"] = Effect.fn(
@@ -180,6 +179,21 @@ const make = Effect.gen(function* () {
         : normalizeContainerBranchPrefix(input.branchPrefix);
     if (input.branchPrefix !== undefined && input.branchPrefix !== "" && prefix === null) {
       return yield* refuse(`"${input.branchPrefix}" can't start a branch name.`);
+    }
+    if (prefix !== null) {
+      for (const blocking of branchPrefixPaths(prefix)) {
+        const found = yield* gitStdout("ContainerLayoutSettings.prefixBranch", state.mainCheckout, [
+          "show-ref",
+          "--verify",
+          "--quiet",
+          `refs/heads/${blocking}`,
+        ]);
+        if (found !== null) {
+          return yield* refuse(
+            `The branch "${blocking}" already exists, so Git can't make branches under "${prefix}/". Choose another prefix.`,
+          );
+        }
+      }
     }
     if (
       input.projectBoard !== undefined &&

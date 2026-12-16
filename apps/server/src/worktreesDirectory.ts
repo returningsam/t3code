@@ -100,6 +100,7 @@ export const makeIsManagedWorktreePath = Effect.gen(function* () {
     });
     if (inManagedRoot) return true;
     // Container layout worktrees sit at <container>/worktrees/<folder> beside <container>/main.
+    // One made while the layout was on is still managed after it is turned off.
     if (path.basename(path.dirname(candidate)) !== CONTAINER_WORKTREES_FOLDER) return false;
     const container = path.dirname(path.dirname(candidate));
     const state = yield* readContainerLayoutState(
@@ -107,6 +108,9 @@ export const makeIsManagedWorktreePath = Effect.gen(function* () {
       path,
       path.join(container, CONTAINER_MAIN_FOLDER, ".git"),
     );
-    return state?.layout != null;
+    return (
+      state !== null &&
+      (state.legacy !== null || state.file?.settings.containerLayout !== undefined)
+    );
   });
 });

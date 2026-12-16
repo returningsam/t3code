@@ -1,7 +1,8 @@
+import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationReadScope,
-  AuthSettingsWriteScope,
+  type ContainerLayoutUnavailableReason,
   type ProjectUpdateContainerLayoutInput,
 } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
@@ -46,7 +47,9 @@ function CheckoutContainerLayout({
   const searchableSetting = useSearchableSetting();
   const environmentId = member.environmentId;
   const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
-  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const canWrite = useAtomValue(
+    filesystemEnvironment.updateContainerLayout.permissionAtom(environmentId),
+  );
   const query = useEnvironmentQuery(
     canRead
       ? filesystemEnvironment.containerLayout({ environmentId, input: { projectId: member.id } })
@@ -56,6 +59,8 @@ function CheckoutContainerLayout({
     reportFailure: false,
   });
   const [saving, setSaving] = useState(false);
+  // Remounts the inputs once a save settles, so they show what was saved, not what was typed.
+  const [saves, setSaves] = useState(0);
   const prefixEdited = useRef(false);
   const boardEdited = useRef(false);
   const settings = query.data;
@@ -80,6 +85,7 @@ function CheckoutContainerLayout({
     setSaving(true);
     const result = await update({ environmentId, input: { projectId: member.id, ...change } });
     setSaving(false);
+    setSaves((count) => count + 1);
     if (result._tag === "Failure") {
       const error = squashAtomCommandFailure(result);
       toastManager.add({
@@ -91,12 +97,15 @@ function CheckoutContainerLayout({
     query.refresh();
   };
   const disabled = !canWrite || saving || query.isPending || settings.unavailable !== null;
-  const unavailableReason = {
+  const unavailableReason: Record<ContainerLayoutUnavailableReason, string> = {
     "not-git": gt`Needs a Git repository.`,
     "no-main-folder": gt`Needs the main checkout in a folder named main.`,
     "inside-work-tree": gt`The folder holding the main checkout is inside another Git repository, so these settings can't be saved.`,
     "invalid-file": gt`t3.json beside the main checkout isn't a JSON object, so these settings can't be saved.`,
-  } as const;
+    "commented-file": gt`t3.json beside the main checkout has comments or trailing commas, so these settings can't be saved.`,
+    "unreadable-file": gt`t3.json beside the main checkout can't be read, so these settings can't be saved.`,
+    "symlink-file": gt`t3.json beside the main checkout is a symbolic link, so these settings can't be saved.`,
+  };
 
   return (
     <SettingsSection id="project-container-layout" title={gt`Repository layout`}>
@@ -129,12 +138,12 @@ function CheckoutContainerLayout({
       />
       {settings.containerLayout ? (
         <SettingsRow
-          title={gt`Branch prefix`}
+          title={gt`Worktree branch prefix`}
           description={gt`Worktree branches start with this, such as wt/add-search. Leave empty for wt.`}
           control={
             <Input
-              key={settings.branchPrefix}
-              aria-label={gt`Branch prefix`}
+              key={`${saves}:${settings.branchPrefix}`}
+              aria-label={gt`Worktree branch prefix`}
               autoCapitalize="none"
               spellCheck={false}
               disabled={disabled}
@@ -157,7 +166,7 @@ function CheckoutContainerLayout({
         description={gt`The board for this repository's issues, as owner/number, such as octo-org/5. Leave empty for none.`}
         control={
           <Input
-            key={settings.projectBoard ?? ""}
+            key={`${saves}:${settings.projectBoard ?? ""}`}
             aria-label={gt`GitHub project board`}
             autoCapitalize="none"
             spellCheck={false}

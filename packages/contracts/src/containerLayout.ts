@@ -23,14 +23,18 @@ export type ContainerFile = typeof ContainerFile.Type;
 
 /**
  * Why a project's container file can't be saved: the project is not a Git checkout, its main
- * checkout's folder is not named `main`, the container is inside a Git work tree, or the
- * container's t3.json is not a JSON object.
+ * checkout's folder is not named `main`, or the container is inside a Git work tree. Otherwise the
+ * container's t3.json is not a JSON object, has comments or trailing commas a save would drop,
+ * can't be read, or is a symbolic link.
  */
 export const ContainerLayoutUnavailableReason = Schema.Literals([
   "not-git",
   "no-main-folder",
   "inside-work-tree",
   "invalid-file",
+  "commented-file",
+  "unreadable-file",
+  "symlink-file",
 ]);
 export type ContainerLayoutUnavailableReason = typeof ContainerLayoutUnavailableReason.Type;
 

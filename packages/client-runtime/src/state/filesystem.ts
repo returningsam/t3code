@@ -290,7 +290,7 @@ export function createFilesystemEnvironmentAtoms<R, E>(
       label: "environment-data:workspace:approve-layout-commands",
       tag: WS_METHODS.workspaceApproveLayoutCommands,
     }),
-    /** A project's container layout settings, read from its main checkout's git config. */
+    /** A project's container layout settings, read from t3.json beside its main checkout. */
     containerLayout: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:workspace:container-layout",
       tag: WS_METHODS.workspaceContainerLayout,

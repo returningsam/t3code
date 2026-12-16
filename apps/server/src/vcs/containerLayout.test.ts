@@ -5,7 +5,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import {
+  branchPrefixPaths,
   containerLayoutBranchName,
+  isWritableContainerFile,
   legacyWtFileMigration,
   mergeContainerFile,
   normalizeContainerBranchPrefix,
@@ -15,6 +17,7 @@ import {
   resolveContainerSettings,
   serializeContainerFile,
   updateContainerFile,
+  worktreeBranchPrefixes,
 } from "./containerLayout.ts";
 
 const legacy = { name: "demo", project: "octo/5" };
@@ -23,13 +26,29 @@ describe("parseContainerFile", () => {
   it("drops keys of the wrong type and keeps the rest of the file", () => {
     const json = { containerLayout: "yes", worktreeBranchPrefix: "t3", scripts: [], other: null };
     assert.deepEqual(parseContainerFile(JSON.stringify(json)), {
+      status: "json",
       json,
       settings: { worktreeBranchPrefix: "t3" },
     });
-    assert.deepEqual(parseContainerFile(null), { json: {}, settings: {} });
+    assert.deepEqual(parseContainerFile(null), { status: "missing", json: {}, settings: {} });
     for (const invalid of ["[]", "null", "{", '"t3"']) {
-      assert.deepEqual(parseContainerFile(invalid), { json: null, settings: {} }, invalid);
+      assert.deepEqual(
+        parseContainerFile(invalid),
+        { status: "invalid", json: null, settings: {} },
+        invalid,
+      );
     }
+  });
+
+  it("reads comments and trailing commas but won't save over them", () => {
+    const file = parseContainerFile('{\n  // off for now\n  "containerLayout": false,\n}\n');
+    assert.deepEqual(file, {
+      status: "lenient",
+      json: { containerLayout: false },
+      settings: { containerLayout: false },
+    });
+    assert.isFalse(isWritableContainerFile(file));
+    assert.isTrue(isWritableContainerFile(parseContainerFile("{}")));
   });
 
   it("reads a legacy .wt file", () => {
@@ -79,6 +98,7 @@ describe("legacyWtFileMigration", () => {
       null,
     );
     assert.equal(legacyWtFileMigration(parseContainerFile("[]"), legacy), null);
+    assert.equal(legacyWtFileMigration(parseContainerFile("{\n  // note\n}"), legacy), null);
   });
 
   it("merges changes, where null removes a key", () => {
@@ -109,7 +129,26 @@ describe("containerLayoutBranchName", () => {
     assert.equal(containerLayoutBranchName("t3", "t3/search"), "t3/search");
     assert.equal(containerLayoutBranchName("t3", "wt/0123abcd"), "wt/0123abcd");
     assert.equal(containerLayoutBranchName("wt", "feat/0123abcd", "feat"), "wt/0123abcd");
+    assert.equal(containerLayoutBranchName("dev", "feat/0123abcd", "feat"), "wt/0123abcd");
     assert.equal(containerLayoutBranchName("wt", "0123abcd"), "0123abcd");
+  });
+
+  it("matches the static prefix as generated names carry it", () => {
+    assert.equal(containerLayoutBranchName("dev", "My-Team/search", "/My Team/"), "dev/search");
+    assert.equal(containerLayoutBranchName("dev", "feat/search", "t3/feat"), "dev/search");
+  });
+});
+
+describe("branch prefixes", () => {
+  it("lists the refs that would block a prefix and the prefixes worktree branches carry", () => {
+    assert.deepEqual(branchPrefixPaths("t3/team"), ["t3", "t3/team"]);
+    assert.deepEqual(worktreeBranchPrefixes(null), ["wt"]);
+    const layout = { container: "/c", mainCheckout: "/c/main", projectBoard: null };
+    assert.deepEqual(worktreeBranchPrefixes({ ...layout, branchPrefix: "wt" }), ["wt"]);
+    assert.deepEqual(worktreeBranchPrefixes({ ...layout, branchPrefix: "wt/team" }), [
+      "wt/team",
+      "wt",
+    ]);
   });
 });
 
@@ -166,6 +205,71 @@ describe("readContainerLayoutState", () => {
       assert.equal((yield* read)?.layout?.branchPrefix, "wt");
       assert.isFalse(yield* migrate);
       assert.equal(yield* fileSystem.readFileString(file), "not json");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("leaves a t3.json with comments as it is", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, container, file, read, migrate } = yield* makeContainer;
+      const contents = '{\n  // off for now\n  "containerLayout": false,\n}\n';
+      yield* fileSystem.writeFileString(file, contents);
+      const state = yield* read;
+      assert.equal(state?.file?.status, "lenient");
+      assert.equal(state?.layout, null);
+      assert.isFalse(yield* migrate);
+      assert.isFalse(
+        yield* updateContainerFile(fileSystem, path, container, (current) =>
+          mergeContainerFile(current.json, { containerLayout: true }),
+        ),
+      );
+      assert.equal(yield* fileSystem.readFileString(file), contents);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("writes nothing when a change leaves t3.json the same", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, container, file } = yield* makeContainer;
+      yield* fileSystem.writeFileString(file, '{"containerLayout":true}');
+      assert.isFalse(
+        yield* updateContainerFile(fileSystem, path, container, (current) =>
+          mergeContainerFile(current.json, { containerLayout: true }),
+        ),
+      );
+      assert.equal(yield* fileSystem.readFileString(file), '{"containerLayout":true}');
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("neither reads nor writes through a t3.json symlink", () =>
+    Effect.gen(function* () {
+      const { fileSystem, path, container, file, read, migrate } = yield* makeContainer;
+      const repository = yield* fileSystem.makeTempDirectoryScoped({ prefix: "container-target-" });
+      yield* fileSystem.makeDirectory(path.join(repository, ".git"));
+      const target = path.join(repository, "t3.json");
+      yield* fileSystem.writeFileString(target, '{"containerLayout":false}\n');
+      yield* fileSystem.symlink(target, file);
+
+      const state = yield* read;
+      assert.equal(state?.file?.status, "symlink");
+      // The .wt file still turns the layout on.
+      assert.equal(state?.layout?.projectBoard, "octo/5");
+      assert.isFalse(yield* migrate);
+      assert.isFalse(
+        yield* updateContainerFile(fileSystem, path, container, (current) =>
+          mergeContainerFile(current.json, { containerLayout: true }),
+        ),
+      );
+      assert.equal(yield* fileSystem.readFileString(target), '{"containerLayout":false}\n');
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("can't read or write a t3.json it can't open", () =>
+    Effect.gen(function* () {
+      const { fileSystem, file, read, migrate } = yield* makeContainer;
+      yield* fileSystem.makeDirectory(file);
+      const state = yield* read;
+      assert.equal(state?.file?.status, "unreadable");
+      assert.equal(state?.layout?.projectBoard, "octo/5");
+      assert.isFalse(yield* migrate);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

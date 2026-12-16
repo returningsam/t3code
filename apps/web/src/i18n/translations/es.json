@@ -23108,5 +23108,9 @@
   "1c6ec2910cd4fc23": "Se guarda en t3.json junto al checkout principal, fuera del repositorio.",
   "8c6833052682e9bf": "Esta conexión no puede cambiar la configuración del repositorio.",
   "ceabe1a300ce8223": "Diseño de contenedor",
-  "b17567b6bdd21348": "checkout principal worktrees carpeta rama prefijo wt t3.json tablero de proyecto main checkout folder branch prefix project board"
+  "b17567b6bdd21348": "checkout principal worktrees carpeta rama prefijo wt t3.json tablero de proyecto main checkout folder branch prefix project board",
+  "85be638abaf9451a": "t3.json junto al checkout principal tiene comentarios o comas finales, así que no se pueden guardar estos ajustes.",
+  "387feb9ffb5b7ebf": "No se puede leer t3.json junto al checkout principal, así que no se pueden guardar estos ajustes.",
+  "e6f3cd3f1d1b6557": "t3.json junto al checkout principal es un enlace simbólico, así que no se pueden guardar estos ajustes.",
+  "3bca9688718b5015": "Prefijo de rama de los worktrees"
 }

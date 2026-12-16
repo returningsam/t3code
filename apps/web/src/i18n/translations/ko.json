@@ -21931,5 +21931,9 @@
   "1c6ec2910cd4fc23": "기본 체크아웃 옆의 t3.json에 저장되며, 저장소 밖에 있습니다.",
   "8c6833052682e9bf": "이 연결에서는 저장소 설정을 변경할 수 없습니다.",
   "ceabe1a300ce8223": "컨테이너 레이아웃",
-  "b17567b6bdd21348": "기본 체크아웃 worktrees 폴더 브랜치 접두사 wt t3.json 프로젝트 보드 main checkout folder branch prefix project board"
+  "b17567b6bdd21348": "기본 체크아웃 worktrees 폴더 브랜치 접두사 wt t3.json 프로젝트 보드 main checkout folder branch prefix project board",
+  "85be638abaf9451a": "기본 체크아웃 옆의 t3.json에 주석이나 후행 쉼표가 있어 이 설정을 저장할 수 없습니다.",
+  "387feb9ffb5b7ebf": "기본 체크아웃 옆의 t3.json을 읽을 수 없어 이 설정을 저장할 수 없습니다.",
+  "e6f3cd3f1d1b6557": "기본 체크아웃 옆의 t3.json이 심볼릭 링크여서 이 설정을 저장할 수 없습니다.",
+  "3bca9688718b5015": "워크트리 브랜치 접두사"
 }

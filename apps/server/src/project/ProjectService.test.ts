@@ -545,6 +545,20 @@ it.layer(layerTest)("ProjectService", (it) => {
       assert.equal(created.title, expected);
     }),
   );
+  it.effect("titles a container layout project after its container without a .wt name", () =>
+    Effect.gen(function* () {
+      const service = yield* ProjectService.ProjectService;
+      const container = makeWtContainer(null);
+      NodeFS.writeFileSync(NodePath.join(container, "t3.json"), '{ "containerLayout": true }\n');
+      const created = yield* service.create({
+        commandId: CommandId.make("command:wt:t3-json"),
+        projectId: ProjectId.make("project:wt:t3-json"),
+        title: "main",
+        workspaceRoot: NodePath.join(container, "main"),
+      });
+      assert.equal(created.title, NodePath.basename(container));
+    }),
+  );
   it.effect("auto-bootstraps a workspace exactly once", () =>
     Effect.gen(function* () {
       const service = yield* ProjectService.ProjectService;

@@ -153,7 +153,16 @@ export class TaskFolders extends Context.Service<
        * declares one gets no worktree without it: the default layout is not what it asked for.
        */
       readonly projectCommands: ProjectCommandsNow;
+      /** Its `onTrackingBranchLinked` is not called; `onTrackingBranchLinked` below is. */
       readonly projectProgress?: GitVcsDriver.CreateWorktreeProgress;
+      /**
+       * Each main checkout branch the container layout made or linked for a repository, so a
+       * caller rolling the creation back can undo it with `unlinkTrackingBranch`.
+       */
+      readonly onTrackingBranchLinked?: (
+        repositoryPath: string,
+        link: GitVcsDriver.TrackingBranchLink,
+      ) => Effect.Effect<void>;
       /** As soon as the folder is recorded, so a cancelled caller knows what to remove. */
       readonly onClaimed?: (taskFolder: TaskFolder, branch: string) => Effect.Effect<void>;
       readonly onRepository?: (progress: {
@@ -1273,17 +1282,16 @@ const make = Effect.gen(function* () {
               );
             if (branchMissingIn.has(cwd) && !refused) branchMadeIn.push(cwd);
           });
-      // The main checkout branches the container layout made to track the branch. A rollback
-      // deletes them before the branch, so `-d` keeps one that has commits of its own.
-      const trackingMadeIn: Array<readonly [cwd: string, trackingBranch: string]> = [];
-      const recordTracking = (
+      // A rollback undoes these before the branch goes, so `-d` keeps one with commits of its own.
+      const linkedIn: Array<readonly [cwd: string, link: GitVcsDriver.TrackingBranchLink]> = [];
+      const recordLinks = (
         cwd: string,
         progress?: GitVcsDriver.CreateWorktreeProgress,
       ): GitVcsDriver.CreateWorktreeProgress => ({
         ...progress,
-        onTrackingBranchCreated: (trackingBranch) =>
-          Effect.sync(() => trackingMadeIn.push([cwd, trackingBranch])).pipe(
-            Effect.andThen(progress?.onTrackingBranchCreated?.(trackingBranch) ?? Effect.void),
+        onTrackingBranchLinked: (link) =>
+          Effect.sync(() => linkedIn.push([cwd, link])).pipe(
+            Effect.andThen(input.onTrackingBranchLinked?.(cwd, link) ?? Effect.void),
           ),
       });
       return yield* Effect.gen(function* () {
@@ -1378,7 +1386,7 @@ const make = Effect.gen(function* () {
                 baseRefName: input.projectStart.baseRefName,
                 path: empty.projectPath,
               },
-              { progress: recordTracking(taskPlan.projectRoot, input.projectProgress) },
+              { progress: recordLinks(taskPlan.projectRoot, input.projectProgress) },
             )
             .pipe(Effect.onExit(recordBranch(taskPlan.projectRoot)));
         } else {
@@ -1411,7 +1419,7 @@ const make = Effect.gen(function* () {
                     input.startFromOrigin,
                     input.baseBranch,
                     recordBranch(repository.path),
-                    recordTracking(repository.path),
+                    recordLinks(repository.path),
                   )
               ).pipe(
                 Effect.tap((worktree) =>
@@ -1453,10 +1461,10 @@ const make = Effect.gen(function* () {
             Effect.ignoreCause({ log: true }),
             Effect.andThen(
               Effect.forEach(
-                trackingMadeIn,
-                ([cwd, trackingBranch]) =>
-                  git
-                    .deleteLocalBranch({ cwd, refName: trackingBranch })
+                linkedIn,
+                ([cwd, link]) =>
+                  gitDriver
+                    .unlinkTrackingBranch({ cwd, ...link })
                     .pipe(Effect.ignoreCause({ log: true })),
                 { concurrency: REPOSITORY_CONCURRENCY, discard: true },
               ),

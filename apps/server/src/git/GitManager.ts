@@ -57,7 +57,6 @@ import {
   resolveAutoFeatureBranchName,
   sanitizeBranchFragment,
   sanitizeFeatureBranchName,
-  WORKTREE_BRANCH_PREFIX,
 } from "@t3tools/shared/git";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import {
@@ -97,6 +96,7 @@ import { extractBranchNameFromRemoteRef } from "./remoteRefs.ts";
 import { detachStackFrame } from "./detachStackFrame.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { GitManagerServiceError } from "@t3tools/contracts";
+import { worktreeBranchPrefixes } from "../vcs/containerLayout.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isNonRepositoryGitStderr } from "../vcs/GitVcsDriverCore.ts";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
@@ -2766,13 +2766,14 @@ export const make = Effect.gen(function* () {
       const upstreamBranch = extractBranchNameFromRemoteRef(upstreamRef, {
         remoteName: headContext.remoteName,
       });
-      const branchPrefix =
-        (yield* gitCore.containerLayout(cwd))?.branchPrefix ?? WORKTREE_BRANCH_PREFIX;
+      const branchPrefixes = worktreeBranchPrefixes(yield* gitCore.containerLayout(cwd));
       if (
         upstreamBranch.length > 0 &&
         upstreamBranch !== branch &&
-        branch !== `${branchPrefix}/${upstreamBranch}` &&
-        upstreamRef !== `${branchPrefix}/${branch}`
+        !branchPrefixes.some(
+          (prefix) =>
+            branch === `${prefix}/${upstreamBranch}` || upstreamRef === `${prefix}/${branch}`,
+        )
       ) {
         return { baseBranch: upstreamBranch, baseRef: upstreamBranch };
       }
