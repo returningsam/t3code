@@ -212,7 +212,9 @@ const IGNORED_ASSIGNMENT =
   /^(?:(?:LANG|LC_[A-Z]+)=[\w.@-]*$|(?:HEAVY_JOBS_LOCKED|VITEST_MAX_WORKERS)=\d+$)/;
 
 const isWrapper = (program: string, words: ReadonlyArray<string>) =>
-  WRAPPERS.has(program) || (program === "wt" && words[1] === "heavy");
+  WRAPPERS.has(program) ||
+  (program === "wt" && words[1] === "heavy") ||
+  (program === "t3" && words[1] === "run");
 
 /** The command a wrapper runs, or undefined when the wrapper's options aren't ones it knows. */
 function unwrap(
@@ -265,6 +267,38 @@ function unwrap(
       // `wt heavy` is a zsh script, and zsh builtins such as printf run a quoted `x[$(cmd)]`.
       if (words.slice(index).some((word) => /[$`]/.test(word))) return undefined;
       break;
+    case "t3": {
+      index += 1;
+      let hasHeavyQueue = false;
+      for (;;) {
+        const current = at();
+        if (current === "--") {
+          index += 1;
+          break;
+        }
+        if (current === "--fg") {
+          index += 1;
+        } else if (current === "--queue") {
+          if (at(1) !== "heavy") return undefined;
+          hasHeavyQueue = true;
+          index += 2;
+        } else if (current === "--queue=heavy") {
+          hasHeavyQueue = true;
+          index += 1;
+        } else if (current === "--base-dir") {
+          if (at(1) === "" || at(1).startsWith("-")) return undefined;
+          index += 2;
+        } else if (current.startsWith("--base-dir=") && current.length > "--base-dir=".length) {
+          index += 1;
+        } else if (current.startsWith("-")) {
+          return undefined;
+        } else {
+          break;
+        }
+      }
+      if (!hasHeavyQueue) return undefined;
+      break;
+    }
   }
   const inner = words.slice(index);
   return inner.length > 0 && !inner[0]!.startsWith("-") ? inner : undefined;

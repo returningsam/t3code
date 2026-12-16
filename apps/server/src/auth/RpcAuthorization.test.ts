@@ -99,7 +99,92 @@ describe("RPC authorization scopes", () => {
   it("still lets readers load settings the way installed Swift clients ask", () => {
     expect(requiredScopeForRpcMethod("server.getSettings")).toBe(AuthOrchestrationReadScope);
   });
+
+  it("keeps heavy queue status behind orchestration read scope", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.workspaceHeavyQueueStatus)).toBe(
+      AuthOrchestrationReadScope,
+    );
+  });
 });
+
+it.effect(
+  "requires settings, orchestration, and source-control write scopes to convert to container layout",
+  () =>
+    Effect.gen(function* () {
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (
+            tag,
+          ): tag is Exclude<
+            keyof typeof RPC_REQUIRED_SCOPES,
+            typeof WS_METHODS.workspaceConvertToContainerLayout
+          > => tag !== WS_METHODS.workspaceConvertToContainerLayout,
+        ),
+      );
+      let handled = 0;
+      const handler = group.toLayerHandler(WS_METHODS.workspaceConvertToContainerLayout, () =>
+        Effect.sync(() => {
+          handled++;
+          return {
+            layout: {
+              containerLayout: true,
+              branchPrefix: "wt",
+              projectBoard: null,
+              legacyWtFile: false,
+              unavailable: null,
+              convertible: false,
+            },
+            container: "/repo",
+            mainCheckout: "/repo/main",
+            previousWorkspaceRoot: "/repo",
+            repairedWorktrees: [],
+          };
+        }),
+      );
+      const clientWith = (...scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+        RpcTest.makeClient(group).pipe(
+          Effect.provide(Layer.merge(handler, RpcAuthorization.layer(scopes))),
+        );
+      const input = { projectId: ProjectId.make("project:1") };
+
+      const missingOperate = yield* clientWith(AuthSettingsWriteScope, AuthSourceControlWriteScope);
+      expect(
+        yield* missingOperate[WS_METHODS.workspaceConvertToContainerLayout](input).pipe(
+          Effect.flip,
+        ),
+      ).toMatchObject({ requiredPermission: AuthOrchestrationOperateScope });
+
+      const missingSourceControl = yield* clientWith(
+        AuthSettingsWriteScope,
+        AuthOrchestrationOperateScope,
+      );
+      expect(
+        yield* missingSourceControl[WS_METHODS.workspaceConvertToContainerLayout](input).pipe(
+          Effect.flip,
+        ),
+      ).toMatchObject({ requiredPermission: AuthSourceControlWriteScope });
+
+      const missingSettings = yield* clientWith(
+        AuthOrchestrationOperateScope,
+        AuthSourceControlWriteScope,
+      );
+      expect(
+        yield* missingSettings[WS_METHODS.workspaceConvertToContainerLayout](input).pipe(
+          Effect.flip,
+        ),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      expect(handled).toBe(0);
+
+      const allowed = yield* clientWith(
+        AuthSettingsWriteScope,
+        AuthOrchestrationOperateScope,
+        AuthSourceControlWriteScope,
+      );
+      const result = yield* allowed[WS_METHODS.workspaceConvertToContainerLayout](input);
+      expect(result.mainCheckout).toBe("/repo/main");
+      expect(handled).toBe(1);
+    }).pipe(Effect.scoped),
+);
 
 it("requires operate permission for host retry while preserving read-only listing", () => {
   expect(requiredScopeForDeviceList({})).toBe(AuthOrchestrationReadScope);

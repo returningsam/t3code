@@ -44,6 +44,8 @@ export type T3McpToolSummaryAction =
   | "worktree-handoff"
   | "worktree-list"
   | "worktree-status"
+  | "heavy-run"
+  | "heavy-status"
   | "project-list"
   | "project-read"
   | "project-create"
@@ -267,6 +269,8 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     "worktree-handoff",
   ),
   t3_worktree_status: tool(["Get", "Getting", "Got", "thread worktree status"], "worktree-status"),
+  t3_heavy_run: tool(["Run", "Running", "Ran", "a heavy command"], "heavy-run"),
+  t3_heavy_status: tool(["Check", "Checking", "Checked", "heavy queue status"], "heavy-status"),
   preview_status: tool(["Get", "Getting", "Got", "preview browser status"], "browser", "browser"),
   preview_open: tool(
     ["Open", "Opening", "Opened", "a page in the preview browser"],

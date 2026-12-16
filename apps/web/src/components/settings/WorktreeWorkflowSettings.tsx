@@ -2,6 +2,7 @@ import { useGT } from "gt-react";
 
 import { AgentRoutingSettings } from "./AgentRoutingSettings";
 import { CoordinateSettings } from "./CoordinateSettings";
+import { HeavyQueueSettings } from "./HeavyQueueSettings";
 import { ImplementSettings } from "./ImplementSettings";
 import { ProjectContainerLayoutSettings } from "./ProjectContainerLayoutSettings";
 import { ReviewSettings } from "./ReviewSettings";
@@ -22,7 +23,7 @@ export function WorktreeWorkflowSettings() {
         serverScoped
         {...searchableSetting("worktree-workflow-tools")}
         settingKeys={["worktreeWorkflowEnabled"]}
-        description={gt`Role-based agent routing, built-in workflows including Coordinate, the container worktree layout, PR outcomes on the Usage page, and the Implement and /herd-review actions. Off keeps the standard behavior.`}
+        description={gt`Role-based agent routing, built-in workflows including Coordinate, the container worktree layout, the shared heavy-job queue, PR outcomes on the Usage page, and the Implement and /herd-review actions. Off keeps the standard behavior.`}
         control={
           <ScopedSwitch
             settingKeys={["worktreeWorkflowEnabled"]}
@@ -39,6 +40,7 @@ export function WorktreeWorkflowSettings() {
           <div className="mt-2 mb-2 space-y-6 border-l-2 border-border/60 ps-3">
             <AgentRoutingSettings />
             <ProjectContainerLayoutSettings />
+            <HeavyQueueSettings />
             <ImplementSettings />
             <ReviewSettings />
             <CoordinateSettings />

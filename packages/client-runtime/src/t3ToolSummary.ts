@@ -1481,6 +1481,52 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "heavy-run": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Ran ${{ count }} heavy command`,
+                other: part`Ran ${{ count }} heavy commands`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to run ${{ count }} heavy command`,
+                other: part`Tried to run ${{ count }} heavy commands`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "heavy-status": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Checked heavy queue status ${{ count }} time`,
+                other: part`Checked heavy queue status ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to check heavy queue status ${{ count }} time`,
+                other: part`Tried to check heavy queue status ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "project-list": {
       const count = selected.length;
       label = done

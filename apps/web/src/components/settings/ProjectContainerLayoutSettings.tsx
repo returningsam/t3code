@@ -3,9 +3,10 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import {
   AuthOrchestrationReadScope,
   type ContainerLayoutUnavailableReason,
+  type ProjectConvertToContainerLayoutResult,
   type ProjectUpdateContainerLayoutInput,
 } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { part, plural, T, useGT, Var } from "gt-react";
 import { useRef, useState } from "react";
 
 import type { SidebarProjectGroupMember } from "../../sidebarProjectGrouping";
@@ -13,8 +14,18 @@ import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
@@ -52,6 +63,9 @@ function CheckoutContainerLayout({
   const canWrite = useAtomValue(
     filesystemEnvironment.updateContainerLayout.permissionAtom(environmentId),
   );
+  const canConvert = useAtomValue(
+    filesystemEnvironment.convertToContainerLayout.permissionAtom(environmentId),
+  );
   const query = useEnvironmentQuery(
     canRead
       ? filesystemEnvironment.containerLayout({ environmentId, input: { projectId: member.id } })
@@ -60,7 +74,14 @@ function CheckoutContainerLayout({
   const update = useAtomCommand(filesystemEnvironment.updateContainerLayout, {
     reportFailure: false,
   });
+  const convert = useAtomCommand(filesystemEnvironment.convertToContainerLayout, {
+    reportFailure: false,
+  });
   const [saving, setSaving] = useState(false);
+  const [converting, setConverting] = useState(false);
+  const [confirmConvertOpen, setConfirmConvertOpen] = useState(false);
+  const [convertedResult, setConvertedResult] =
+    useState<ProjectConvertToContainerLayoutResult | null>(null);
   // Remounts the inputs once a save settles, so they show what was saved, not what was typed.
   const [saves, setSaves] = useState(0);
   const prefixEdited = useRef(false);
@@ -98,7 +119,27 @@ function CheckoutContainerLayout({
     }
     query.refresh();
   };
-  const disabled = !canWrite || saving || query.isPending || settings.unavailable !== null;
+
+  const runConvert = async () => {
+    setConverting(true);
+    const result = await convert({ environmentId, input: { projectId: member.id } });
+    setConverting(false);
+    if (result._tag === "Failure") {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: gt`Could not convert to container layout`,
+        ...(error instanceof Error ? { description: error.message } : {}),
+      });
+      return;
+    }
+    setConfirmConvertOpen(false);
+    setConvertedResult(result.value);
+    query.refresh();
+  };
+
+  const disabled =
+    !canWrite || saving || converting || query.isPending || settings.unavailable !== null;
   const unavailableReason: Record<ContainerLayoutUnavailableReason, string> = {
     "worktree-workflow-off": gt`Turn on Worktree workflow tools for this environment to use these settings.`,
     "not-git": gt`Needs a Git repository.`,
@@ -110,6 +151,9 @@ function CheckoutContainerLayout({
     "symlink-file": gt`t3.json beside the main checkout is a symbolic link, so these settings can't be saved.`,
   };
 
+  const showConvertRow = settings.unavailable === "no-main-folder" && settings.convertible;
+  const targetMainPath = `${member.workspaceRoot}/main`;
+
   return (
     <SettingsSection id="project-container-layout" title={gt`Repository layout`}>
       <p className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
@@ -120,6 +164,39 @@ function CheckoutContainerLayout({
           </span>
         ) : null}
       </p>
+      {convertedResult !== null ? (
+        <div className="mx-3 mb-2 rounded-lg border border-border/70 bg-muted/40 px-3 py-2.5 text-xs text-foreground sm:mx-4">
+          <p className="font-medium">
+            <T>
+              Moved repository to{" "}
+              <code className="font-mono">
+                <Var>{convertedResult.mainCheckout}</Var>
+              </code>
+              .
+            </T>
+          </p>
+          {convertedResult.repairedWorktrees.length > 0 ? (
+            <p className="mt-1 text-muted-foreground">
+              {gt`${plural(
+                { count: convertedResult.repairedWorktrees.length },
+                {
+                  one: part`Repaired ${{ count: convertedResult.repairedWorktrees.length }} linked worktree.`,
+                  other: part`Repaired ${{ count: convertedResult.repairedWorktrees.length }} linked worktrees.`,
+                },
+              )}`}
+            </p>
+          ) : null}
+          <p className="mt-1 text-muted-foreground">
+            <T>
+              Claude Code's per-project folder (memory and sessions) is still keyed to the old path{" "}
+              <code className="font-mono">
+                <Var>{convertedResult.previousWorkspaceRoot}</Var>
+              </code>
+              , so move it if you want to keep that history under the new path.
+            </T>
+          </p>
+        </div>
+      ) : null}
       <SettingsRow
         {...searchableSetting("container-layout")}
         description={gt`New worktrees go in a worktrees folder beside the main checkout, on branches that start with the prefix below. The main checkout gets the same branch without the prefix, tracking it.`}
@@ -139,6 +216,22 @@ function CheckoutContainerLayout({
           />
         }
       />
+      {showConvertRow ? (
+        <SettingsRow
+          {...searchableSetting("convert-container-layout")}
+          description={gt`Moves this checkout into a main folder, creates a sibling worktrees folder and t3.json, repairs linked worktrees, and updates the project path.`}
+          control={
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!canConvert || converting || query.isPending}
+              onClick={() => setConfirmConvertOpen(true)}
+            >
+              <T>Convert…</T>
+            </Button>
+          }
+        />
+      ) : null}
       {settings.containerLayout ? (
         <SettingsRow
           title={gt`Worktree branch prefix`}
@@ -192,6 +285,49 @@ function CheckoutContainerLayout({
           <T>This connection cannot change repository settings.</T>
         </p>
       ) : null}
+      <AlertDialog
+        open={confirmConvertOpen}
+        onOpenChange={(open) => {
+          if (!open && !converting) setConfirmConvertOpen(false);
+        }}
+      >
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              <T>Convert to container layout?</T>
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              <T>
+                This moves{" "}
+                <code className="font-mono">
+                  <Var>{member.workspaceRoot}</Var>
+                </code>{" "}
+                into{" "}
+                <code className="font-mono">
+                  <Var>{targetMainPath}</Var>
+                </code>
+                , creates sibling <code className="font-mono">worktrees/</code> and{" "}
+                <code className="font-mono">t3.json</code>, repairs linked worktrees, and updates
+                this project's path in T3 Code. Every worktree must be clean with no running
+                threads, and you should close editors, terminals, and dev servers open on the old
+                path first.
+              </T>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose
+              disabled={converting}
+              render={<Button variant="outline" disabled={converting} />}
+            >
+              <T>Cancel</T>
+            </AlertDialogClose>
+            <Button disabled={converting} onClick={() => void runConvert()}>
+              {converting ? <Spinner size="sm" /> : null}
+              <T>Convert</T>
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
     </SettingsSection>
   );
 }

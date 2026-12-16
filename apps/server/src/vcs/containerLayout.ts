@@ -309,7 +309,7 @@ export function containerLayoutBranchName(
 }
 
 /** Whether `folder` or a folder above it has a `.git` entry. */
-const isInsideGitWorkTree = Effect.fn("isInsideGitWorkTree")(function* (
+export const isInsideGitWorkTree = Effect.fn("isInsideGitWorkTree")(function* (
   fileSystem: FileSystem.FileSystem,
   path: Path.Path,
   folder: string,

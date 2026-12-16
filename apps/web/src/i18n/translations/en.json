@@ -1598,6 +1598,46 @@
       }
     ]
   ],
+  "cea74ed15d033de9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ran ", ["count"], " heavy command"],
+        "other": ["Ran ", ["count"], " heavy commands"]
+      }
+    ]
+  ],
+  "fe59759cc2b64a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to run ", ["count"], " heavy command"],
+        "other": ["Tried to run ", ["count"], " heavy commands"]
+      }
+    ]
+  ],
+  "497c5b7a3c416f87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Checked heavy queue status ", ["count"], " time"],
+        "other": ["Checked heavy queue status ", ["count"], " times"]
+      }
+    ]
+  ],
+  "8998ecbd2c97e5f4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to check heavy queue status ", ["count"], " time"],
+        "other": ["Tried to check heavy queue status ", ["count"], " times"]
+      }
+    ]
+  ],
   "7a33b77a76b6f518": [
     [
       "count",
@@ -4551,6 +4591,34 @@
       }
     ]
   ],
+  "bf42fa68d9578709": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Ran a heavy command",
+        "declined": "Declined to run a heavy command",
+        "failed": "Failed to run a heavy command",
+        "inProgress": "Running a heavy command",
+        "other": "Running a heavy command",
+        "stopped": "Stopped running a heavy command"
+      }
+    ]
+  ],
+  "84050cef3aca83e1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Checked heavy queue status",
+        "declined": "Declined to check heavy queue status",
+        "failed": "Failed to check heavy queue status",
+        "inProgress": "Checking heavy queue status",
+        "other": "Checking heavy queue status",
+        "stopped": "Stopped checking heavy queue status"
+      }
+    ]
+  ],
   "a259d688b1eb38fe": [
     [
       "status",
@@ -5738,6 +5806,8 @@
   "19b48fcc52328f1a": "Interrupt a T3 thread",
   "c2df5bdda884d8bc": "Hand off thread to a git worktree",
   "d27ed5407327d529": "Get thread worktree status",
+  "bab1ed23b4d3cc76": "Run a heavy command",
+  "ba44c0a7e758bad0": "Check heavy queue status",
   "fc504215ae399b8d": "Get preview browser status",
   "daaf231245542f3e": "Open a page in the preview browser",
   "5776b3425f054285": "Navigate the preview browser",
@@ -17216,6 +17286,40 @@
   "6a328224de0502b9": "default",
   "3a6db4ed8fb7bb53": "Search fonts…",
   "ea08337bcadd35b4": "No fonts found.",
+  "4778e34c4b2d7ef1": "T3 CLI",
+  "45773d75674b857e": "T3 MCP",
+  "88c9b60c5ca09981": "External",
+  "afeac8d87ee5155d": [["title"], " · ", ["environmentLabel"]],
+  "2a3e38fb6f704b63": "Runs full test suites, typechecks, builds, and installs one at a time across sessions using the shared lock. Keep git push and other light commands outside the heavy queue so they do not wait behind long jobs.",
+  "3c2c19262f3ca117": "Could not load heavy queue status",
+  "65590391cb0c064a": "Checking queue status…",
+  "0bd84d799e5b3900": ["PID ", ["pid"]],
+  "11fa54fea9d81885": ["Started ", ["time"]],
+  "b413485dc9897694": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " waiting job"],
+        "other": [["count"], " waiting jobs"]
+      }
+    ]
+  ],
+  "b696afc0d6c55904": ["Queued ", ["time"]],
+  "58da41198bd97a8e": [
+    "Lock file:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "647f470d338bf319": "Current holder",
+  "1a2708d1c89a120a": "Lock is held by another process.",
   "7649181bd2173f19": "Automatic",
   "544ddd6425cac3af": [["provider"], " (unavailable)"],
   "e99c801228d79ec2": "Implement makes a change, has agents review it, and opens a pull request. Start it with /implement or $implement in the composer.",
@@ -17878,6 +17982,7 @@
   "ce4b1c4e4173581a": "Repository layout",
   "0d2a1c0a0a70b2dd": "Could not load the repository layout",
   "9d9d9abca623792c": "Could not save the repository layout",
+  "a011285dffe69cb0": "Could not convert to container layout",
   "309f9fdf692bda7e": "Turn on Worktree workflow tools for this environment to use these settings.",
   "747d79b3b558402a": "Needs a Git repository.",
   "eeee20135c5b5a94": "Needs the main checkout in a folder named main.",
@@ -17886,15 +17991,92 @@
   "85be638abaf9451a": "t3.json beside the main checkout has comments or trailing commas, so these settings can't be saved.",
   "387feb9ffb5b7ebf": "t3.json beside the main checkout can't be read, so these settings can't be saved.",
   "e6f3cd3f1d1b6557": "t3.json beside the main checkout is a symbolic link, so these settings can't be saved.",
+  "b6eba8e524d9c64e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Repaired ", ["count"], " linked worktree."],
+        "other": ["Repaired ", ["count"], " linked worktrees."]
+      }
+    ]
+  ],
   "725e73b6bb8fca56": "New worktrees go in a worktrees folder beside the main checkout, on branches that start with the prefix below. The main checkout gets the same branch without the prefix, tracking it.",
   "ef8b20c1da601d9f": "Imported from the .wt file beside the main checkout.",
   "02943398a1df39de": "Use the container layout",
+  "75db33dff11852e9": "Moves this checkout into a main folder, creates a sibling worktrees folder and t3.json, repairs linked worktrees, and updates the project path.",
   "3bca9688718b5015": "Worktree branch prefix",
   "ef40786b478fa6fb": "Worktree branches start with this, such as wt/add-search. Leave empty for wt.",
   "05d164424920a101": "GitHub project board",
   "129f63b919e1a00f": "The board for this repository's issues, as owner/number, such as octo-org/5. Leave empty for none.",
   "1c6ec2910cd4fc23": "Saved in t3.json beside the main checkout, outside the repository.",
+  "4264fb1ab56db651": [
+    "Moved repository to",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "d8cd0ae1a2919b11": [
+    "Claude Code's per-project folder (memory and sessions) is still keyed to the old path",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ", so move it if you want to keep that history under the new path."
+  ],
+  "d8bd2423afa95f11": "Convert…",
   "8c6833052682e9bf": "This connection cannot change repository settings.",
+  "ef9145f9d697a91d": "Convert to container layout?",
+  "d7a9ade26276ed0c": [
+    "This moves",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "into",
+    " ",
+    {
+      "t": "code",
+      "i": 3,
+      "c": {
+        "i": 4,
+        "v": "v"
+      }
+    },
+    ", creates sibling ",
+    {
+      "t": "code",
+      "i": 5,
+      "c": "worktrees/"
+    },
+    " and",
+    " ",
+    {
+      "t": "code",
+      "i": 6,
+      "c": "t3.json"
+    },
+    ", repairs linked worktrees, and updates this project's path in T3 Code. Every worktree must be clean with no running threads, and you should close editors, terminals, and dev servers open on the old path first."
+  ],
+  "3a87f8c40f3b8065": "Convert",
   "7802c1a28d81ded4": "This provider is not available on this environment.",
   "ac497701853768ee": [["provider"], " is turned off."],
   "200ff55eaf23c2f1": [["provider"], " is unavailable."],
@@ -21039,7 +21221,7 @@
   "625f25278bc683ba": "Chosen environment (unavailable)",
   "e69e34d4f44d4136": "Built-in",
   "ebc22f728cf4c02e": "Worktree workflow",
-  "7bddfddcf1ad3dd4": "Role-based agent routing, built-in workflows including Coordinate, the container worktree layout, PR outcomes on the Usage page, and the Implement and /herd-review actions. Off keeps the standard behavior.",
+  "d029c1220d820f56": "Role-based agent routing, built-in workflows including Coordinate, the container worktree layout, the shared heavy-job queue, PR outcomes on the Usage page, and the Implement and /herd-review actions. Off keeps the standard behavior.",
   "6f8581c081cc2162": "Worktree workflow tools",
   "cddc988a3dec56bf": "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
   "16c4d5f3c37666d0": "Reset new worktrees start from remote to default",
@@ -21241,6 +21423,8 @@
   "e97e1a4700bd2124": "playbook skill pull request diff review herd-review reviewers triage instructions",
   "36373905fc3b64bb": "Coordinate",
   "5cd57caba24fca61": "coordinate workflow pull requests batch concurrency fix rounds composer",
+  "8c94b1bae9a4fd5a": "Heavy queue",
+  "c1e825894abee582": "heavy jobs queue lock status wt heavy t3 run tests typecheck build",
   "cac7d70a0cd22347": "hide fold running monitoring threads inbox sidebar shelf",
   "743dda5e37bdd614": "beta folders project tree classic sidebar",
   "43eeee8c6cc810b8": "beta boring sidebar folder rows multiline branch pull request details",
@@ -21306,6 +21490,8 @@
   "67470327cb21eb7f": "new worktrees start remote origin latest fetched branch local",
   "ceabe1a300ce8223": "Container layout",
   "b17567b6bdd21348": "main checkout worktrees folder branch prefix wt t3.json project board",
+  "cfd8d819370f3f62": "Convert to container layout",
+  "df91f834b3987348": "migrate main worktrees folder container layout t3.json",
   "00c6864b8b2efc98": "Add project starts in",
   "c7b97f0636ba5228": "base directory folder browser path home",
   "3328b44c964ef58d": "ghq clone destination host owner repository root layout",

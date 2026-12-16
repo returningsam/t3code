@@ -597,6 +597,15 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
   },
   {
+    id: "heavy-queue",
+    title: msg("Heavy queue"),
+    to: "/settings/labs",
+    searchTerms: [msg("heavy jobs queue lock status wt heavy t3 run tests typecheck build")],
+    environmentOnly: true,
+    worktreeWorkflowOnly: true,
+    scope: "environment-defaults",
+  },
+  {
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",
@@ -1046,6 +1055,15 @@ const SETTINGS_SEARCH_ITEMS = [
     worktreeWorkflowOnly: true,
     scope: "project",
     searchTerms: [msg("main checkout worktrees folder branch prefix wt t3.json project board")],
+  },
+  {
+    id: "convert-container-layout",
+    targetId: "project-container-layout",
+    title: msg("Convert to container layout"),
+    to: "/settings/labs",
+    worktreeWorkflowOnly: true,
+    scope: "project",
+    searchTerms: [msg("migrate main worktrees folder container layout t3.json")],
   },
   {
     id: "add-project-starts-in",

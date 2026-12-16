@@ -14,16 +14,21 @@ playbook into the repo or add T3 Code config to it, and leave such files unstage
 
 ## Heavy jobs
 
-Run \`command -v wt\` once. When it finds \`wt\`, run heavy work through \`wt heavy --\`, which
-queues heavy jobs from every session on this machine so they run one at a time. Heavy work is
-the verification command, any full test, check, lint, or build, and the push, since push hooks
-often run the tests. A targeted run of one or two test files can skip it. Wrap a command that
-has \`&&\` or \`;\` whole, as \`wt heavy -- zsh -c '<command>'\`, or only its first part waits.
-Never wrap a dev server, since it would hold the queue until it stops. The wait can outlast a
-command timeout, so run it in the background and wait for it to finish. If it times out while
-waiting, run it again through \`wt heavy\`, never without it.
+Queue heavy work so heavy jobs from every session on this machine run one at a time. Heavy work
+is the verification command and any full test suite, typecheck, lint, build, or install. Keep
+\`git push\`, targeted runs of one or two test files, and other light commands outside the heavy
+queue so they don't sit behind long-running jobs. Never wrap a dev server, since it holds the
+queue until it stops.
 
-When \`wt\` isn't installed, run the same commands directly.
+T3 Code's heavy queue and \`wt heavy\` share the same lock. Use \`t3_heavy_run\` when the MCP tool
+is available; otherwise run \`t3 run --queue heavy -- <command>\` when \`command -v t3\` finds
+\`t3\`, or \`wt heavy -- <command>\` when \`command -v wt\` finds \`wt\`. Wrap a shell command that
+has \`&&\` or \`;\` whole, as \`t3 run --queue heavy -- sh -c '<command>'\` or
+\`wt heavy -- zsh -c '<command>'\`, or only its first part waits. The wait can outlast a command
+timeout, so run it in the background and wait for it to finish. If it times out while waiting,
+run it again through the heavy queue, never without it.
+
+When none of \`t3_heavy_run\`, \`t3\`, or \`wt\` is available, run the same commands directly.
 
 ## 1. Resolve the target
 
@@ -201,8 +206,9 @@ forge. Offer to apply all confirmed findings, a subset, or nothing.
 
 Only enter this step after the user approves findings in triage.
 
-Apply only what the user approved. Then re-run the repo's verification command, through
-\`wt heavy --\` when \`wt\` is installed, and report the actual output.
+Apply only what the user approved. Then re-run the repo's verification command through the
+heavy queue (\`t3_heavy_run\`, \`t3 run --queue heavy --\`, or \`wt heavy --\` when available) and
+report the actual output.
 
 Commit only if the user explicitly asks, and then as one new commit. Never amend, rebase, or
 reset committed work. Post PR line comments or a PR review only if the user explicitly

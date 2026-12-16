@@ -16,16 +16,21 @@ shows them.
 
 ## Heavy jobs
 
-Run \`command -v wt\` once. When it finds \`wt\`, run heavy work through \`wt heavy --\`, which
-queues heavy jobs from every session on this machine so they run one at a time. Heavy work is
-the verification command, any full test, check, lint, or build, and the push, since push hooks
-often run the tests. A targeted run of one or two test files can skip it. Wrap a command that
-has \`&&\` or \`;\` whole, as \`wt heavy -- zsh -c '<command>'\`, or only its first part waits.
-Never wrap a dev server, since it would hold the queue until it stops. The wait can outlast a
-command timeout, so run it in the background and wait for it to finish. If it times out while
-waiting, run it again through \`wt heavy\`, never without it.
+Queue heavy work so heavy jobs from every session on this machine run one at a time. Heavy work
+is the verification command and any full test suite, typecheck, lint, build, or install. Keep
+\`git push\`, targeted runs of one or two test files, and other light commands outside the heavy
+queue so they don't sit behind long-running jobs. Never wrap a dev server, since it holds the
+queue until it stops.
 
-When \`wt\` isn't installed, run the same commands directly.
+T3 Code's heavy queue and \`wt heavy\` share the same lock. Use \`t3_heavy_run\` when the MCP tool
+is available; otherwise run \`t3 run --queue heavy -- <command>\` when \`command -v t3\` finds
+\`t3\`, or \`wt heavy -- <command>\` when \`command -v wt\` finds \`wt\`. Wrap a shell command that
+has \`&&\` or \`;\` whole, as \`t3 run --queue heavy -- sh -c '<command>'\` or
+\`wt heavy -- zsh -c '<command>'\`, or only its first part waits. The wait can outlast a command
+timeout, so run it in the background and wait for it to finish. If it times out while waiting,
+run it again through the heavy queue, never without it.
+
+When none of \`t3_heavy_run\`, \`t3\`, or \`wt\` is available, run the same commands directly.
 
 ## 1. Understand the task
 
@@ -85,8 +90,8 @@ a \`target\` would override it. If \`delegate_task\` rejects the routing role, c
 without \`routingRole\` and say so in the report. If \`delegate_task\` is missing, implement the
 change yourself by the same instructions and say so in the report.
 
-The \`task\` is these instructions with the placeholders filled in. Drop the \`wt heavy\` bullet
-when \`wt\` isn't installed.
+The \`task\` is these instructions with the placeholders filled in. Drop the heavy-queue bullet
+when none of \`t3_heavy_run\`, \`t3\`, or \`wt\` is available.
 
 \`\`\`
 You implement one change in an existing git worktree. \`cd <worktree path>\` first and confirm
@@ -110,11 +115,13 @@ Verification command: <the command>
 - Run the verification command until it passes, then commit on the current branch. Follow the
   repo's commit message convention; with none, use a plain imperative subject saying what
   changed and where. No Co-Authored-By trailer.
-- Run the verification command, and any other full test, check, or build, through
-  \`wt heavy --\`, which queues heavy jobs so they run one at a time. Wrap a command with \`&&\`
-  or \`;\` whole, as \`wt heavy -- zsh -c '<command>'\`. A targeted run of one or two test files
-  can skip it. The wait can outlast a command timeout, so run it in the background and wait
-  for it. If it times out while waiting, run it again through \`wt heavy\`, never without it.
+- Run the verification command, and any other full test, check, lint, build, or install, through
+  the shared heavy queue (\`t3_heavy_run\` when available, else \`t3 run --queue heavy --\` or
+  \`wt heavy --\`), so heavy jobs run one at a time. Wrap a shell command with \`&&\` or \`;\` whole,
+  as \`t3 run --queue heavy -- sh -c '<command>'\` or \`wt heavy -- zsh -c '<command>'\`. Keep
+  targeted runs of one or two test files and other light commands outside the heavy queue. The
+  wait can outlast a command timeout, so run it in the background and wait for it. If it times
+  out while waiting, run it again through the heavy queue, never without it.
 
 Stop without committing and report why when no real defect matches the report, when the code
 already does what was asked or contradicts what the issue assumes, when the diff grows into a
@@ -243,14 +250,13 @@ If the branch still has a temporary name from T3 Code, such as \`wt/1a2b3c4d\` o
 (\`git branch -r --sort=-committerdate | head -20\`). That's usually \`<type>/<slug>\` or
 \`<type>/i<issue>-<slug>\`, where the type (\`fix\`, \`feat\`, \`chore\`, ...) matches the work.
 
-When \`wt\` is installed, push first with \`wt heavy -- git push -u origin HEAD\`, so tests that
-push hooks run queue with other heavy jobs. When it isn't, don't run \`git push\`, and let
-\`pull_request_create\` push, since it runs T3 Code's push approval. Then open the PR with T3
-Code's \`pull_request_create\` tool, passing the base, which also links the PR to this thread.
-When the tool is missing, push with \`git push -u origin HEAD\` (through \`wt heavy --\` when
-\`wt\` is installed), use \`gh pr create --head <branch> --base <base>\` or the forge's
-equivalent, then link the PR with \`link_pull_request\`. On GitHub, assign the PR to the
-user with \`gh pr edit <url> --add-assignee @me\`. On another forge, assign it when its CLI can.
+Don't run \`git push\` through the heavy queue, so pushing doesn't sit behind long-running jobs.
+Let \`pull_request_create\` push, since it runs T3 Code's push approval, and open the PR with the
+base, which also links the PR to this thread. When \`pull_request_create\` is missing, push
+directly with \`git push -u origin HEAD\`, use \`gh pr create --head <branch> --base <base>\` or
+the forge's equivalent, then link the PR with \`link_pull_request\`. On GitHub, assign the PR to
+the user with \`gh pr edit <url> --add-assignee @me\`. On another forge, assign it when its CLI
+can.
 
 The repo's own PR rules (its agent rules files, contributing guide, and PR template) win.
 Where they say nothing:

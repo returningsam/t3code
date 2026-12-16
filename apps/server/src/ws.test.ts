@@ -199,6 +199,7 @@ import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as PrOutcomes from "./prOutcomes/PrOutcomes.ts";
+import * as HeavyQueueService from "./heavyQueue/HeavyQueueService.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
@@ -1698,6 +1699,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ThreadSearch.ThreadSearch)({}),
   Layer.mock(UsageService.UsageService)({}),
   Layer.mock(PrOutcomes.PrOutcomes)({}),
+  Layer.mock(HeavyQueueService.HeavyQueueService)({}),
   Layer.mock(VcsProvisioningService.VcsProvisioningService)({}),
   Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({}),
   Layer.mock(WorkspaceEntries.WorkspaceEntries)({}),
@@ -6944,5 +6946,65 @@ it.effect("vcs.refreshStatus omits the full status payload when omitResult is tr
       { cwd: "/repo", localOnly: false },
       { cwd: "/repo", localOnly: true },
     ]);
+  }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+const heavyQueueStatusRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      typeof WS_METHODS.workspaceHeavyQueueStatus
+    > => tag !== WS_METHODS.workspaceHeavyQueueStatus,
+  ),
+);
+
+it.effect("workspace.heavyQueueStatus refuses when worktreeWorkflowEnabled is off", () =>
+  Effect.gen(function* () {
+    const scopes = [AuthOrchestrationReadScope];
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      HeavyQueueService.layer.pipe(
+        Layer.provide(ServerSettings.layerTest({ worktreeWorkflowEnabled: false })),
+        Layer.provide(
+          ServerConfigModule.layerTest(process.cwd(), { prefix: "t3-ws-heavy-off-" }).pipe(
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
+      ),
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+      Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+    );
+    const client = yield* RpcTest.makeClient(heavyQueueStatusRpcs).pipe(
+      Effect.provide(
+        layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("heavy-queue-off-test"),
+            subject: "heavy-queue-off-test",
+            method: "browser-session-cookie",
+            scopes,
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+      ),
+    );
+
+    const err = yield* client[WS_METHODS.workspaceHeavyQueueStatus]({}).pipe(Effect.flip);
+    assert.equal(err._tag, "HeavyQueueError");
+    if (err._tag === "HeavyQueueError") {
+      assert.equal(err.operation, "status");
+      assert.include(err.detail, "Worktree workflow tools are off");
+    }
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );

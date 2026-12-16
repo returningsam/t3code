@@ -225,6 +225,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.workspaceApproveLayoutCommands]: "workspace",
   [WS_METHODS.workspaceContainerLayout]: "workspace",
   [WS_METHODS.workspaceUpdateContainerLayout]: "workspace",
+  [WS_METHODS.workspaceConvertToContainerLayout]: "workspace",
+  [WS_METHODS.workspaceHeavyQueueStatus]: "workspace",
   [WS_METHODS.filesystemGetMetadata]: "workspace",
   [WS_METHODS.agentSessionsScan]: "workspace",
   [WS_METHODS.agentSessionsImport]: "workspace",

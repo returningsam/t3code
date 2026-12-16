@@ -251,7 +251,12 @@ describe("searchSettings", () => {
       )
       .map((item) => item.id);
 
-    expect(blockedInAllScope).toEqual(["worktree-fast-checkout", "container-layout"]);
+    expect(blockedInAllScope).toEqual([
+      "worktree-fast-checkout",
+      "container-layout",
+      "convert-container-layout",
+    ]);
+    expect(labsItems.map((item) => item.id)).toContain("heavy-queue");
   });
 
   it("opens commit and pull request writing targets from project and checkout scopes", () => {

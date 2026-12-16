@@ -1469,6 +1469,46 @@
       }
     ]
   ],
+  "cea74ed15d033de9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ran ", ["count"], " heavy command"],
+        "other": ["Ran ", ["count"], " heavy commands"]
+      }
+    ]
+  ],
+  "fe59759cc2b64a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to run ", ["count"], " heavy command"],
+        "other": ["Tried to run ", ["count"], " heavy commands"]
+      }
+    ]
+  ],
+  "497c5b7a3c416f87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Checked heavy queue status ", ["count"], " time"],
+        "other": ["Checked heavy queue status ", ["count"], " times"]
+      }
+    ]
+  ],
+  "8998ecbd2c97e5f4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to check heavy queue status ", ["count"], " time"],
+        "other": ["Tried to check heavy queue status ", ["count"], " times"]
+      }
+    ]
+  ],
   "7a33b77a76b6f518": [
     [
       "count",
@@ -4236,6 +4276,34 @@
       }
     ]
   ],
+  "bf42fa68d9578709": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Ran a heavy command",
+        "declined": "Declined to run a heavy command",
+        "failed": "Failed to run a heavy command",
+        "inProgress": "Running a heavy command",
+        "other": "Running a heavy command",
+        "stopped": "Stopped running a heavy command"
+      }
+    ]
+  ],
+  "84050cef3aca83e1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Checked heavy queue status",
+        "declined": "Declined to check heavy queue status",
+        "failed": "Failed to check heavy queue status",
+        "inProgress": "Checking heavy queue status",
+        "other": "Checking heavy queue status",
+        "stopped": "Stopped checking heavy queue status"
+      }
+    ]
+  ],
   "a259d688b1eb38fe": [
     [
       "status",
@@ -5418,6 +5486,8 @@
   "19b48fcc52328f1a": "T3 스레드 중단",
   "c2df5bdda884d8bc": "git 워크트리로 스레드 넘기기",
   "d27ed5407327d529": "스레드 워크트리 상태 가져오기",
+  "bab1ed23b4d3cc76": "Run a heavy command",
+  "ba44c0a7e758bad0": "Check heavy queue status",
   "fc504215ae399b8d": "미리 보기 브라우저 상태 가져오기",
   "daaf231245542f3e": "미리 보기 브라우저에서 페이지 열기",
   "5776b3425f054285": "미리 보기 브라우저 탐색",
@@ -16464,6 +16534,40 @@
   "6a328224de0502b9": "기본값",
   "3a6db4ed8fb7bb53": "글꼴 검색…",
   "ea08337bcadd35b4": "글꼴이 없습니다.",
+  "4778e34c4b2d7ef1": "T3 CLI",
+  "45773d75674b857e": "T3 MCP",
+  "88c9b60c5ca09981": "External",
+  "afeac8d87ee5155d": [["title"], " · ", ["environmentLabel"]],
+  "2a3e38fb6f704b63": "Runs full test suites, typechecks, builds, and installs one at a time across sessions using the shared lock. Keep git push and other light commands outside the heavy queue so they do not wait behind long jobs.",
+  "3c2c19262f3ca117": "Could not load heavy queue status",
+  "65590391cb0c064a": "Checking queue status…",
+  "0bd84d799e5b3900": ["PID ", ["pid"]],
+  "11fa54fea9d81885": ["Started ", ["time"]],
+  "b413485dc9897694": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " waiting job"],
+        "other": [["count"], " waiting jobs"]
+      }
+    ]
+  ],
+  "b696afc0d6c55904": ["Queued ", ["time"]],
+  "58da41198bd97a8e": [
+    "Lock file:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "647f470d338bf319": "Current holder",
+  "1a2708d1c89a120a": "Lock is held by another process.",
   "7649181bd2173f19": "자동",
   "544ddd6425cac3af": [["provider"], " (사용 불가)"],
   "e99c801228d79ec2": "Implement는 변경 사항을 만들고 에이전트에게 리뷰를 맡긴 뒤 풀 리퀘스트를 엽니다. 입력창에서 /implement 또는 $implement로 시작하세요.",
@@ -17127,6 +17231,7 @@
   "ce4b1c4e4173581a": "저장소 레이아웃",
   "0d2a1c0a0a70b2dd": "저장소 레이아웃을 불러올 수 없습니다",
   "9d9d9abca623792c": "저장소 레이아웃을 저장할 수 없습니다",
+  "a011285dffe69cb0": "Could not convert to container layout",
   "309f9fdf692bda7e": "이 설정을 사용하려면 이 환경에서 워크트리 워크플로 도구를 켜세요.",
   "747d79b3b558402a": "Git 저장소가 필요합니다.",
   "eeee20135c5b5a94": "기본 체크아웃이 main이라는 폴더에 있어야 합니다.",
@@ -17135,15 +17240,92 @@
   "85be638abaf9451a": "기본 체크아웃 옆의 t3.json에 주석이나 후행 쉼표가 있어 이 설정을 저장할 수 없습니다.",
   "387feb9ffb5b7ebf": "기본 체크아웃 옆의 t3.json을 읽을 수 없어 이 설정을 저장할 수 없습니다.",
   "e6f3cd3f1d1b6557": "기본 체크아웃 옆의 t3.json이 심볼릭 링크여서 이 설정을 저장할 수 없습니다.",
+  "b6eba8e524d9c64e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Repaired ", ["count"], " linked worktree."],
+        "other": ["Repaired ", ["count"], " linked worktrees."]
+      }
+    ]
+  ],
   "725e73b6bb8fca56": "새 워크트리는 기본 체크아웃 옆의 worktrees 폴더에 만들어지며, 아래 접두사로 시작하는 브랜치를 사용합니다. 기본 체크아웃에는 접두사 없는 같은 이름의 브랜치가 생기고 그 브랜치를 추적합니다.",
   "ef8b20c1da601d9f": "기본 체크아웃 옆의 .wt 파일에서 가져왔습니다.",
   "02943398a1df39de": "컨테이너 레이아웃 사용",
+  "75db33dff11852e9": "Moves this checkout into a main folder, creates a sibling worktrees folder and t3.json, repairs linked worktrees, and updates the project path.",
   "3bca9688718b5015": "워크트리 브랜치 접두사",
   "ef40786b478fa6fb": "워크트리 브랜치는 이것으로 시작합니다(예: wt/add-search). 비워 두면 wt를 사용합니다.",
   "05d164424920a101": "GitHub 프로젝트 보드",
   "129f63b919e1a00f": "이 저장소의 이슈용 보드로, owner/number 형식으로 입력합니다(예: octo-org/5). 비워 두면 없음입니다.",
   "1c6ec2910cd4fc23": "기본 체크아웃 옆의 t3.json에 저장되며, 저장소 밖에 있습니다.",
+  "4264fb1ab56db651": [
+    "Moved repository to",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "d8cd0ae1a2919b11": [
+    "Claude Code's per-project folder (memory and sessions) is still keyed to the old path",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ", so move it if you want to keep that history under the new path."
+  ],
+  "d8bd2423afa95f11": "Convert…",
   "8c6833052682e9bf": "이 연결에서는 저장소 설정을 변경할 수 없습니다.",
+  "ef9145f9d697a91d": "Convert to container layout?",
+  "d7a9ade26276ed0c": [
+    "This moves",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "into",
+    " ",
+    {
+      "t": "code",
+      "i": 3,
+      "c": {
+        "i": 4,
+        "v": "v"
+      }
+    },
+    ", creates sibling ",
+    {
+      "t": "code",
+      "i": 5,
+      "c": "worktrees/"
+    },
+    " and",
+    " ",
+    {
+      "t": "code",
+      "i": 6,
+      "c": "t3.json"
+    },
+    ", repairs linked worktrees, and updates this project's path in T3 Code. Every worktree must be clean with no running threads, and you should close editors, terminals, and dev servers open on the old path first."
+  ],
+  "3a87f8c40f3b8065": "Convert",
   "7802c1a28d81ded4": "이 환경에서는 이 제공자를 사용할 수 없습니다.",
   "ac497701853768ee": [["provider"], "이(가) 꺼져 있습니다."],
   "200ff55eaf23c2f1": [["provider"], "을(를) 사용할 수 없습니다."],
@@ -20237,7 +20419,7 @@
   "625f25278bc683ba": "선택한 환경(사용할 수 없음)",
   "e69e34d4f44d4136": "기본 제공",
   "ebc22f728cf4c02e": "워크트리 워크플로",
-  "7bddfddcf1ad3dd4": "Role-based agent routing, built-in workflows including Coordinate, the container worktree layout, PR outcomes on the Usage page, and the Implement and /herd-review actions. Off keeps the standard behavior.",
+  "d029c1220d820f56": "Role-based agent routing, built-in workflows including Coordinate, the container worktree layout, the shared heavy-job queue, PR outcomes on the Usage page, and the Implement and /herd-review actions. Off keeps the standard behavior.",
   "6f8581c081cc2162": "워크트리 워크플로 도구",
   "cddc988a3dec56bf": "기준 브랜치가 추적하는 원격 브랜치의 최신 커밋을 사용하며, 이름이 달라도 마찬가지입니다. 그렇지 않으면 origin의 같은 이름 브랜치를 사용합니다. 해당 원격 브랜치가 없으면 로컬 브랜치를 사용합니다.",
   "16c4d5f3c37666d0": "새 워크트리를 원격에서 시작 기본값으로 재설정",
@@ -20443,6 +20625,8 @@
   "e97e1a4700bd2124": "플레이북 스킬 풀 리퀘스트 diff 리뷰 herd-review 리뷰어 분류 트리아지 지침 review",
   "36373905fc3b64bb": "Coordinate",
   "5cd57caba24fca61": "coordinate workflow pull requests batch concurrency fix rounds composer",
+  "8c94b1bae9a4fd5a": "Heavy queue",
+  "c1e825894abee582": "heavy jobs queue lock status wt heavy t3 run tests typecheck build",
   "cac7d70a0cd22347": "숨기기 접기 실행 중 모니터링 스레드 인박스 사이드바 선반 작업 중",
   "743dda5e37bdd614": "베타 폴더 프로젝트 트리 클래식 사이드바",
   "43eeee8c6cc810b8": "베타 단순 사이드바 폴더 행 여러 줄 브랜치 풀 리퀘스트 세부 정보",
@@ -20508,6 +20692,8 @@
   "67470327cb21eb7f": "새 워크트리 원격 시작 origin 최신 가져온 브랜치 로컬",
   "ceabe1a300ce8223": "컨테이너 레이아웃",
   "b17567b6bdd21348": "기본 체크아웃 worktrees 폴더 브랜치 접두사 wt t3.json 프로젝트 보드 main checkout folder branch prefix project board",
+  "cfd8d819370f3f62": "Convert to container layout",
+  "df91f834b3987348": "migrate main worktrees folder container layout t3.json",
   "00c6864b8b2efc98": "프로젝트 추가 시작 위치",
   "c7b97f0636ba5228": "기본 디렉터리 폴더 탐색기 경로 홈",
   "3328b44c964ef58d": "ghq 복제 대상 호스트 소유자 저장소 루트 레이아웃",
