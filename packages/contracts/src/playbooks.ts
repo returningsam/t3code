@@ -105,9 +105,9 @@ export const PlaybookSettingsPatch = Schema.Struct({
 });
 export type PlaybookSettingsPatch = typeof PlaybookSettingsPatch.Type;
 
-/** Whether this server lets a thread start Implement. */
+/** Whether this server lets a thread start Implement: the Labs worktree workflow and its own switch. */
 export const implementAvailable = (settings: ServerSettings): boolean =>
-  settings.playbooks.implement.enabled;
+  settings.worktreeWorkflowEnabled && settings.playbooks.implement.enabled;
 
 export const ServerPreparePlaybookInput = Schema.Struct({
   playbook: PlaybookId,

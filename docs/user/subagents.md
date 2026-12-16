@@ -47,8 +47,8 @@ Implement is a skill built into T3 Code. It takes an issue or a change you descr
 
 Start it in a new thread that runs in a worktree. Pick **Implement** from the `/` or `$` menu in the composer. It adds a line that links the playbook. Describe the change or paste an issue link after it, then send. In the project's main checkout, the agent stops and asks before editing anything.
 
-**Settings → Threads → Implement** controls it for each machine:
+Implement needs **Settings → Labs → Worktree workflow tools** turned on. Its settings sit under that switch, for each machine:
 
-- **Offer Implement** adds it to the composer menus. It is on by default. When Implement is missing from the menus, check this setting on the thread's machine.
+- **Offer Implement** adds it to the composer menus. It is on by default. When Implement is missing from the menus, check this setting and the Labs switch on the thread's machine.
 - **Reviewers** sets how many reviews run, from one to five. An automatic reviewer gets its model from the routing roles above. To pin a reviewer, pick a provider and model for it.
 - **Playbook** holds the instructions the agent follows. Your edited copy is saved in the machine's T3 Code settings, never in the repository. Reset it to go back to the built-in text.

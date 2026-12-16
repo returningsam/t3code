@@ -41,6 +41,7 @@ it.effect("writes the playbook and its review settings once per content", () =>
     const path = yield* Path.Path;
     const config = yield* ServerConfig.ServerConfig;
     const settings = yield* ServerSettingsService;
+    yield* settings.updateSettings({ worktreeWorkflowEnabled: true });
 
     const first = yield* prepareAndRead;
     const again = yield* prepareAndRead;
@@ -85,8 +86,18 @@ it.effect("writes the playbook and its review settings once per content", () =>
 it.effect("refuses while Implement is turned off", () =>
   Effect.gen(function* () {
     yield* (yield* ServerSettingsService).updateSettings({
+      worktreeWorkflowEnabled: true,
       playbooks: { implement: { enabled: false } },
     });
+    const error = yield* (yield* PlaybookService.PlaybookService)
+      .prepare({ playbook: "implement" })
+      .pipe(Effect.flip);
+    assert.equal(error.reason, "disabled");
+  }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect("refuses while the Labs worktree workflow is off", () =>
+  Effect.gen(function* () {
     const error = yield* (yield* PlaybookService.PlaybookService)
       .prepare({ playbook: "implement" })
       .pipe(Effect.flip);

@@ -6,10 +6,11 @@ import { serverEnvironment } from "./server";
 
 type PlaybookServerConfig = Pick<ServerConfig, "environment" | "settings">;
 
-/** Whether a machine shows its playbook settings. */
+/** Whether a machine shows its playbook settings: it serves playbooks and has the Labs worktree workflow on. */
 export const playbookSettingsAvailable = (
   config: PlaybookServerConfig | null | undefined,
-): config is PlaybookServerConfig => config?.environment.capabilities.playbooks === true;
+): config is PlaybookServerConfig =>
+  config?.environment.capabilities.playbooks === true && config.settings.worktreeWorkflowEnabled;
 
 /** Whether the composer offers Implement on a machine. */
 const implementOffered = (config: PlaybookServerConfig | null | undefined): boolean =>
