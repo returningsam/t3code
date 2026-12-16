@@ -573,6 +573,16 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
   },
   {
+    id: "review",
+    title: msg("Review"),
+    to: "/settings/labs",
+    searchTerms: [msg("playbook skill pull request diff review reviewers triage instructions")],
+    environmentOnly: true,
+    playbooksOnly: true,
+    worktreeWorkflowOnly: true,
+    scope: "environment-defaults",
+  },
+  {
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",

@@ -1,25 +1,20 @@
 import {
-  AuthOrchestrationOperateScope,
   AUTOMATIC_PLAYBOOK_REVIEWER,
   isManagedSettingPath,
-  MAX_PLAYBOOK_INSTRUCTIONS_LENGTH,
   MAX_PLAYBOOK_REVIEWERS,
   type PlaybookReviewer,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { PLAYBOOKS } from "@t3tools/playbooks/registry";
 import { useGT } from "gt-react";
-import { useState } from "react";
 
 import { useEnvironmentProviders } from "../../state/environments";
 import { playbookSettingsAvailable } from "../../state/playbooks";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
-import { useEnvironmentsWithScope } from "../../state/session";
-import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
-import { Textarea } from "../ui/textarea";
 import { ChoiceSelect } from "./AgentRoutingSettings";
-import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
+import { PlaybookInstructionsRow } from "./PlaybookInstructionsRow";
+import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
 import {
@@ -29,7 +24,6 @@ import {
 } from "./useScopedSettings";
 
 const AUTOMATIC = "";
-const BUILT_IN_INSTRUCTIONS = PLAYBOOKS.implement.text;
 
 interface Choice {
   readonly value: string;
@@ -121,7 +115,7 @@ export function ImplementSettings() {
         serverScoped
         settingKeys={["playbooks"]}
         title={gt`Reviewers`}
-        description={gt`Independent reviews before the pull request opens. Automatic reviewers follow agent routing.`}
+        description={gt`Independent reviews for Implement and Review. Automatic reviewers follow agent routing.`}
         control={
           <ChoiceSelect
             items={REVIEWER_COUNTS}
@@ -191,8 +185,12 @@ export function ImplementSettings() {
       </SettingsRow>
       <PlaybookInstructionsRow
         key={targets.map((target) => target.environmentId).join(",")}
+        builtIn={PLAYBOOKS.implement.text}
         saved={playbooks.implement.instructions}
         writable={writable}
+        description={gt`The instructions Implement follows. The reviewer settings are added at the end.`}
+        resetAriaLabel={gt`Reset the Implement playbook to the built-in text`}
+        textareaAriaLabel={gt`Implement playbook`}
         onSave={(instructions, onFailed) =>
           updateSettings(
             { playbooks: { implement: { instructions } } },
@@ -201,70 +199,5 @@ export function ImplementSettings() {
         }
       />
     </SettingsSection>
-  );
-}
-
-function PlaybookInstructionsRow({
-  saved,
-  writable,
-  onSave,
-}: {
-  readonly saved: string | null;
-  readonly writable: boolean;
-  readonly onSave: (instructions: string | null, onFailed?: () => void) => void;
-}) {
-  const gt = useGT();
-  const { connectedEnvironments } = useSettingsScope();
-  const operators = useEnvironmentsWithScope(connectedEnvironments, AuthOrchestrationOperateScope);
-  // Custom text tells agents what to run, so the server also asks for operate scope to save it.
-  const editable =
-    writable && connectedEnvironments.every((target) => operators.has(target.environmentId));
-  // Null while the editor shows the saved text.
-  const [draft, setDraft] = useState<string | null>(null);
-  const text = draft ?? saved ?? BUILT_IN_INSTRUCTIONS;
-  const next = text.trim() === BUILT_IN_INSTRUCTIONS.trim() ? null : text;
-  return (
-    <SettingsRow
-      serverScoped
-      settingKeys={["playbooks"]}
-      title={gt`Playbook`}
-      description={gt`The instructions Implement follows. The reviewer settings are added at the end.`}
-      resetAction={
-        saved !== null || next !== null ? (
-          <SettingResetButton
-            ariaLabel={gt`Reset the Implement playbook to the built-in text`}
-            tooltip={gt`Reset to the built-in playbook`}
-            disabled={!writable}
-            onClick={() => {
-              setDraft(null);
-              if (saved !== null) onSave(null);
-            }}
-          />
-        ) : null
-      }
-      control={
-        <Button
-          size="xs"
-          disabled={!editable || next === saved || text.trim() === ""}
-          onClick={() => {
-            setDraft(null);
-            onSave(next, () => setDraft(text));
-          }}
-        >
-          {gt`Save`}
-        </Button>
-      }
-    >
-      <div className="mt-3 pb-3.5">
-        <Textarea
-          aria-label={gt`Implement playbook`}
-          value={text}
-          maxLength={MAX_PLAYBOOK_INSTRUCTIONS_LENGTH}
-          disabled={!editable}
-          spellCheck={false}
-          onChange={(event) => setDraft(event.target.value)}
-        />
-      </div>
-    </SettingsRow>
   );
 }

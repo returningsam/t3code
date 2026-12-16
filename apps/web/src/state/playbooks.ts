@@ -1,4 +1,9 @@
-import { type EnvironmentId, implementAvailable, type ServerConfig } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  playbookAvailable,
+  type PlaybookId,
+  type ServerConfig,
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import { environmentPresentations } from "./presentation";
@@ -12,15 +17,25 @@ export const playbookSettingsAvailable = (
 ): config is PlaybookServerConfig =>
   config?.environment.capabilities.playbooks === true && config.settings.worktreeWorkflowEnabled;
 
-/** Whether the composer offers Implement on a machine. */
-const implementOffered = (config: PlaybookServerConfig | null | undefined): boolean =>
-  playbookSettingsAvailable(config) && implementAvailable(config.settings);
+/** Whether the composer offers `playbook` on a machine. */
+const playbookOffered = (
+  config: PlaybookServerConfig | null | undefined,
+  playbook: PlaybookId,
+): boolean => playbookSettingsAvailable(config) && playbookAvailable(config.settings, playbook);
+
+const makePlaybookOfferedAtom = (playbook: PlaybookId) =>
+  Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        playbookOffered(
+          get(environmentPresentations.serverConfigsAtom).get(environmentId),
+          playbook,
+        ) && get(serverEnvironment.preparePlaybook.permissionAtom(environmentId)),
+    ).pipe(Atom.withLabel(`playbooks:${playbook}-offered:${environmentId}`)),
+  );
 
 /** Whether `environmentId` offers Implement and this client may start it there. */
-export const implementOfferedAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make(
-    (get) =>
-      implementOffered(get(environmentPresentations.serverConfigsAtom).get(environmentId)) &&
-      get(serverEnvironment.preparePlaybook.permissionAtom(environmentId)),
-  ).pipe(Atom.withLabel(`playbooks:implement-offered:${environmentId}`)),
-);
+export const implementOfferedAtom = makePlaybookOfferedAtom("implement");
+
+/** Whether `environmentId` offers Review and this client may start it there. */
+export const reviewOfferedAtom = makePlaybookOfferedAtom("review");

@@ -2425,8 +2425,10 @@ export function requiredScopesForServerSettingsPatch(
     ...(changesProviders ? [AuthProvidersManageScope] : []),
     ...(changesAccess ? [AuthAccessWriteScope] : []),
     // Saving a script is choosing a command for the host to run, wherever the patch carries it.
-    // Playbook text likewise instructs an agent that pushes and opens pull requests.
-    ...(carriesProjectScripts(patch) || typeof patch.playbooks?.implement?.instructions === "string"
+    // Playbook text likewise instructs agents that run commands, push, or open pull requests.
+    ...(carriesProjectScripts(patch) ||
+    typeof patch.playbooks?.implement?.instructions === "string" ||
+    typeof patch.playbooks?.review?.instructions === "string"
       ? [AuthOrchestrationOperateScope]
       : []),
   ];

@@ -7,6 +7,7 @@ import { useScratchProject } from "../../hooks/useScratchProject";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   type EnvironmentId,
+  PLAYBOOK_NAMES,
   type PlaybookId,
   type ProviderDriverKind,
   ProviderInstanceId,
@@ -404,15 +405,15 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
       });
       return;
     }
-    if (linkedPlaybook(getComposerDraft(draftId)?.prompt ?? "") !== null) {
+    const activePlaybook = linkedPlaybook(getComposerDraft(draftId)?.prompt ?? "");
+    if (activePlaybook !== null) {
+      const playbook = PLAYBOOK_NAMES[activePlaybook];
       toastManager.add({
         type: "warning",
         id: "load-balancing-playbook",
-        title: m(msg("Keep Implement on this machine")),
+        title: m(msg`Keep ${{ playbook }} on this machine`),
         description: m(
-          msg(
-            "Remove the Implement link before choosing automatic routing, then add Implement on the selected machine.",
-          ),
+          msg`Remove the ${{ playbook }} link before choosing automatic routing, then add ${{ playbook }} on the selected machine.`,
         ),
       });
       return;

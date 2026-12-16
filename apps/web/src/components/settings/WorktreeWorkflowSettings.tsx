@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 import { AgentRoutingSettings } from "./AgentRoutingSettings";
 import { ImplementSettings } from "./ImplementSettings";
 import { ProjectContainerLayoutSettings } from "./ProjectContainerLayoutSettings";
+import { ReviewSettings } from "./ReviewSettings";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -38,6 +39,7 @@ export function WorktreeWorkflowSettings() {
             <AgentRoutingSettings />
             <ProjectContainerLayoutSettings />
             <ImplementSettings />
+            <ReviewSettings />
           </div>
         ) : null}
       </SettingsRow>

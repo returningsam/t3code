@@ -10,6 +10,7 @@ const linkPatterns = (fileName: string) => {
 };
 const LINK_PATTERNS: Record<PlaybookId, ReturnType<typeof linkPatterns>> = {
   implement: linkPatterns(PLAYBOOKS.implement.fileName),
+  review: linkPatterns(PLAYBOOKS.review.fileName),
 };
 
 /** The playbook a draft follows while its message links that playbook's file. */

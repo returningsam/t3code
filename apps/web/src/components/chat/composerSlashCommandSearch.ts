@@ -1,3 +1,4 @@
+import { PLAYBOOKS } from "@t3tools/playbooks/registry";
 import {
   insertRankedSearchResult,
   normalizeSearchQuery,
@@ -48,7 +49,7 @@ function scoreSlashCommandItem(item: SlashSearchItem, query: string): number | n
     item.type === "slash-command"
       ? item.command.toLowerCase()
       : item.type === "playbook"
-        ? item.playbook
+        ? PLAYBOOKS[item.playbook].command.toLowerCase()
         : item.command.name.normalize("NFC").toLowerCase();
   const description = item.description.normalize("NFC").toLowerCase();
   const commandQuery = query.normalize("NFC");
@@ -111,7 +112,7 @@ export function searchSlashCommandItems(
           item.type === "slash-command"
             ? `0\u0000${item.command}`
             : item.type === "playbook"
-              ? `3\u0000${item.playbook}`
+              ? `3\u0000${PLAYBOOKS[item.playbook].command}`
               : item.type === "provider-slash-command"
                 ? `1\u0000${item.command.name}\u0000${item.provider}`
                 : `2\u0000${item.skill.name}\u0000${item.provider}`,

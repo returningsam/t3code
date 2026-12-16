@@ -33,11 +33,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("playbooks settin
 
       yield* service.updateSettings({ playbooks: { implement: { instructions: "# Mine" } } });
       yield* service.updateSettings({ playbooks: { implement: { enabled: false } } });
+      yield* service.updateSettings({
+        playbooks: { review: { enabled: false, instructions: "# My review" } },
+      });
       assert.deepEqual((yield* readFile).playbooks, {
         implement: { enabled: false, instructions: "# Mine" },
+        review: { enabled: false, instructions: "# My review" },
       });
       yield* service.updateSettings({
-        playbooks: { implement: { enabled: true, instructions: null } },
+        playbooks: {
+          implement: { enabled: true, instructions: null },
+          review: { enabled: true, instructions: null },
+        },
       });
       assert.notProperty(yield* readFile, "playbooks");
     }).pipe(Effect.provide(layerServerSettings())),
@@ -51,7 +58,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("playbooks settin
       yield* fs.writeFileString(
         config.settingsPath,
         JSON.stringify({
-          playbooks: { reviewers: [], implement: { enabled: false } },
+          playbooks: {
+            reviewers: [],
+            implement: { enabled: false },
+            review: { enabled: "nope", instructions: "   " },
+          },
           agentUsageLimitsVisible: true,
         }),
       );
@@ -59,6 +70,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("playbooks settin
       const settings = yield* service.getSettings;
       assert.lengthOf(settings.playbooks.reviewers, 3);
       assert.isFalse(settings.playbooks.implement.enabled);
+      assert.isTrue(settings.playbooks.review.enabled);
+      assert.isNull(settings.playbooks.review.instructions);
       assert.isTrue(settings.agentUsageLimitsVisible);
     }).pipe(Effect.provide(layerServerSettings())),
   );

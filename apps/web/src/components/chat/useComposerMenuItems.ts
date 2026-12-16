@@ -12,6 +12,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import type {
   EnvironmentId,
+  PlaybookId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -20,6 +21,7 @@ import type {
   ThreadId,
   ThreadPullRequestLink,
 } from "@t3tools/contracts";
+import { PLAYBOOKS } from "@t3tools/playbooks/registry";
 import {
   composerPullRequestsFromLinks,
   filterComposerPullRequestMatches,
@@ -39,7 +41,7 @@ import { searchProviderSkills } from "../../providerSkillSearch";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
 import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
-import { implementOfferedAtom } from "~/state/playbooks";
+import { implementOfferedAtom, reviewOfferedAtom } from "~/state/playbooks";
 import {
   pullRequestEnvironment,
   usePullRequestList,
@@ -142,6 +144,7 @@ export function useComposerMenuItems({
   const environmentMachines = useEnvironmentMachines();
   const offersMachines = useAtomValue(offersLinkedEnvironmentsAtom(environmentId));
   const implementIsOffered = useAtomValue(implementOfferedAtom(environmentId));
+  const reviewIsOffered = useAtomValue(reviewOfferedAtom(environmentId));
   const mentionableEnvironments = environmentIdentities.map((identity) => ({
     ...identity,
     machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
@@ -213,18 +216,38 @@ export function useComposerMenuItems({
       ? []
       : composerPullRequestsFromLinks(threadPullRequests ?? [], pullRequestProjectId);
 
-  const implementItems = (label: string) =>
-    implementIsOffered
-      ? [
-          {
-            id: "playbook:implement",
-            type: "playbook" as const,
-            playbook: "implement" as const,
-            label,
-            description: gt`Implement a change and open a pull request`,
-          },
-        ]
-      : [];
+  const playbookItems = (prefix: "/" | "", query?: string) => {
+    const entries: ReadonlyArray<{
+      readonly id: PlaybookId;
+      readonly enabled: boolean;
+      readonly description: string;
+    }> = [
+      {
+        id: "implement",
+        enabled: implementIsOffered,
+        description: gt`Implement a change and open a pull request`,
+      },
+      {
+        id: "review",
+        enabled: reviewIsOffered,
+        description: gt`Review changes or a pull request with independent reviewers`,
+      },
+    ];
+    const items: Array<Extract<ComposerCommandItem, { type: "playbook" }>> = [];
+    for (const entry of entries) {
+      if (!entry.enabled) continue;
+      const command = PLAYBOOKS[entry.id].command;
+      if (query !== undefined && (query === "" || !command.startsWith(query))) continue;
+      items.push({
+        id: `playbook:${entry.id}`,
+        type: "playbook",
+        playbook: entry.id,
+        label: `${prefix}${command}`,
+        description: entry.description,
+      });
+    }
+    return items;
+  };
 
   const items = ((): ComposerCommandItem[] => {
     if (!composerTrigger) return [];
@@ -355,7 +378,7 @@ export function useComposerMenuItems({
       const slashCommandItems = slashCommandItemsForPromptPosition(
         [
           ...builtInSlashCommandItems,
-          ...implementItems("/implement"),
+          ...playbookItems("/"),
           ...visibleProviderSlashCommandItems,
           ...skillItems,
         ],
@@ -379,9 +402,7 @@ export function useComposerMenuItems({
             skill.description ??
             (skill.scope ? gt`${{ scope: skill.scope }} skill` : gt`Run provider skill`),
         })),
-        ...(skillQuery !== "" && "implement".startsWith(skillQuery)
-          ? implementItems("implement")
-          : []),
+        ...playbookItems("", skillQuery),
       ];
     }
     if (

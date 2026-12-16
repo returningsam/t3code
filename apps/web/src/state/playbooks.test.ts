@@ -1,0 +1,111 @@
+import * as NodeAssert from "node:assert/strict";
+
+import { DEFAULT_SERVER_SETTINGS, EnvironmentId, type ServerConfig } from "@t3tools/contracts";
+import { Atom, AtomRegistry } from "effect/reactivity";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { implementOfferedAtom, playbookSettingsAvailable, reviewOfferedAtom } from "./playbooks";
+import { environmentPresentations } from "./presentation";
+import { serverEnvironment } from "./server";
+
+vi.mock("./presentation", async () => {
+  const { Atom: ReactivityAtom } = await import("effect/reactivity");
+  return {
+    environmentPresentations: {
+      serverConfigsAtom: ReactivityAtom.make(
+        new Map<EnvironmentId, Pick<ServerConfig, "environment" | "settings">>(),
+      ),
+    },
+  };
+});
+
+vi.mock("./server", async () => {
+  const { Atom: ReactivityAtom } = await import("effect/reactivity");
+  const permission = ReactivityAtom.make(true);
+  return {
+    serverEnvironment: {
+      preparePlaybook: {
+        permissionAtom: () => permission,
+      },
+    },
+  };
+});
+
+const ENV_ID = EnvironmentId.make("env-1");
+
+function makeConfig(overrides?: {
+  readonly playbooksCapability?: boolean;
+  readonly worktreeWorkflowEnabled?: boolean;
+  readonly implementEnabled?: boolean;
+  readonly reviewEnabled?: boolean;
+}): Pick<ServerConfig, "environment" | "settings"> {
+  return {
+    environment: {
+      environmentId: ENV_ID,
+      label: "Local",
+      platform: { os: "darwin", arch: "arm64" },
+      serverVersion: "0.0.0",
+      capabilities: {
+        repositoryIdentity: true,
+        ...(overrides?.playbooksCapability === false ? {} : { playbooks: true }),
+      },
+    },
+    settings: {
+      ...DEFAULT_SERVER_SETTINGS,
+      worktreeWorkflowEnabled: overrides?.worktreeWorkflowEnabled ?? true,
+      playbooks: {
+        ...DEFAULT_SERVER_SETTINGS.playbooks,
+        implement: {
+          ...DEFAULT_SERVER_SETTINGS.playbooks.implement,
+          enabled: overrides?.implementEnabled ?? true,
+        },
+        review: {
+          ...DEFAULT_SERVER_SETTINGS.playbooks.review,
+          enabled: overrides?.reviewEnabled ?? true,
+        },
+      },
+    },
+  };
+}
+
+describe("playbooks state", () => {
+  it("hides playbook settings and composer offerings while worktreeWorkflowEnabled is off", () => {
+    const registry = AtomRegistry.make();
+    const serverConfigsAtom = environmentPresentations.serverConfigsAtom;
+    const permissionAtom = serverEnvironment.preparePlaybook.permissionAtom(ENV_ID);
+    NodeAssert.ok(Atom.isWritable(serverConfigsAtom));
+    NodeAssert.ok(Atom.isWritable(permissionAtom));
+
+    const offConfig = makeConfig({ worktreeWorkflowEnabled: false });
+
+    expect(playbookSettingsAvailable(offConfig)).toBe(false);
+    expect(playbookSettingsAvailable(makeConfig({ playbooksCapability: false }))).toBe(false);
+    expect(playbookSettingsAvailable(makeConfig())).toBe(true);
+
+    registry.set(serverConfigsAtom, new Map([[ENV_ID, offConfig]]));
+    registry.set(permissionAtom, true);
+    expect(registry.get(implementOfferedAtom(ENV_ID))).toBe(false);
+    expect(registry.get(reviewOfferedAtom(ENV_ID))).toBe(false);
+  });
+
+  it("gates Implement and Review independently by their own switch and permission", () => {
+    const registry = AtomRegistry.make();
+    const serverConfigsAtom = environmentPresentations.serverConfigsAtom;
+    const permissionAtom = serverEnvironment.preparePlaybook.permissionAtom(ENV_ID);
+    NodeAssert.ok(Atom.isWritable(serverConfigsAtom));
+    NodeAssert.ok(Atom.isWritable(permissionAtom));
+
+    registry.set(serverConfigsAtom, new Map([[ENV_ID, makeConfig({ reviewEnabled: false })]]));
+    registry.set(permissionAtom, true);
+
+    expect(registry.get(implementOfferedAtom(ENV_ID))).toBe(true);
+    expect(registry.get(reviewOfferedAtom(ENV_ID))).toBe(false);
+
+    registry.set(serverConfigsAtom, new Map([[ENV_ID, makeConfig()]]));
+    expect(registry.get(reviewOfferedAtom(ENV_ID))).toBe(true);
+
+    registry.set(permissionAtom, false);
+    expect(registry.get(implementOfferedAtom(ENV_ID))).toBe(false);
+    expect(registry.get(reviewOfferedAtom(ENV_ID))).toBe(false);
+  });
+});
