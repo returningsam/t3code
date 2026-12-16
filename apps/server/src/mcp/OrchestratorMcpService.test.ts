@@ -2241,7 +2241,11 @@ describe("OrchestratorMcpService provider resolution", () => {
         status: "running",
         result: null,
       };
-      const run = (agentUsageLimitsVisible: boolean, input: OrchestratorMcpDelegateTaskInput) =>
+      const run = (
+        agentUsageLimitsVisible: boolean,
+        input: OrchestratorMcpDelegateTaskInput,
+        worktreeWorkflowEnabled = true,
+      ) =>
         Effect.gen(function* () {
           const commands: Array<unknown> = [];
           const dependencies = Layer.mergeAll(
@@ -2274,6 +2278,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             }),
             ServerSettings.layerTest({
               agentUsageLimitsVisible,
+              worktreeWorkflowEnabled,
               providerInstances: {
                 [claudeInstanceId]: {
                   driver: ProviderDriverKind.make("claudeAgent"),
@@ -2364,6 +2369,13 @@ describe("OrchestratorMcpService provider resolution", () => {
       assert.deepEqual(explicit.modelSelection, {
         instanceId: claudeInstanceId,
         model: "claude-opus-5-5",
+      });
+
+      const gatedOff = yield* run(true, { task: "Review.", routingRole: "reviewer-core" }, false);
+      assert.deepEqual(gatedOff, {
+        offered: undefined,
+        routing: undefined,
+        modelSelection: { instanceId: claudeInstanceId, model: "claude-opus-5-5" },
       });
     }),
   );
