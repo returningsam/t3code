@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
+import { AgentRoutingChoice, AgentRoutingReport, AgentRoutingRole } from "./agentRouting.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
@@ -179,6 +180,9 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   ),
   title: Schema.optional(OrchestratorMcpTitle),
   role: Schema.optional(OrchestratorMcpTaskRole),
+  routingRole: Schema.optional(
+    AgentRoutingRole.annotate({ description: "A `target` provider or model wins over it." }),
+  ),
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
       description:
@@ -261,6 +265,8 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
     description:
       "Advisory warning set by delegate_task when the child targets an exhausted window; omitted on terminal tasks and task_status.",
   }),
+  /** Set by delegate_task when `routingRole` was given. */
+  routing: Schema.optional(AgentRoutingReport),
 });
 export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTaskResult.Type;
 
@@ -659,6 +665,11 @@ export const OrchestratorMcpCapabilitiesInput = Schema.Struct({
       description: "Match model ids and labels. Replaces the short list.",
     }),
   ),
+  routingRole: Schema.optional(
+    AgentRoutingRole.annotate({
+      description: "Also return what `delegate_task` would pick for this role.",
+    }),
+  ),
 });
 export type OrchestratorMcpCapabilitiesInput = typeof OrchestratorMcpCapabilitiesInput.Type;
 
@@ -834,6 +845,8 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   providers: Schema.Array(OrchestratorMcpProviderCapability),
+  /** Set only when `routingRole` was given. */
+  routing: Schema.optional(AgentRoutingChoice),
   features: Schema.Struct({
     appOwnedSubagents: Schema.Boolean,
     asyncPolling: Schema.Boolean,

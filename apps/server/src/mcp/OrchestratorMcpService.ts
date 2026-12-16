@@ -123,6 +123,7 @@ import {
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
+import { type AgentRoutingContext, routedDelegationTarget, routingChoice } from "./agentRouting.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
@@ -1813,6 +1814,29 @@ const make = Effect.gen(function* () {
   const loadOrchestrationCapableInstanceIds = () =>
     providerAdapters.list().pipe(Effect.map((instanceIds) => new Set(instanceIds)));
 
+  const agentRoutingContext = Effect.fn("OrchestratorMcpService.agentRoutingContext")(function* (
+    providers: ReadonlyArray<ServerProvider>,
+    parent: Pick<OrchestrationV2ThreadProjection, "thread"> | undefined,
+    usageVisible: boolean,
+  ): Effect.fn.Return<AgentRoutingContext, OrchestratorMcpFailure> {
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+    );
+    const capable = yield* loadOrchestrationCapableInstanceIds();
+    const now = yield* Clock.currentTimeMillis;
+    return {
+      settings,
+      providers,
+      parent: parent?.thread,
+      now,
+      constraintsOf: (provider) => providerConstraints(provider, capable.has(provider.instanceId)),
+      usageOf:
+        usageVisible && settings.agentUsageLimitsVisible
+          ? (provider) => activeCapabilityUsage(provider, now)
+          : undefined,
+    };
+  });
+
   /** Background agents miss foreground-only health probes; re-probe once before refusing. */
   const assertTargetEnabledForProject = (
     parent: Pick<OrchestrationV2ThreadProjection, "thread">,
@@ -3044,6 +3068,13 @@ const make = Effect.gen(function* () {
       const searchTerms =
         input.search?.normalize("NFD").toLowerCase().split(/\s+/).filter(Boolean) ?? [];
       const capabilitiesNow = yield* Clock.currentTimeMillis;
+      const routing =
+        input.routingRole === undefined
+          ? undefined
+          : routingChoice(
+              input.routingRole,
+              yield* agentRoutingContext(providers, parent, scope.thread !== undefined),
+            );
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
@@ -3115,6 +3146,7 @@ const make = Effect.gen(function* () {
             constraints: [...constraints],
           };
         }),
+        ...(routing === undefined ? {} : { routing }),
         features: {
           appOwnedSubagents: true,
           asyncPolling: true,
@@ -3136,6 +3168,12 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
+        if (input.routingRole !== undefined) {
+          return yield* failure(
+            "invalid_request",
+            "routingRole routes only in this environment; pass target.providerInstanceId and model for a linked environment.",
+          );
+        }
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,
@@ -3177,11 +3215,23 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const cwd = yield* parentWorkspaceCwd(parent);
+      const routed =
+        input.routingRole === undefined
+          ? undefined
+          : routedDelegationTarget(
+              input.routingRole,
+              input.target,
+              yield* agentRoutingContext(withWorkspaceModels(providers, cwd), parent, true),
+            );
+      if (routed !== undefined && "error" in routed) {
+        return yield* failure("invalid_request", routed.error);
+      }
       const target = yield* resolveTargetRechecking({
         parent,
-        target: input.target,
+        target: routed === undefined ? input.target : routed.target,
         providers,
-        cwd: yield* parentWorkspaceCwd(parent),
+        cwd,
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
       });
@@ -3346,7 +3396,11 @@ const make = Effect.gen(function* () {
               );
             }),
           );
-          return warning === undefined ? taskResult : { ...taskResult, usageWarning: warning };
+          return {
+            ...taskResult,
+            ...(warning === undefined ? {} : { usageWarning: warning }),
+            ...(routed === undefined ? {} : { routing: routed.routing }),
+          };
         }),
       );
     }),

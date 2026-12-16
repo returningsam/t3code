@@ -11,6 +11,7 @@ import {
   NodeId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   type OrchestratorMcpCapabilitiesResult,
+  type OrchestratorMcpDelegateTaskInput,
   type Project,
   OrchestratorMcpTarget,
   type OrchestrationV2ThreadShell,
@@ -2175,6 +2176,186 @@ describe("OrchestratorMcpService provider resolution", () => {
           ),
         );
       }),
+  );
+
+  it.effect("routes a routingRole from settings and usage unless the target names a model", () =>
+    Effect.gen(function* () {
+      const claudeInstanceId = ProviderInstanceId.make("claudeAgent");
+      const agyInstanceId = ProviderInstanceId.make("antigravityCli");
+      const effort = {
+        optionDescriptors: [
+          {
+            id: "effort",
+            label: "Effort",
+            type: "select" as const,
+            options: [
+              { id: "low", label: "Low" },
+              { id: "medium", label: "Medium" },
+              { id: "high", label: "High" },
+            ],
+          },
+        ],
+      };
+      const model = (slug: string) => ({ slug, name: slug, isCustom: false, capabilities: effort });
+      const providers: ReadonlyArray<ServerProvider> = [
+        {
+          ...providerSnapshot({
+            instanceId: claudeInstanceId,
+            driver: ProviderDriverKind.make("claudeAgent"),
+          }),
+          models: [model("claude-opus-5-5"), model("claude-sonnet-5-5")],
+          usageLimits: {
+            checkedAt: "2026-12-06T12:00:00.000Z",
+            windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent: 90 }],
+          },
+        },
+        {
+          ...providerSnapshot({
+            instanceId: agyInstanceId,
+            driver: ProviderDriverKind.make("antigravityCli"),
+          }),
+          models: [model("hydrogen-l-tf")],
+          usageLimits: {
+            checkedAt: "2026-12-06T12:00:00.000Z",
+            windows: [
+              {
+                id: "gemini-flash",
+                kind: "session",
+                label: "Gemini Flash",
+                usedPercent: 20,
+                modelIds: ["hydrogen-l-tf"],
+              },
+            ],
+          },
+        },
+      ];
+      const task = {
+        id: taskId,
+        threadId: parentThreadId,
+        runId: parentRunId,
+        parentNodeId,
+        origin: "app_owned" as const,
+        providerInstanceId: agyInstanceId,
+        childThreadId,
+        model: "hydrogen-l-tf",
+        status: "running",
+        result: null,
+      };
+      const run = (agentUsageLimitsVisible: boolean, input: OrchestratorMcpDelegateTaskInput) =>
+        Effect.gen(function* () {
+          const commands: Array<unknown> = [];
+          const dependencies = Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              hasReceipt: () => Effect.succeed(false),
+              assertProviderInstanceEnabled: () => Effect.void,
+              isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+              getThreadRecords: (threadId) =>
+                Effect.succeed(
+                  threadId === parentThreadId
+                    ? parentProjection([task], {
+                        instanceId: claudeInstanceId,
+                        model: "claude-opus-5-5",
+                      })
+                    : childProjection,
+                ),
+              getThreadEventSequence: () => Effect.succeed(0),
+              delegatedTaskResultPending: () => Effect.succeed(false),
+              streamStoredEventsFrom: () => Stream.never,
+              dispatch: (command) =>
+                Effect.sync(() => {
+                  commands.push(command);
+                  return {
+                    sequence: 1,
+                    storedEvents: [{ event: { type: "subagent.updated", payload: task } }],
+                  } as never;
+                }),
+            }),
+            ServerSettings.layerTest({
+              agentUsageLimitsVisible,
+              providerInstances: {
+                [claudeInstanceId]: {
+                  driver: ProviderDriverKind.make("claudeAgent"),
+                  enabled: true,
+                },
+                [agyInstanceId]: {
+                  driver: ProviderDriverKind.make("antigravityCli"),
+                  enabled: true,
+                },
+              },
+            }),
+            providerRegistryLayer(providers),
+            adapterRegistryLayer([claudeInstanceId, agyInstanceId]),
+            Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          );
+          return yield* Effect.gen(function* () {
+            const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+            const capabilities = yield* service.capabilities(scope, {
+              routingRole: input.routingRole,
+            });
+            const result = yield* service.delegateTask(scope, input);
+            return {
+              offered: capabilities.routing,
+              routing: result.routing,
+              modelSelection: (commands[0] as { modelSelection: unknown }).modelSelection,
+            };
+          }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
+        });
+
+      const routed = yield* run(true, { task: "Review.", routingRole: "reviewer-core" });
+      const flash = {
+        instanceId: agyInstanceId,
+        model: "hydrogen-l-tf",
+        options: [{ id: "effort", value: "high" }],
+      };
+      const headroom = {
+        leftPercent: 80,
+        window: "session",
+        others: [
+          {
+            providerInstanceId: claudeInstanceId,
+            model: "claude-sonnet-5-5",
+            leftPercent: 10,
+            window: "session",
+          },
+        ],
+      } as const;
+      assert.deepEqual(routed, {
+        offered: {
+          role: "reviewer-core",
+          reason: "hard_floor",
+          headroom,
+          providerInstanceId: agyInstanceId,
+          model: "hydrogen-l-tf",
+          options: flash.options,
+        },
+        routing: { role: "reviewer-core", reason: "hard_floor", headroom },
+        modelSelection: flash,
+      });
+
+      const hidden = yield* run(false, { task: "Review.", routingRole: "reviewer-core" });
+      assert.deepEqual(hidden.routing, { role: "reviewer-core", reason: "no_usage_data" });
+      assert.deepEqual(hidden.modelSelection, {
+        instanceId: claudeInstanceId,
+        model: "claude-sonnet-5-5",
+        options: [{ id: "effort", value: "high" }],
+      });
+
+      const explicit = yield* run(true, {
+        task: "Review.",
+        routingRole: "reviewer-core",
+        target: { providerInstanceId: claudeInstanceId, model: "claude-opus-5-5" },
+      });
+      assert.deepEqual(explicit.routing, { role: "reviewer-core", reason: "explicit_target" });
+      assert.deepEqual(explicit.modelSelection, {
+        instanceId: claudeInstanceId,
+        model: "claude-opus-5-5",
+      });
+    }),
   );
 
   describe("listed models", () => {
