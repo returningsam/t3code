@@ -59,21 +59,28 @@ function repairBranchName(raw: string): string {
   return repaired.length > 0 && repaired !== "HEAD" ? repaired : sanitizeBranchFragment(raw);
 }
 
+/** The static naming prefix as generated names carry it, without slashes around it. */
+export function formatStaticBranchPrefix(raw: string): string {
+  return (
+    raw
+      .split("/")
+      .map((part) =>
+        part
+          .replace(/[^a-zA-Z0-9_-]+/g, "-")
+          .replace(/-+/g, "-")
+          .replace(/^-+|-+$/g, ""),
+      )
+      // t3 was the old default, and project overrides may still carry it.
+      .filter((part) => part && !/^t3(code)?$/i.test(part))
+      .join("/")
+  );
+}
+
 export function formatGeneratedBranchName(raw: string, naming?: BranchNamingOptions): string {
   if (naming?.mode === "custom") return repairBranchName(raw);
   const branch = sanitizeBranchFragment(raw);
   if (naming?.mode !== "static") return branch;
-  const prefix = naming.prefix
-    .split("/")
-    .map((part) =>
-      part
-        .replace(/[^a-zA-Z0-9_-]+/g, "-")
-        .replace(/-+/g, "-")
-        .replace(/^-+|-+$/g, ""),
-    )
-    // t3 was the old default, and project overrides may still carry it.
-    .filter((part) => part && !/^t3(code)?$/i.test(part))
-    .join("/");
+  const prefix = formatStaticBranchPrefix(naming.prefix);
   return prefix ? `${prefix}/${branch}` : branch;
 }
 

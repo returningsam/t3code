@@ -31,6 +31,7 @@ import {
   isSaveChord,
   staleAfterSave,
 } from "./WorkflowDefinitionEditor.logic";
+import { WorkflowBuiltInBadge } from "./WorkflowBuiltInBadge";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
 
 type DefinitionEditor = Editor<"file", undefined, undefined>;
@@ -96,6 +97,8 @@ function Surface({
   onDisk,
   draft,
   offline,
+  builtIn,
+  overridden,
   onDelete,
   onClose,
   actions,
@@ -111,6 +114,10 @@ function Surface({
   readonly draft?: string;
   /** The environment is away: the draft stays, and nothing is sent until it is back. */
   readonly offline: boolean;
+  /** It comes with T3 Code, and is only read here. */
+  readonly builtIn: boolean;
+  /** Its workflows that a file in the folder runs in place of. */
+  readonly overridden: ReadonlyArray<{ readonly workflow: string; readonly file: string }>;
   /** Take the file away, saying whether it went. Absent where that cannot be done. */
   readonly onDelete?: (() => Promise<boolean>) | undefined;
   /** Leave the file for the list. */
@@ -121,9 +128,9 @@ function Surface({
   const { resolvedTheme } = useTheme();
   const diffThemeName = useDiffThemeName(resolvedTheme);
   const gt = useGT();
-  const canSave = useAtomValue(
-    serverEnvironment.saveWorkflowDefinition.permissionAtom(environmentId),
-  );
+  const canSave =
+    useAtomValue(serverEnvironment.saveWorkflowDefinition.permissionAtom(environmentId)) &&
+    !builtIn;
   const save = useAtomCommand(serverEnvironment.saveWorkflowDefinition, {
     label: "workflow definition save",
   });
@@ -287,6 +294,22 @@ function Surface({
             </>,
             actions,
           )}
+      {builtIn ? (
+        <div role="status" className="shrink-0 space-y-1 border-b px-4 py-2 text-xs">
+          <p className="text-muted-foreground">
+            <T>
+              This file comes with T3 Code and cannot be changed here. To change one of its
+              workflows, copy it into your workflows folder: a workflow there runs in place of the
+              built-in one with the same name.
+            </T>
+          </p>
+          {overridden.map(({ workflow, file }) => (
+            <p key={`${workflow}:${file}`} className="text-foreground">
+              {gt`${{ workflow }} runs from ${{ file }} instead.`}
+            </p>
+          ))}
+        </div>
+      ) : null}
       {stale ? (
         <div role="status" className="flex shrink-0 items-center gap-3 border-b px-4 py-2 text-xs">
           <span className="min-w-0 flex-1 text-muted-foreground">
@@ -496,6 +519,8 @@ export default function WorkflowDefinitionEditor({
             onDisk={shown?.problems ?? []}
             {...(shown === null ? { draft: NEW_FILE } : {})}
             offline={away !== null}
+            builtIn={shown?.builtIn === true}
+            overridden={shown?.overridden ?? []}
             onDelete={single || shown === null ? undefined : () => removeFile(file)}
             onClose={() => onOpen(null)}
             actions={actions}
@@ -568,7 +593,10 @@ export default function WorkflowDefinitionEditor({
                   >
                     <FileCode2Icon className="size-4 shrink-0 text-muted-foreground" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-mono text-sm">{candidate.name}</span>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="truncate font-mono text-sm">{candidate.name}</span>
+                        {candidate.builtIn ? <WorkflowBuiltInBadge /> : null}
+                      </span>
                       <span className="block truncate text-xs text-muted-foreground">
                         {candidate.workflows.length === 0
                           ? gt`Defines no workflows`

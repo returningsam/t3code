@@ -262,6 +262,7 @@ import * as PortScanner from "./preview/PortScanner.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
 import * as LayoutCommandApprovalWrites from "./workspace/LayoutCommandApprovalWrites.ts";
+import * as ContainerLayoutSettings from "./project/ContainerLayoutSettings.ts";
 import * as TaskFolders from "./workspace/TaskFolders.ts";
 import * as KnownWorkspaces from "./workspace/KnownWorkspaces.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
@@ -2160,6 +2161,7 @@ export const layerWsRpc = (
       const taskFolders = yield* TaskFolders.TaskFolders;
       const layoutCommandApprovalWrites =
         yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
+      const containerLayoutSettings = yield* ContainerLayoutSettings.ContainerLayoutSettings;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
@@ -4063,6 +4065,10 @@ export const layerWsRpc = (
               layoutCommandApprovalWrites.set({ projectId: input.projectId, ...approval }),
             { discard: true },
           ).pipe(Effect.andThen(taskFolders.layoutCommands(input.projectId))),
+        [WS_METHODS.workspaceContainerLayout]: (input) =>
+          containerLayoutSettings.read(input.projectId),
+        [WS_METHODS.workspaceUpdateContainerLayout]: (input) =>
+          containerLayoutSettings.update(input),
         [WS_METHODS.attachmentsCreateUploadUrl]: (input) => issueAttachmentUploadUrl(input),
         [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),
         [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
@@ -4260,7 +4266,7 @@ export const layerWsRpc = (
             ),
             Effect.filterOrElse(
               (created) => created !== null,
-              () => gitWorkflow.createWorktree(input),
+              () => gitWorkflow.createWorktree(input, { layoutBranch: true }),
             ),
             Effect.tap(() => refreshGitStatus(input.cwd)),
           ),

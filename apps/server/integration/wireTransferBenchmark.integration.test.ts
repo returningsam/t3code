@@ -157,6 +157,7 @@ import * as AgentSessionImporter from "../src/project/AgentSessionImporter.ts";
 import * as AgentSessionScanner from "../src/project/AgentSessionScanner.ts";
 import * as ManagedProjectFolders from "../src/project/ManagedProjectFolders.ts";
 import * as ProjectCloneTracker from "../src/project/ProjectCloneTracker.ts";
+import * as ContainerLayoutSettings from "../src/project/ContainerLayoutSettings.ts";
 import * as ProjectEnrichmentService from "../src/project/ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "../src/project/ProjectFaviconResolver.ts";
 import * as ProjectService from "../src/project/ProjectService.ts";
@@ -1410,6 +1411,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(TaskFolders.TaskFolders)({}),
         Layer.mock(ThreadWorktreeRestore)({}),
         Layer.mock(LayoutCommandApprovalWrites.LayoutCommandApprovalWrites)({}),
+        Layer.mock(ContainerLayoutSettings.ContainerLayoutSettings)({}),
         Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({}),
         Layer.mock(WorktreeSetupTracker.WorktreeSetupTracker)({}),
         Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),

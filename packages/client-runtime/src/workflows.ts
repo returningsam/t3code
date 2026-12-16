@@ -149,6 +149,8 @@ export interface WorkflowSection {
   readonly invokedOnly: boolean;
   /** It has never run here, as far as the list goes back. */
   readonly neverRan: boolean;
+  /** It comes with the server, not from a file in its workflows folder. */
+  readonly builtIn: boolean;
 }
 
 export interface WorkflowRunGroups {
@@ -238,6 +240,7 @@ export function groupWorkflowRuns(
         finished: sections.get(name)?.finished ?? [],
         invokedOnly: hasRuns.has(name) && !hasRootRuns.has(name),
         neverRan: !hasRuns.has(name),
+        builtIn: registered.get(name)?.builtIn === true,
       }))
       .slice()
       .sort(

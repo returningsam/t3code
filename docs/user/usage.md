@@ -78,4 +78,4 @@ Open **Settings → Providers → Usage providers → Add HTTP source** with a G
 
 ## Agent-visible usage limits
 
-Agents cannot see your subscription limits by default. Set `"agentUsageLimitsVisible": true` in `~/.t3/userdata/settings.json` to include cached active usage windows on `orchestrator_capabilities` for in-app thread callers and attach an advisory `usageWarning` when `delegate_task` targets an exhausted window. Linked environments follow each server's own setting, and outside MCP clients never receive usage data.
+Agents cannot see your subscription limits by default. Set `"agentUsageLimitsVisible": true` in `~/.t3/userdata/settings.json` to include cached active usage windows on `orchestrator_capabilities` for in-app thread callers, attach an advisory `usageWarning` when `delegate_task` targets an exhausted window, and let [routing roles](./subagents.md#routing-roles) move delegated tasks off providers that are running low. Linked environments follow each server's own setting, and outside MCP clients never receive usage data.

@@ -24,6 +24,7 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import { WorktreeWorkflowSettings } from "./WorktreeWorkflowSettings";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
@@ -50,6 +51,7 @@ export function LabsSettingsPanel() {
         <FastWorktreeCheckoutRow />
         <AgentFeedbackRow />
       </SettingsSection>
+      <WorktreeWorkflowSettings />
     </SettingsPageContainer>
   );
 }

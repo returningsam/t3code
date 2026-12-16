@@ -65,6 +65,7 @@ export interface SettingsSearchItem {
   readonly secretProvidersOnly?: boolean;
   /** Shown only where the Labs MCP gateway is on. */
   readonly mcpGatewayOnly?: boolean;
+  readonly worktreeWorkflowOnly?: boolean;
   readonly cloudOnly?: boolean;
   readonly environmentOnly?: boolean;
   readonly providerSettingsOnly?: boolean;
@@ -98,6 +99,7 @@ export interface SettingsSearchAvailability {
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
   readonly hasMcpGatewayEnvironment?: boolean;
+  readonly hasWorktreeWorkflowEnvironment?: boolean;
 }
 
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
@@ -541,6 +543,24 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage quota rate limit reset recover continue")],
   },
   {
+    id: "agent-routing",
+    title: msg("Agent routing"),
+    to: "/settings/labs",
+    searchTerms: [msg("delegate subagent role provider model effort usage limits headroom")],
+    environmentOnly: true,
+    worktreeWorkflowOnly: true,
+    scope: "environment-defaults",
+  },
+  {
+    id: "agent-routing-floors",
+    title: msg("Routing usage floors"),
+    to: "/settings/labs",
+    searchTerms: [msg("delegate subagent hard sticky floor gap tie usage limits headroom")],
+    environmentOnly: true,
+    worktreeWorkflowOnly: true,
+    scope: "environment-defaults",
+  },
+  {
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",
@@ -620,6 +640,17 @@ const SETTINGS_SEARCH_ITEMS = [
     targetId: "workflows-beta",
     scope: "environment-defaults",
     searchTerms: [msg("workflow history retention delete old skipped runs webhook")],
+  },
+  {
+    id: "worktree-workflow-tools",
+    title: msg("Worktree workflow tools"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg(
+        "wt worktree workflow agent routing roles delegate implement review container layout pr outcomes",
+      ),
+    ],
   },
   {
     id: "prompt-suggestions-beta",
@@ -971,6 +1002,14 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/worktrees",
     scope: "project-defaults",
     searchTerms: [msg("new worktrees start remote origin latest fetched branch local")],
+  },
+  {
+    id: "container-layout",
+    title: msg("Container layout"),
+    to: "/settings/labs",
+    worktreeWorkflowOnly: true,
+    scope: "project",
+    searchTerms: [msg("main checkout worktrees folder branch prefix wt t3.json project board")],
   },
   {
     id: "add-project-starts-in",
@@ -1793,7 +1832,8 @@ export function filterAvailableSettingsSearchItems(
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
-      (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true),
+      (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true) &&
+      (!item.worktreeWorkflowOnly || availability.hasWorktreeWorkflowEnvironment === true),
   );
 }
 

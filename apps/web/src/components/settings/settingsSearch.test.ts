@@ -102,6 +102,25 @@ describe("searchSettings", () => {
     }
   });
 
+  it("finds Agent routing only when an environment has the Labs worktree workflow on", () => {
+    for (const enabled of [false, true]) {
+      const ids = searchSettings(
+        "agent routing",
+        filterAvailableSettingsSearchItems({
+          hasCloudPublicConfig: false,
+          hasEnvironment: true,
+          hasProviderSettingsEnvironment: true,
+          canManageLocalBackend: false,
+          isWslSettingsRowVisible: false,
+          hasThreadAutoSettlement: false,
+          hasWorktreeWorkflowEnvironment: enabled,
+        }),
+      ).map((item) => item.id);
+      expect(ids.includes("agent-routing")).toBe(enabled);
+      expect(ids.includes("worktree-workflow-tools")).toBe(true);
+    }
+  });
+
   it("matches query words across fields and ranks the strongest result first", () => {
     expect(searchSettings("pairing remote", ITEMS).map((item) => item.id)).toEqual([
       "network-access",
@@ -172,6 +191,7 @@ describe("searchSettings", () => {
       hasTextGeneratorsEnvironment: true,
       hasSecretProvidersEnvironment: true,
       hasMcpGatewayEnvironment: true,
+      hasWorktreeWorkflowEnvironment: true,
     }).filter((item) => item.to === "/settings/labs");
 
     const blockedInAllScope = labsItems
@@ -181,7 +201,7 @@ describe("searchSettings", () => {
       )
       .map((item) => item.id);
 
-    expect(blockedInAllScope).toEqual(["worktree-fast-checkout"]);
+    expect(blockedInAllScope).toEqual(["worktree-fast-checkout", "container-layout"]);
   });
 
   it("opens commit and pull request writing targets from project and checkout scopes", () => {
