@@ -1846,8 +1846,7 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
     );
     if (settings.worktreeWorkflowEnabled) return input;
-    const { routingRole: _ignored, ...rest } = input;
-    return rest;
+    return { ...input, routingRole: undefined };
   });
 
   /** Background agents miss foreground-only health probes; re-probe once before refusing. */
