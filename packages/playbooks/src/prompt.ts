@@ -13,12 +13,11 @@ const LINK_PATTERNS: Record<PlaybookId, ReturnType<typeof linkPatterns>> = {
   review: linkPatterns(PLAYBOOKS.review.fileName),
 };
 
-/** The playbook a draft follows while its message links that playbook's file. */
-export function linkedPlaybook(prompt: string): PlaybookId | null {
-  return (
-    Object.values(PLAYBOOKS).find((playbook) => LINK_PATTERNS[playbook.id].first.test(prompt))
-      ?.id ?? null
-  );
+/** The playbooks a draft follows while its message links their files. */
+export function linkedPlaybooks(prompt: string): PlaybookId[] {
+  return Object.values(PLAYBOOKS)
+    .filter((playbook) => LINK_PATTERNS[playbook.id].first.test(prompt))
+    .map((playbook) => playbook.id);
 }
 
 /** Points each link to `playbook`'s file in `prompt` at the file `preparedPrompt` links. */

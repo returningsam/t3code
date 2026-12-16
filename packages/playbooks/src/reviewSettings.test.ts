@@ -30,7 +30,7 @@ describe("reviewSettingsSection", () => {
   it("formats risk sizing as slot overrides without forcing a fixed count", () => {
     const single = reviewSettingsSection([{ provider: null, model: null }], { sizing: "risk" });
     expect(single).toContain(
-      "Size the review from 1 to 5 by risk, or use a count from the message. Apply these slot settings to slot 1. Any extra reviewers beyond slot 1 run as automatic slots.",
+      "Size the review from 1 to 5 by risk, or use a count from the message. Apply slot 1 to the first reviewer, and run any additional reviewers as automatic slots.",
     );
     expect(single).not.toContain("Run 1 reviewer");
 
@@ -45,9 +45,9 @@ describe("reviewSettingsSection", () => {
       [
         "## Review settings",
         "",
-        "Size the review from 1 to 5 by risk, or use a count from the message. Apply these slot settings to slots 1 to 2. Any extra reviewers beyond slots 1 to 2 run as automatic slots.",
+        "Size the review from 1 to 5 by risk, or use a count from the message. Apply slots 1 to 2 in order up to the chosen reviewer count; ignore unused slots when running fewer reviewers, and run any reviewers past slot 2 as automatic slots.",
         "",
-        "1. Automatic: follow step 4's automatic routing, using `routingRole` or an opposite-family top-tier `target` on 3+ and risk-flag reviews.",
+        "1. Automatic: route automatically by lens using `routingRole`, mixing top-tier model families on 3+ and risk-flag reviews.",
         '2. Pass `target: { providerInstanceId: "codex", model: "gpt-5.5" }` and no `routingRole`.',
         "",
       ].join("\n"),

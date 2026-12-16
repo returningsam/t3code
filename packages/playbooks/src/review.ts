@@ -118,27 +118,39 @@ Route each reviewer by its slot using \`delegate_task\` with \`role: "review"\`,
 - Pinned slot in "Review settings". Pass the \`target\` (\`providerInstanceId\` and \`model\`) the
   slot names and no \`routingRole\`. If that target is unavailable or rejected, fall back to
   automatic routing for that lens and note the fallback in the report.
-- Automatic slot for 1 reviewer. Pass \`routingRole: "reviewer-conventions"\` and no \`target\`.
+- Automatic slot for 1 reviewer without risk flags. Pass \`routingRole: "reviewer-conventions"\`
+  and no \`target\`.
+- Automatic slot for 1 reviewer with risk flags. Pass \`routingRole: "reviewer-risk"\` and no
+  \`target\`.
 - Automatic slot for 2 reviewers without risk flags. Pass \`routingRole: "reviewer-core"\` and
   no \`target\`.
-- Automatic slot for 3 or more reviewers, or any risk-flag review. Mix top-tier model families
-  across the core and risk lenses:
+- Automatic slot for 3 or more reviewers, or any risk-flag review with 2 or more reviewers. Mix
+  top-tier model families across the core, subsystem, and risk-flag lenses:
   - Call \`orchestrator_capabilities\` once to inspect enabled providers with
-    \`canRunChildTask: true\` and empty \`constraints\`, their model families, and active usage
-    headroom. If a top-tier model is missing and \`omittedModels\` is non-zero, call
+    \`canRunChildTask: true\` and empty \`constraints\`, their top-tier models by family, and
+    active usage headroom. If a top-tier model is missing and \`omittedModels\` is non-zero, call
     \`orchestrator_capabilities\` again with \`search\`.
-  - Keep the conventions lens on \`routingRole: "reviewer-conventions"\` with no \`target\`.
-  - Keep caller-family lenses, which are regressions and alternating risk or subsystem lenses,
-    on \`routingRole\` with no \`target\`: \`reviewer-risk\` for risk-flag lenses, and
-    \`reviewer-core\` for core and subsystem lenses.
-  - For opposite-family lenses, which are correctness and alternating risk or subsystem lenses,
-    pick the highest-headroom eligible top-tier model from a different model family than the
-    caller's. Use \`xhigh\` effort, or the nearest supported effort, for risk-flag lenses, and
-    \`high\` effort for core and subsystem lenses. Pass
-    \`target: { providerInstanceId, model, options }\` and no \`routingRole\`, omitting \`options\`
-    when the model advertises no effort option.
-  - If only one top-tier model family is available, pass \`routingRole\` for every lens and
-    report the single-family fallback.
+  - Keep the conventions lens, when present, on \`routingRole: "reviewer-conventions"\` with no
+    \`target\`.
+  - Let Family A be the caller's or implementer's top-tier model family and Family B be the
+    highest-headroom different top-tier family available, plus Family C if a third top-tier
+    family is enabled. For 3 reviewers, assign Lens 1 (correctness) to Family B top-tier at
+    \`high\` effort and Lens 2 (regressions) to Family A top-tier at \`high\` effort. For 4 or 5
+    reviewers, or a 2-reviewer risk-flag run, alternate distinct top-tier families across
+    risk-flag, regressions, and subsystem lenses, using \`xhigh\` effort for risk-flag lenses and
+    \`high\` effort for core and subsystem lenses.
+  - Because \`reviewer-core\` defaults to mid-tier models and \`followCaller\` routing can switch
+    families on headroom gaps, pass an explicit \`target: { providerInstanceId, model, options }\`
+    and no \`routingRole\` for these mixed top-tier lenses. \`orchestrator_capabilities\` returns
+    each model's \`options\` as an array of \`{ id, values }\` descriptors, while \`delegate_task\`
+    expects \`target.options\` as an object keyed by the model's advertised effort option id,
+    such as \`{"effort": "high"}\` or \`{"reasoningEffort": "high"}\`. When a target level is not
+    in \`values\`, step \`xhigh\` up to \`max\` if offered, otherwise step down to the nearest
+    offered level. Omit \`options\` when the model advertises no effort option.
+  - If only one top-tier model family is enabled or available, pass \`routingRole\`
+    (\`reviewer-risk\` for risk-flag lenses, \`reviewer-core\` for core and subsystem lenses) with
+    no \`target\`, or pick that family's top-tier model for 3+ core lenses, and note the
+    single-family fallback in the report.
 
 Launch all reviewers in parallel in one turn. Each \`task\` is this text, filled in:
 

@@ -25,7 +25,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { isTriagePrompt, replaceTriagePlaybookLink } from "@t3tools/shared/triagePrompt";
-import { linkedPlaybook, replacePlaybookLink } from "@t3tools/playbooks/prompt";
+import { linkedPlaybooks, replacePlaybookLink } from "@t3tools/playbooks/prompt";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { shallow } from "zustand/shallow";
@@ -405,9 +405,9 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
       });
       return;
     }
-    const activePlaybook = linkedPlaybook(getComposerDraft(draftId)?.prompt ?? "");
-    if (activePlaybook !== null) {
-      const playbook = PLAYBOOK_NAMES[activePlaybook];
+    const activePlaybooks = linkedPlaybooks(getComposerDraft(draftId)?.prompt ?? "");
+    if (activePlaybooks.length > 0) {
+      const playbook = activePlaybooks.map((id) => PLAYBOOK_NAMES[id]).join(" & ");
       toastManager.add({
         type: "warning",
         id: "load-balancing-playbook",
@@ -472,11 +472,11 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         return null;
       return currentDraft;
     };
-    // `triagePrompt` and `playbook.prompt` are the prompts the target machine prepared.
+    // `triagePrompt` and `preparedPlaybooks` are the prompts the target machine prepared.
     const retarget = async (
       project: (typeof allProjects)[number],
       triagePrompt?: string,
-      playbook?: { readonly id: PlaybookId; readonly prompt: string },
+      preparedPlaybooks?: ReadonlyMap<PlaybookId, string>,
     ): Promise<void> => {
       const draft = readSwitchingDraft();
       if (!draft) return;
@@ -516,14 +516,20 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         return;
       }
       if (controller.signal.aborted || destination.workspaceRoot !== workspaceRoot) {
-        return retarget(destination, triagePrompt, playbook);
+        return retarget(destination, triagePrompt, preparedPlaybooks);
       }
-      // Implement may have been added while the switch was in flight.
-      const playbookNow = linkedPlaybook(getComposerDraft(draftId)?.prompt ?? "");
-      if (playbookNow !== null && playbook?.id !== playbookNow) {
-        const prompt = await preparePlaybookPrompt(playbookNow);
-        if (prompt === null) return;
-        return retarget(destination, triagePrompt, { id: playbookNow, prompt });
+      // A playbook may have been added while the switch was in flight.
+      const missingPlaybooks = linkedPlaybooks(getComposerDraft(draftId)?.prompt ?? "").filter(
+        (id) => !preparedPlaybooks?.has(id),
+      );
+      if (missingPlaybooks.length > 0) {
+        const nextPrepared = new Map(preparedPlaybooks);
+        for (const id of missingPlaybooks) {
+          const prompt = await preparePlaybookPrompt(id);
+          if (prompt === null) return;
+          nextPrepared.set(id, prompt);
+        }
+        return retarget(destination, triagePrompt, nextPrepared);
       }
       const workspace =
         currentDraft.workspaceExplicit || currentDraft.worktreePath !== null
@@ -535,9 +541,12 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         const nextPrompt = replaceTriagePlaybookLink(prompt, triagePrompt);
         if (nextPrompt !== prompt) setPrompt(draftId, nextPrompt);
       }
-      if (playbook !== undefined) {
+      if (preparedPlaybooks !== undefined && preparedPlaybooks.size > 0) {
         const prompt = getComposerDraft(draftId)?.prompt ?? "";
-        const nextPrompt = replacePlaybookLink(prompt, playbook.prompt, playbook.id);
+        let nextPrompt = prompt;
+        for (const [id, prepared] of preparedPlaybooks) {
+          nextPrompt = replacePlaybookLink(nextPrompt, prepared, id);
+        }
         if (nextPrompt !== prompt) setPrompt(draftId, nextPrompt);
       }
       const moved = changesProject(currentDraft, projectRef);
@@ -569,7 +578,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     );
     // The playbook and context files exist only on the machine that prepared them.
     const followsTriage = isTriagePrompt(getComposerDraft(draftId)?.prompt ?? "");
-    const followedPlaybook = linkedPlaybook(getComposerDraft(draftId)?.prompt ?? "");
+    const followedPlaybooks = linkedPlaybooks(getComposerDraft(draftId)?.prompt ?? "");
     if (target.projectId !== null && !knownProject) {
       finish();
       return;
@@ -609,9 +618,12 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
           )
         : undefined;
       if (triagePrompt === null) return;
-      const playbookPrompt =
-        followedPlaybook === null ? undefined : await preparePlaybookPrompt(followedPlaybook);
-      if (playbookPrompt === null) return;
+      const preparedPlaybooks = new Map<PlaybookId, string>();
+      for (const playbook of followedPlaybooks) {
+        const prompt = await preparePlaybookPrompt(playbook);
+        if (prompt === null) return;
+        preparedPlaybooks.set(playbook, prompt);
+      }
       const project =
         knownProject ??
         (await openScratchProject(target.environmentId, m(msg("Could not switch machine"))));
@@ -619,9 +631,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         await retarget(
           project,
           triagePrompt,
-          followedPlaybook === null || playbookPrompt === undefined
-            ? undefined
-            : { id: followedPlaybook, prompt: playbookPrompt },
+          preparedPlaybooks.size === 0 ? undefined : preparedPlaybooks,
         );
       }
     };
