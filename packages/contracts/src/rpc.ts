@@ -427,6 +427,11 @@ import {
   ServerUpsertKeybindingResult,
 } from "./server.ts";
 import {
+  ServerPreparePlaybookError,
+  ServerPreparePlaybookInput,
+  ServerPreparePlaybookResult,
+} from "./playbooks.ts";
+import {
   HostResourcesSnapshot,
   ResourceTelemetryHistory,
   ResourceTelemetryHistoryInput,
@@ -676,6 +681,7 @@ export const WS_METHODS = {
   serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverPrepareTriage: "server.prepareTriage",
+  serverPreparePlaybook: "server.preparePlaybook",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
@@ -1301,6 +1307,12 @@ const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
   payload: ServerPrepareTriageInput,
   success: ServerPrepareTriageResult,
   error: Schema.Union([ServerPrepareTriageError, EnvironmentAuthorizationError]),
+});
+
+const WsServerPreparePlaybookRpc = Rpc.make(WS_METHODS.serverPreparePlaybook, {
+  payload: ServerPreparePlaybookInput,
+  success: ServerPreparePlaybookResult,
+  error: Schema.Union([ServerPreparePlaybookError, EnvironmentAuthorizationError]),
 });
 
 const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
@@ -2773,6 +2785,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerCheckOtlpEndpointRpc,
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
+  WsServerPreparePlaybookRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
