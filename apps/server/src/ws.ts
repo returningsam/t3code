@@ -262,6 +262,7 @@ import * as PortScanner from "./preview/PortScanner.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
 import * as LayoutCommandApprovalWrites from "./workspace/LayoutCommandApprovalWrites.ts";
+import * as ContainerLayoutSettings from "./project/ContainerLayoutSettings.ts";
 import * as TaskFolders from "./workspace/TaskFolders.ts";
 import * as KnownWorkspaces from "./workspace/KnownWorkspaces.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
@@ -301,6 +302,7 @@ import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as PrOutcomes from "./prOutcomes/PrOutcomes.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PlaybookService from "./playbooks/PlaybookService.ts";
@@ -2104,6 +2106,7 @@ export const layerWsRpc = (
               Effect.orElseSucceed(() => null),
             );
       const usage = yield* UsageService.UsageService;
+      const prOutcomes = yield* PrOutcomes.PrOutcomes;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
       const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
@@ -2159,6 +2162,7 @@ export const layerWsRpc = (
       const taskFolders = yield* TaskFolders.TaskFolders;
       const layoutCommandApprovalWrites =
         yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
+      const containerLayoutSettings = yield* ContainerLayoutSettings.ContainerLayoutSettings;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
@@ -3721,6 +3725,7 @@ export const layerWsRpc = (
           resourceTelemetry.readHistory(input),
         [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
+        [WS_METHODS.serverGetPrOutcomeReport]: (input) => prOutcomes.readReport(input),
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
         [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
@@ -4063,6 +4068,10 @@ export const layerWsRpc = (
               layoutCommandApprovalWrites.set({ projectId: input.projectId, ...approval }),
             { discard: true },
           ).pipe(Effect.andThen(taskFolders.layoutCommands(input.projectId))),
+        [WS_METHODS.workspaceContainerLayout]: (input) =>
+          containerLayoutSettings.read(input.projectId),
+        [WS_METHODS.workspaceUpdateContainerLayout]: (input) =>
+          containerLayoutSettings.update(input),
         [WS_METHODS.attachmentsCreateUploadUrl]: (input) => issueAttachmentUploadUrl(input),
         [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),
         [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
@@ -4260,7 +4269,7 @@ export const layerWsRpc = (
             ),
             Effect.filterOrElse(
               (created) => created !== null,
-              () => gitWorkflow.createWorktree(input),
+              () => gitWorkflow.createWorktree(input, { layoutBranch: true }),
             ),
             Effect.tap(() => refreshGitStatus(input.cwd)),
           ),

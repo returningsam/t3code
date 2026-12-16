@@ -1351,6 +1351,26 @@
       }
     ]
   ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " PR-Metrik erfasst"],
+        "other": [["count"], " PR-Metriken erfasst"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versuchte, ", ["count"], " PR-Metrik zu erfassen"],
+        "other": ["Versuchte, ", ["count"], " PR-Metriken zu erfassen"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -4252,6 +4272,20 @@
       }
     ]
   ],
+  "86a8e04f7b576e55": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "PR-Metrik erfasst",
+        "declined": "Erfassen der PR-Metrik abgelehnt",
+        "failed": "PR-Metrik konnte nicht erfasst werden",
+        "inProgress": "PR-Metrik wird erfasst",
+        "other": "PR-Metrik wird erfasst",
+        "stopped": "Erfassen der PR-Metrik angehalten"
+      }
+    ]
+  ],
   "8cd610fb84e1ef86": [
     [
       "status",
@@ -5806,6 +5840,7 @@
   "3d0a4088eec48975": "Beobachtung eines Pull Requests beenden",
   "87b82145094d0571": "Review-Leitfäden schreiben",
   "adc6158b841d1e4a": "Review-Leitfaden lesen",
+  "b7fea53ddacaa3e6": "PR-Metrik erfassen",
   "f329cd90021e9f9d": "Pull Request lesen",
   "f063a3a6abaf3c2b": "Pull Requests auflisten",
   "a8a98015e8b21e26": "Pull Requests durchsuchen",
@@ -17489,6 +17524,7 @@
   "a3bcedcc70a86ee9": "Nutzung: Kosten",
   "b8816b28178657f0": "Nutzung: Tokens",
   "933f40af3b5876b3": "Nutzung: Limits",
+  "20591a40d9f48e1e": "Nutzung: PR-Ergebnisse",
   "2d83bb4eaf928741": "Nutzung: Zeitraum: Letzte 24 Std.",
   "186789c94ac9930b": "Nutzung: Zeitraum: 7 Tage",
   "c84b603e23d52495": "Nutzung: Zeitraum: 30 Tage",
@@ -22273,6 +22309,21 @@
   "b11af3f3da3d494e": "Die Summen sind unvollständig, während ausgewählte Umgebungen scannen.",
   "8062808b87ce6032": "Modellpreise",
   "cf5409d12fc3f53b": "Alle Anbieter",
+  "5110aba608865e85": "Zuweisungen",
+  "224040d0d0ca79d3": "Review-Durchläufe",
+  "8002fb467f0aa272": "Ergebnisse nach Modell",
+  "de2a1036734d0a0c": "PR-Ergebnisse nach Anbieter, Modell und Aufwand",
+  "eaf0c95ca2552f17": "Aufwand",
+  "957f336e59850b94": "PRs",
+  "2ba2989ea137f39a": "Eröffnet",
+  "45e613cbf7eb948c": "Angehalten",
+  "4dcff1b5209a6f60": "Verworfen",
+  "f7c20c8ff20b3ccb": "Ø Korrekturrunden",
+  "2f8a110d3e8fdc3b": "Keine PR-Ereignisse in diesem Zeitraum.",
+  "4dae7e054f5e2965": "Review-Befunde",
+  "ef5bf63b5c929b90": "Review-Befunde nach Modellfamilie, Modell und Blickwinkel",
+  "6039bab92091a8c9": "Familie",
+  "c6a0f91590ef11f5": "Blickwinkel",
   "624edfb10567d447": "Preise nicht geladen",
   "2614b8d802282577": "Nur Lesezugriff",
   "2ffd304d8c1d42b1": "Gib eine Modell-ID ein.",
@@ -22340,13 +22391,16 @@
   "bb73dd0d9c91a45a": "Server aktualisieren, um Modelle zuzuordnen",
   "00933e00ea3ba26b": "Speichern fehlgeschlagen. Versuch es erneut.",
   "99a4c3e88fad5453": "Limits",
+  "eb3de15a12a6846f": "PR-Ergebnisse",
   "d62deebbf56a21aa": "Letzte 24 Std.",
   "31d67745f32ff01e": "7 Tage",
   "034099202926ab1d": "30 Tage",
   "c641e18bae73f231": "90 Tage",
+  "0a8e4aaa94a48c85": "Integriert",
   "ce090394867122c2": "Ohne Speichern verlassen? Deine Änderungen an dieser Datei gehen verloren.",
   "b2b0196ed100a298": "Ungespeicherte Änderungen",
   "e2c568e32501dd8e": "Gespeichert und aktiv",
+  "b14831032be2ddb2": [["workflow"], " läuft stattdessen aus ", ["file"], "."],
   "b02e4541d711fc02": "Die Datei auf der Festplatte lässt sich nicht laden. Die letzte funktionierende Version läuft weiter.",
   "9bede76932d0f612": "Gespeichert, läuft aber noch nicht.",
   "a452844ccad82afd": "Nicht gespeichert. Auf dem Server hat sich nichts geändert.",
@@ -22377,6 +22431,7 @@
   ],
   "d94eb9ab3201b641": "Löschen",
   "84c900d1ae72adc6": "Speichern",
+  "a27ee85fd483c288": "Diese Datei gehört zu T3 Code und kann hier nicht geändert werden. Um einen ihrer Workflows zu ändern, kopiere sie in deinen Workflow-Ordner: Ein Workflow dort läuft anstelle des integrierten mit demselben Namen.",
   "5912d817be03247a": "Die Datei wurde auf der Festplatte geändert, während du sie bearbeitet hast. Speichern ersetzt diese Änderung.",
   "0b1e6f5608826387": "Datei laden und meine Änderungen verwerfen",
   "f47b4c06aeb77c1c": "Workflow-Dateien werden geladen…",
@@ -22420,6 +22475,50 @@
   "faddd2cd3785f761": "Nichts wartet auf dich.",
   "42db5ac20ca78625": "Keine Frage passt zum Filter.",
   "9df234c85ea4dd13": "Ausführungen",
+  "435bbd372fd835a6": "Vorgeschlagen",
+  "9a6712f830b49d1e": "Blockierend",
+  "a94b36d7da2c4d9d": "Behebenswert",
+  "2658694e4e3791d5": "Abgelehnt",
+  "8400e986c8597ead": "Präzision",
+  "cea4ec77b8f5800d": "Einzigartig",
+  "e301dc1306e32e44": "Keine Reviews in diesem Zeitraum.",
+  "184cc3a9dcfcbee3": [
+    "In gemischten Reviews mit drei Prüfern stammten ",
+    ["share"],
+    " der bestätigten Funde nur von einer anderen Familie als der des Implementierers (",
+    ["unique"],
+    " von ",
+    ["confirmed"],
+    ")."
+  ],
+  "9b1b4e40f3a72f0a": [
+    "Reviews mit lokalen Modellen wichen in ",
+    ["share"],
+    " der Durchläufe aus (",
+    ["fallbacks"],
+    " von ",
+    ["runs"],
+    ")."
+  ],
+  "05ca049054aeb614": "Zuweisung",
+  "703b563db7f0b5cb": "Zuweisungen nach Anbieter und Zuweisungsgrund",
+  "e861546c2df47d46": "Grund",
+  "f9dbf1c83b4039c4": "Ø verbleibendes Kontingent",
+  "da10110a8298f03b": "Ratenlimits",
+  "639e7512aec237b0": "Keine Zuweisungen in diesem Zeitraum.",
+  "69f1b4cfbca1229a": "Harness-Ausweichlösungen",
+  "10a04d1f73f27ae7": "Ausweichlösung",
+  "ef1fb41f4ffa1f5d": "Keine ausgewählte Umgebung hat Labs → Worktree-Workflow aktiviert, was PR-Ergebnisse benötigen.",
+  "3100b1f6aa3322f2": "In diesem Zeitraum wurden keine PR-Ergebnisse erfasst.",
+  "aa73c678f82687aa": [
+    "Agenten erfassen sie mit dem Tool ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "record_pr_outcome"
+    },
+    ", während sie Pull Requests zuweisen, prüfen und ausliefern."
+  ],
   "cf89c8609f7d9be1": "Fragen",
   "ddb4eff81475fcdd": "Anderswo geschlossen",
   "53df0600313b6fc3": [
@@ -23228,5 +23327,27 @@
   "4c767b28558bc49f": "Der Text, aus dem du es ausgewählt hast, hat sich geändert. Wähle Implement erneut aus.",
   "ab11bd10f0a8483d": "Implement auf diesem Rechner lassen",
   "6974ed580c8ad504": "Entferne den Implement-Link, bevor du automatisches Routing wählst, und füge Implement dann auf dem ausgewählten Rechner hinzu.",
-  "544ddd6425cac3af": [["provider"], " (nicht verfügbar)"]
+  "544ddd6425cac3af": [["provider"], " (nicht verfügbar)"],
+  "ce4b1c4e4173581a": "Repository-Layout",
+  "0d2a1c0a0a70b2dd": "Das Repository-Layout konnte nicht geladen werden",
+  "9d9d9abca623792c": "Das Repository-Layout konnte nicht gespeichert werden",
+  "309f9fdf692bda7e": "Schalte die Worktree-Workflow-Werkzeuge für diese Umgebung ein, um diese Einstellungen zu nutzen.",
+  "747d79b3b558402a": "Benötigt ein Git-Repository.",
+  "eeee20135c5b5a94": "Erfordert den Haupt-Checkout in einem Ordner namens main.",
+  "17a911cbcc845d36": "Der Ordner mit dem Haupt-Checkout liegt in einem anderen Git-Repository, daher können diese Einstellungen nicht gespeichert werden.",
+  "262dcfadcf0b0a6a": "t3.json neben dem Haupt-Checkout ist kein JSON-Objekt, daher können diese Einstellungen nicht gespeichert werden.",
+  "725e73b6bb8fca56": "Neue Worktrees landen in einem worktrees-Ordner neben dem Haupt-Checkout, auf Branches, die mit dem Präfix unten beginnen. Der Haupt-Checkout erhält denselben Branch ohne Präfix, der ihn verfolgt.",
+  "ef8b20c1da601d9f": "Aus der .wt-Datei neben dem Haupt-Checkout übernommen.",
+  "02943398a1df39de": "Container-Layout verwenden",
+  "ef40786b478fa6fb": "Worktree-Branches beginnen damit, zum Beispiel wt/add-search. Leer lassen für wt.",
+  "05d164424920a101": "GitHub-Projektboard",
+  "129f63b919e1a00f": "Das Board für die Issues dieses Repositorys, als owner/number, zum Beispiel octo-org/5. Leer lassen für keins.",
+  "1c6ec2910cd4fc23": "Wird in t3.json neben dem Haupt-Checkout gespeichert, außerhalb des Repositorys.",
+  "8c6833052682e9bf": "Über diese Verbindung lassen sich keine Repository-Einstellungen ändern.",
+  "ceabe1a300ce8223": "Container-Layout",
+  "b17567b6bdd21348": "Haupt-Checkout worktrees Ordner Branch Präfix wt t3.json Projektboard main checkout folder branch prefix project board",
+  "85be638abaf9451a": "t3.json neben dem Haupt-Checkout enthält Kommentare oder nachgestellte Kommas, daher können diese Einstellungen nicht gespeichert werden.",
+  "387feb9ffb5b7ebf": "t3.json neben dem Haupt-Checkout kann nicht gelesen werden, daher können diese Einstellungen nicht gespeichert werden.",
+  "e6f3cd3f1d1b6557": "t3.json neben dem Haupt-Checkout ist ein symbolischer Link, daher können diese Einstellungen nicht gespeichert werden.",
+  "3bca9688718b5015": "Branch-Präfix für Worktrees"
 }

@@ -1316,6 +1316,26 @@
       }
     ]
   ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Recorded ", ["count"], " PR metric"],
+        "other": ["Recorded ", ["count"], " PR metrics"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to record ", ["count"], " PR metric"],
+        "other": ["Tried to record ", ["count"], " PR metrics"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -4092,6 +4112,20 @@
       }
     ]
   ],
+  "86a8e04f7b576e55": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Recorded a PR metric",
+        "declined": "Declined to record a PR metric",
+        "failed": "Failed to record a PR metric",
+        "inProgress": "Recording a PR metric",
+        "other": "Recording a PR metric",
+        "stopped": "Stopped recording a PR metric"
+      }
+    ]
+  ],
   "8cd610fb84e1ef86": [
     [
       "status",
@@ -5646,6 +5680,7 @@
   "3d0a4088eec48975": "Stop watching a pull request",
   "87b82145094d0571": "Write review guides",
   "adc6158b841d1e4a": "Read a review guide",
+  "b7fea53ddacaa3e6": "Record a PR metric",
   "f329cd90021e9f9d": "Read a pull request",
   "f063a3a6abaf3c2b": "List pull requests",
   "a8a98015e8b21e26": "Search pull requests",
@@ -17202,6 +17237,7 @@
   "a3bcedcc70a86ee9": "Usage: Cost",
   "b8816b28178657f0": "Usage: Tokens",
   "933f40af3b5876b3": "Usage: Limits",
+  "20591a40d9f48e1e": "Usage: PR outcomes",
   "2d83bb4eaf928741": "Usage: Period: Past 24h",
   "186789c94ac9930b": "Usage: Period: 7 days",
   "c84b603e23d52495": "Usage: Period: 30 days",
@@ -21912,6 +21948,21 @@
   "b11af3f3da3d494e": "Totals are partial while selected environments scan.",
   "8062808b87ce6032": "Model prices",
   "cf5409d12fc3f53b": "All providers",
+  "5110aba608865e85": "Dispatches",
+  "224040d0d0ca79d3": "Review runs",
+  "8002fb467f0aa272": "Outcomes by model",
+  "de2a1036734d0a0c": "PR outcomes by provider, model, and effort",
+  "eaf0c95ca2552f17": "Effort",
+  "957f336e59850b94": "PRs",
+  "2ba2989ea137f39a": "Opened",
+  "45e613cbf7eb948c": "Stopped",
+  "4dcff1b5209a6f60": "Dropped",
+  "f7c20c8ff20b3ccb": "Avg fix rounds",
+  "2f8a110d3e8fdc3b": "No PR events in this window.",
+  "4dae7e054f5e2965": "Review findings",
+  "ef5bf63b5c929b90": "Review findings by model family, model, and lens",
+  "6039bab92091a8c9": "Family",
+  "c6a0f91590ef11f5": "Lens",
   "624edfb10567d447": "Prices not loaded",
   "2614b8d802282577": "Read-only access",
   "2ffd304d8c1d42b1": "Enter a model ID.",
@@ -21979,13 +22030,16 @@
   "bb73dd0d9c91a45a": "Update server to map models",
   "00933e00ea3ba26b": "Could not save. Try again.",
   "99a4c3e88fad5453": "Limits",
+  "eb3de15a12a6846f": "PR outcomes",
   "d62deebbf56a21aa": "Past 24h",
   "31d67745f32ff01e": "7 days",
   "034099202926ab1d": "30 days",
   "c641e18bae73f231": "90 days",
+  "0a8e4aaa94a48c85": "Built-in",
   "ce090394867122c2": "Leave without saving? Your changes to this file are lost.",
   "b2b0196ed100a298": "Unsaved changes",
   "e2c568e32501dd8e": "Saved and running",
+  "b14831032be2ddb2": [["workflow"], " runs from ", ["file"], " instead."],
   "b02e4541d711fc02": "The file on disk does not load. The last version that did keeps running.",
   "9bede76932d0f612": "Saved, but it does not run yet.",
   "a452844ccad82afd": "Not saved. Nothing changed on the server.",
@@ -22013,6 +22067,7 @@
   ],
   "d94eb9ab3201b641": "Delete",
   "84c900d1ae72adc6": "Save",
+  "a27ee85fd483c288": "This file comes with T3 Code and cannot be changed here. To change one of its workflows, copy it into your workflows folder: a workflow there runs in place of the built-in one with the same name.",
   "5912d817be03247a": "The file changed on disk while you were editing. Saving replaces that change.",
   "0b1e6f5608826387": "Load the file and drop my changes",
   "f47b4c06aeb77c1c": "Loading the workflow files…",
@@ -22056,6 +22111,50 @@
   "faddd2cd3785f761": "Nothing waits on you.",
   "42db5ac20ca78625": "No question matches the filter.",
   "9df234c85ea4dd13": "Runs",
+  "435bbd372fd835a6": "Proposed",
+  "9a6712f830b49d1e": "Blocking",
+  "a94b36d7da2c4d9d": "Worth fixing",
+  "2658694e4e3791d5": "Rejected",
+  "8400e986c8597ead": "Precision",
+  "cea4ec77b8f5800d": "Unique",
+  "e301dc1306e32e44": "No reviews in this window.",
+  "184cc3a9dcfcbee3": [
+    "In mixed three-reviewer runs, ",
+    ["share"],
+    " of confirmed catches came only from a family other than the implementer's (",
+    ["unique"],
+    " of ",
+    ["confirmed"],
+    ")."
+  ],
+  "9b1b4e40f3a72f0a": [
+    "Local model reviews fell back in ",
+    ["share"],
+    " of runs (",
+    ["fallbacks"],
+    " of ",
+    ["runs"],
+    ")."
+  ],
+  "05ca049054aeb614": "Routing",
+  "703b563db7f0b5cb": "Dispatches by provider and routing reason",
+  "e861546c2df47d46": "Reason",
+  "f9dbf1c83b4039c4": "Avg quota left",
+  "da10110a8298f03b": "Rate limits",
+  "639e7512aec237b0": "No dispatches in this window.",
+  "69f1b4cfbca1229a": "Harness fallbacks",
+  "10a04d1f73f27ae7": "Fallback",
+  "ef1fb41f4ffa1f5d": "No selected environment has Labs → Worktree workflow on, which PR outcomes need.",
+  "3100b1f6aa3322f2": "No PR outcomes were recorded in this window.",
+  "aa73c678f82687aa": [
+    "Agents record them with the ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "record_pr_outcome"
+    },
+    " tool as they dispatch, review, and ship pull requests."
+  ],
   "cf89c8609f7d9be1": "Questions",
   "ddb4eff81475fcdd": "Closed elsewhere",
   "53df0600313b6fc3": [
@@ -22867,5 +22966,27 @@
   "4c767b28558bc49f": "The text you picked it from changed. Pick Implement again.",
   "ab11bd10f0a8483d": "Keep Implement on this machine",
   "6974ed580c8ad504": "Remove the Implement link before choosing automatic routing, then add Implement on the selected machine.",
-  "544ddd6425cac3af": [["provider"], " (unavailable)"]
+  "544ddd6425cac3af": [["provider"], " (unavailable)"],
+  "ce4b1c4e4173581a": "Repository layout",
+  "0d2a1c0a0a70b2dd": "Could not load the repository layout",
+  "9d9d9abca623792c": "Could not save the repository layout",
+  "309f9fdf692bda7e": "Turn on Worktree workflow tools for this environment to use these settings.",
+  "747d79b3b558402a": "Needs a Git repository.",
+  "eeee20135c5b5a94": "Needs the main checkout in a folder named main.",
+  "17a911cbcc845d36": "The folder holding the main checkout is inside another Git repository, so these settings can't be saved.",
+  "262dcfadcf0b0a6a": "t3.json beside the main checkout isn't a JSON object, so these settings can't be saved.",
+  "725e73b6bb8fca56": "New worktrees go in a worktrees folder beside the main checkout, on branches that start with the prefix below. The main checkout gets the same branch without the prefix, tracking it.",
+  "ef8b20c1da601d9f": "Imported from the .wt file beside the main checkout.",
+  "02943398a1df39de": "Use the container layout",
+  "ef40786b478fa6fb": "Worktree branches start with this, such as wt/add-search. Leave empty for wt.",
+  "05d164424920a101": "GitHub project board",
+  "129f63b919e1a00f": "The board for this repository's issues, as owner/number, such as octo-org/5. Leave empty for none.",
+  "1c6ec2910cd4fc23": "Saved in t3.json beside the main checkout, outside the repository.",
+  "8c6833052682e9bf": "This connection cannot change repository settings.",
+  "ceabe1a300ce8223": "Container layout",
+  "b17567b6bdd21348": "main checkout worktrees folder branch prefix wt t3.json project board",
+  "85be638abaf9451a": "t3.json beside the main checkout has comments or trailing commas, so these settings can't be saved.",
+  "387feb9ffb5b7ebf": "t3.json beside the main checkout can't be read, so these settings can't be saved.",
+  "e6f3cd3f1d1b6557": "t3.json beside the main checkout is a symbolic link, so these settings can't be saved.",
+  "3bca9688718b5015": "Worktree branch prefix"
 }

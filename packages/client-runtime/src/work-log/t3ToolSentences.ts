@@ -292,6 +292,23 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Record\nRecording\nRecorded\na PR metric",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Recording a PR metric",
+            completed: "Recorded a PR metric",
+            failed: "Failed to record a PR metric",
+            declined: "Declined to record a PR metric",
+            stopped: "Stopped recording a PR metric",
+            other: "Recording a PR metric",
+          },
+        )}`,
+    },
+  ],
+  [
     "Search\nSearching\nSearched\npull requests",
     {
       detail: ({ status }: { status: string }) =>

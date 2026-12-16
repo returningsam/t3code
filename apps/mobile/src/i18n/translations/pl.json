@@ -4241,6 +4241,7 @@
   "faddd2cd3785f761": "Nic na Ciebie nie czeka.",
   "d7f98b25055ea418": "Nic nie działa.",
   "bda714d03cbf0785": "Brak uruchomień.",
+  "4940b1db3a873859": "Wbudowany",
   "343254bd9478dcea": "Żadne pytania tego rodzaju nie czekają na Ciebie.",
   "63b544ca065ab8d5": "Ukryj pominięte",
   "8ee0c7ef7b01eb58": ["Pokaż ", ["count"], " pominiętych"],
@@ -6031,6 +6032,30 @@
         "many": ["Próbowano wysłać ", ["count"], " wiadomości"],
         "one": ["Próbowano wysłać ", ["count"], " wiadomość"],
         "other": ["Próbowano wysłać ", ["count"], " wiadomości"]
+      }
+    ]
+  ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zapisano ", ["count"], " metrykę PR"],
+        "few": ["Zapisano ", ["count"], " metryki PR"],
+        "many": ["Zapisano ", ["count"], " metryk PR"],
+        "other": ["Zapisano ", ["count"], " metryki PR"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano zapisać ", ["count"], " metrykę PR"],
+        "few": ["Próbowano zapisać ", ["count"], " metryki PR"],
+        "many": ["Próbowano zapisać ", ["count"], " metryk PR"],
+        "other": ["Próbowano zapisać ", ["count"], " metryki PR"]
       }
     ]
   ],
@@ -9295,6 +9320,20 @@
       }
     ]
   ],
+  "86a8e04f7b576e55": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zapisano metrykę PR",
+        "declined": "Odmówiono zapisania metryki PR",
+        "failed": "Nie udało się zapisać metryki PR",
+        "inProgress": "Zapisywanie metryki PR",
+        "other": "Zapisywanie metryki PR",
+        "stopped": "Zatrzymano zapisywanie metryki PR"
+      }
+    ]
+  ],
   "8cd610fb84e1ef86": [
     [
       "status",
@@ -10830,6 +10869,7 @@
   "3d0a4088eec48975": "Przestań obserwować pull requesta",
   "87b82145094d0571": "Napisz przewodniki przeglądu",
   "adc6158b841d1e4a": "Przeczytaj przewodnik przeglądu",
+  "b7fea53ddacaa3e6": "Zapisz metrykę PR",
   "f329cd90021e9f9d": "Przeczytaj pull requesta",
   "f063a3a6abaf3c2b": "Wyświetl listę pull requestów",
   "a8a98015e8b21e26": "Szukaj pull requestów",

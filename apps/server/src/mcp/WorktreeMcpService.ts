@@ -28,6 +28,8 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { containerLayoutBranchName } from "../vcs/containerLayout.ts";
+import type * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import type { McpInvocationScope, McpThreadInvocationScope } from "./McpInvocationContext.ts";
@@ -143,6 +145,25 @@ const make = Effect.gen(function* () {
       asOperationFailed("Unable to read server settings"),
     );
 
+  // In the container layout the worktree goes on `<prefix>/<name>`, so that is the name to check.
+  const readWorktreeBranch = Effect.fn("WorktreeMcpService.readWorktreeBranch")(function* (
+    projectId: ProjectId,
+    cwd: string,
+    branch: string,
+  ) {
+    const layout = yield* gitWorkflow.containerLayout(cwd);
+    if (layout === null) return branch;
+    const { branchNamingMode, branchNamePrefix } = yield* serverSettings.getSettings.pipe(
+      Effect.map((settings) => resolveProjectSettings(settings, projectId).settings),
+      asOperationFailed("Unable to read server settings"),
+    );
+    return containerLayoutBranchName(
+      layout.branchPrefix,
+      branch,
+      branchNamingMode === "static" ? branchNamePrefix : undefined,
+    );
+  });
+
   const handoffIds = (scope: McpThreadInvocationScope) =>
     random.uuidV4().pipe(
       Effect.map((uuid) => {
@@ -215,19 +236,22 @@ const make = Effect.gen(function* () {
           .listLocalBranchNames(projectCwd)
           .pipe(asOperationFailed("Unable to list branches"))
       : [];
-    if (localBranchNames.includes(input.branch)) {
+    const worktreeBranch = projectIsRepository
+      ? yield* readWorktreeBranch(project.id, projectCwd, input.branch)
+      : input.branch;
+    if (localBranchNames.includes(worktreeBranch)) {
       const existingRef = yield* gitWorkflow
-        .listRefs({ cwd: projectCwd, query: input.branch, refKind: "local" })
+        .listRefs({ cwd: projectCwd, query: worktreeBranch, refKind: "local" })
         .pipe(
           Effect.map((result) =>
-            result.refs.find((ref) => ref.name === input.branch && ref.isRemote !== true),
+            result.refs.find((ref) => ref.name === worktreeBranch && ref.isRemote !== true),
           ),
           Effect.orElseSucceed(() => undefined),
         );
       const checkoutPath = existingRef?.worktreePath ?? null;
       return yield* failure(
         "invalid_request",
-        `Branch '${input.branch}' already exists${
+        `Branch '${worktreeBranch}' already exists${
           checkoutPath === null ? "" : ` and is checked out at '${checkoutPath}'`
         }. Choose a different branch name, or delete the existing branch${
           checkoutPath === null ? "" : " and its worktree"
@@ -274,6 +298,11 @@ const make = Effect.gen(function* () {
     // Mask interruption after worktree creation through setup; binding can detach and interrupt the caller.
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
+        // The container layout can check out a branch that already existed, which is not ours to delete.
+        let checkedOutExistingBranch = false;
+        const linkedTrackingBranches: Array<
+          readonly [cwd: string, link: GitVcsDriver.TrackingBranchLink]
+        > = [];
         const worktree = yield* restore(
           Effect.suspend(
             (): Effect.Effect<
@@ -286,13 +315,28 @@ const make = Effect.gen(function* () {
             > =>
               taskPlan === null
                 ? gitWorkflow
-                    .createWorktree({
-                      cwd: projectCwd,
-                      refName: worktreeBaseRef,
-                      newRefName: input.branch,
-                      baseRefName,
-                      path: null,
-                    })
+                    .createWorktree(
+                      {
+                        cwd: projectCwd,
+                        refName: worktreeBaseRef,
+                        newRefName: input.branch,
+                        baseRefName,
+                        path: null,
+                      },
+                      {
+                        layoutBranch: true,
+                        progress: {
+                          onWorktreeClaimed: (_path, claimedBranch) =>
+                            Effect.sync(() => {
+                              checkedOutExistingBranch = claimedBranch === undefined;
+                            }),
+                          onTrackingBranchLinked: (link) =>
+                            Effect.sync(() => {
+                              linkedTrackingBranches.push([projectCwd, link]);
+                            }),
+                        },
+                      },
+                    )
                     .pipe(Effect.map((created) => ({ ...created.worktree, taskFolder: null })))
                 : taskFolders
                     .create({
@@ -302,6 +346,10 @@ const make = Effect.gen(function* () {
                       baseBranch: input.baseRef,
                       startFromOrigin,
                       projectCommands: projectCommandsNow,
+                      onTrackingBranchLinked: (repositoryPath, link) =>
+                        Effect.sync(() => {
+                          linkedTrackingBranches.push([repositoryPath, link]);
+                        }),
                     })
                     .pipe(
                       Effect.map((created) => {
@@ -331,30 +379,45 @@ const make = Effect.gen(function* () {
           });
 
         const createdTaskFolder = worktree.taskFolder;
-        const removeCreatedWorktree = Effect.suspend(
-          (): Effect.Effect<unknown, GitCommandError | TaskFolderError> =>
-            createdTaskFolder === null
-              ? gitWorkflow
-                  .removeWorktree({ cwd: projectCwd, path: worktreePath, force: true })
-                  .pipe(
-                    Effect.andThen(
-                      Effect.suspend(() =>
-                        gitWorkflow.deleteLocalBranch({
-                          cwd: projectCwd,
-                          refName: worktree.refName,
-                          force: true,
-                        }),
+        // Before the branches go, so `-d` keeps one the main checkout committed to.
+        const unlinkTrackingBranches = Effect.forEach(
+          linkedTrackingBranches,
+          ([cwd, link]) =>
+            gitWorkflow
+              .unlinkTrackingBranch({ cwd, ...link })
+              .pipe(Effect.ignoreCause({ log: true })),
+          { discard: true },
+        );
+        const removeCreatedWorktree = unlinkTrackingBranches.pipe(
+          Effect.andThen(
+            Effect.suspend((): Effect.Effect<unknown, GitCommandError | TaskFolderError> =>
+              createdTaskFolder === null
+                ? gitWorkflow
+                    .removeWorktree({ cwd: projectCwd, path: worktreePath, force: true })
+                    .pipe(
+                      Effect.andThen(
+                        Effect.suspend(() =>
+                          checkedOutExistingBranch
+                            ? Effect.void
+                            : gitWorkflow.deleteLocalBranch({
+                                cwd: projectCwd,
+                                refName: worktree.refName,
+                                force: true,
+                              }),
+                        ),
                       ),
-                    ),
-                  )
-              : taskFolders.remove({
-                  root: createdTaskFolder,
-                  force: true,
-                  forget: true,
-                  projectCommands: projectCommandsNow,
-                  deleteBranch: worktree.refName,
-                }),
-        ).pipe(Effect.ignoreCause({ log: true }));
+                    )
+                : taskFolders.remove({
+                    root: createdTaskFolder,
+                    force: true,
+                    forget: true,
+                    projectCommands: projectCommandsNow,
+                    deleteBranch: worktree.refName,
+                  }),
+            ),
+          ),
+          Effect.ignoreCause({ log: true }),
+        );
 
         const recheckAndBind = Effect.gen(function* () {
           // A concurrent UI binding may have landed during git work; do not orphan a second worktree.

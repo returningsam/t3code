@@ -116,6 +116,12 @@ import {
   FilesystemBrowseError,
 } from "./filesystem.ts";
 import {
+  ContainerLayoutError,
+  ProjectContainerLayout,
+  ProjectContainerLayoutInput,
+  ProjectUpdateContainerLayoutInput,
+} from "./containerLayout.ts";
+import {
   WorkspaceFoldersError,
   TaskFolder,
   TaskFolderError,
@@ -444,6 +450,7 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
+import { PrOutcomeReport, PrOutcomeReportInput, PrOutcomeStoreError } from "./prOutcomes.ts";
 import {
   StorageCleanupReport,
   DatabaseReclaimError,
@@ -543,6 +550,8 @@ export const WS_METHODS = {
   workspaceAddTaskFolderRepository: "workspace.addTaskFolderRepository",
   workspaceLayoutCommands: "workspace.layoutCommands",
   workspaceApproveLayoutCommands: "workspace.approveLayoutCommands",
+  workspaceContainerLayout: "workspace.containerLayout",
+  workspaceUpdateContainerLayout: "workspace.updateContainerLayout",
   filesystemGetMetadata: "filesystem.getMetadata",
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
@@ -686,6 +695,7 @@ export const WS_METHODS = {
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
+  serverGetPrOutcomeReport: "server.getPrOutcomeReport",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -1327,6 +1337,12 @@ const WsServerRefreshUsageRatesRpc = Rpc.make(WS_METHODS.serverRefreshUsageRates
   error: EnvironmentAuthorizationError,
 });
 
+const WsServerGetPrOutcomeReportRpc = Rpc.make(WS_METHODS.serverGetPrOutcomeReport, {
+  payload: PrOutcomeReportInput,
+  success: PrOutcomeReport,
+  error: Schema.Union([EnvironmentAuthorizationError, PrOutcomeStoreError]),
+});
+
 const WsServerSignalProcessRpc = Rpc.make(WS_METHODS.serverSignalProcess, {
   payload: ServerSignalProcessInput,
   success: ServerSignalProcessResult,
@@ -1898,6 +1914,18 @@ const WsWorkspaceApproveLayoutCommandsRpc = Rpc.make(WS_METHODS.workspaceApprove
   payload: WorkspaceApproveLayoutCommandsInput,
   success: WorkspaceLayoutCommandsResult,
   error: Schema.Union([TaskFolderError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkspaceContainerLayoutRpc = Rpc.make(WS_METHODS.workspaceContainerLayout, {
+  payload: ProjectContainerLayoutInput,
+  success: ProjectContainerLayout,
+  error: Schema.Union([ContainerLayoutError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkspaceUpdateContainerLayoutRpc = Rpc.make(WS_METHODS.workspaceUpdateContainerLayout, {
+  payload: ProjectUpdateContainerLayoutInput,
+  success: ProjectContainerLayout,
+  error: Schema.Union([ContainerLayoutError, EnvironmentAuthorizationError]),
 });
 
 const WsAgentSessionsScanRpc = Rpc.make(WS_METHODS.agentSessionsScan, {
@@ -2788,6 +2816,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerPreparePlaybookRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
+  WsServerGetPrOutcomeReportRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,
@@ -2879,6 +2908,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkspaceAddTaskFolderRepositoryRpc,
   WsWorkspaceLayoutCommandsRpc,
   WsWorkspaceApproveLayoutCommandsRpc,
+  WsWorkspaceContainerLayoutRpc,
+  WsWorkspaceUpdateContainerLayoutRpc,
   WsFilesystemGetMetadataRpc,
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,

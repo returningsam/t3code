@@ -4102,6 +4102,7 @@
   "faddd2cd3785f761": "Inget väntar på dig.",
   "d7f98b25055ea418": "Inget körs.",
   "bda714d03cbf0785": "Inga körningar än.",
+  "4940b1db3a873859": "Inbyggt",
   "343254bd9478dcea": "Inga frågor av den här typen väntar på dig.",
   "63b544ca065ab8d5": "Dölj överhoppade",
   "8ee0c7ef7b01eb58": ["Visa överhoppade (", ["count"], ")"],
@@ -5687,6 +5688,26 @@
       {
         "one": ["Försökte skicka ", ["count"], " meddelande"],
         "other": ["Försökte skicka ", ["count"], " meddelanden"]
+      }
+    ]
+  ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Registrerade ", ["count"], " PR-mätvärde"],
+        "other": ["Registrerade ", ["count"], " PR-mätvärden"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte registrera ", ["count"], " PR-mätvärde"],
+        "other": ["Försökte registrera ", ["count"], " PR-mätvärden"]
       }
     ]
   ],
@@ -8469,6 +8490,20 @@
       }
     ]
   ],
+  "86a8e04f7b576e55": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Registrerade ett PR-mätvärde",
+        "declined": "Avböjde att registrera ett PR-mätvärde",
+        "failed": "Kunde inte registrera ett PR-mätvärde",
+        "inProgress": "Registrerar ett PR-mätvärde",
+        "other": "Registrerar ett PR-mätvärde",
+        "stopped": "Slutade registrera ett PR-mätvärde"
+      }
+    ]
+  ],
   "8cd610fb84e1ef86": [
     [
       "status",
@@ -10004,6 +10039,7 @@
   "3d0a4088eec48975": "Sluta bevaka en pull request",
   "87b82145094d0571": "Skriv granskningsguider",
   "adc6158b841d1e4a": "Läs en granskningsguide",
+  "b7fea53ddacaa3e6": "Registrera ett PR-mätvärde",
   "f329cd90021e9f9d": "Läs en pull request",
   "f063a3a6abaf3c2b": "Lista pull requests",
   "a8a98015e8b21e26": "Sök pull requests",

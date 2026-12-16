@@ -69,6 +69,9 @@ import { FEEDBACK_CLI_CLIENT_LABEL } from "../feedback/FeedbackReport.ts";
 import * as Feedback from "../feedback/FeedbackService.ts";
 import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
 import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
+import * as PrOutcomes from "../prOutcomes/PrOutcomes.ts";
+import * as PrOutcomesHandlers from "./toolkits/prOutcomes/handlers.ts";
+import { PrOutcomesToolkit } from "./toolkits/prOutcomes/tools.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
@@ -1560,6 +1563,104 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
       for (const token of ["agentToken", "cliToken"]) {
         expect(yield* listed(token)).toEqual(["t3_feedback"]);
       }
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("offers record_pr_outcome only while the worktree workflow is on", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const agentScope: McpInvocationContext.McpThreadInvocationScope = {
+        environmentId,
+        requestNamespace: "agentToken",
+        thread: {
+          threadId: ThreadId.make("thread-pr-outcomes"),
+          providerSessionId: "agentToken",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+      const settingsContext = yield* Layer.build(ServerSettings.layerTest());
+      const settings = Context.get(settingsContext, ServerSettings.ServerSettingsService);
+      const serverLayer = McpHttpServer.layerMcpTransport(
+        McpHttpServer.toolkitRegistration(PrOutcomesToolkit, PrOutcomesHandlers.layer),
+      ).pipe(
+        Layer.provide(Layer.succeedContext(settingsContext)),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(
+          Layer.mock(PrOutcomes.PrOutcomes)({
+            record: () => Effect.succeed({ ts: "2026-12-01T00:00:00.000Z" }),
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+            resolve: (token) => Effect.succeed(token === "agentToken" ? agentScope : undefined),
+          }),
+        ),
+      );
+      yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+        Layer.build,
+      );
+      const httpClient = yield* HttpClient.HttpClient;
+      const rpc = (method: string, params: object) =>
+        Effect.gen(function* () {
+          const headers = {
+            accept: "application/json, text/event-stream",
+            authorization: "Bearer agentToken",
+          };
+          const initialize = yield* httpClient.post("/mcp", {
+            headers,
+            body: HttpBody.text(
+              `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+              "application/json",
+            ),
+          });
+          const response = yield* httpClient.post("/mcp", {
+            headers: {
+              ...headers,
+              "mcp-session-id": initialize.headers["mcp-session-id"]!,
+              "mcp-protocol-version": "2025-06-18",
+            },
+            body: HttpBody.text(
+              JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
+              "application/json",
+            ),
+          });
+          return (yield* response.json) as {
+            readonly result?: { readonly tools?: ReadonlyArray<{ readonly name: string }> };
+            readonly error?: unknown;
+          };
+        });
+      const listed = rpc("tools/list", {}).pipe(
+        Effect.map((body) => body.result?.tools?.map((tool) => tool.name)),
+      );
+
+      expect(yield* listed).toEqual([]);
+      expect(
+        yield* rpc("tools/call", {
+          name: "record_pr_outcome",
+          arguments: { type: "pr_outcome", event: "opened" },
+        }),
+      ).toMatchObject({
+        error: { code: -32602, message: "Tool 'record_pr_outcome' not found" },
+      });
+
+      yield* settings.updateSettings({ worktreeWorkflowEnabled: true });
+      expect(yield* listed).toEqual(["record_pr_outcome"]);
+      // wt's logging template sends null for every reviewer's unused `fallback`.
+      expect(
+        yield* rpc("tools/call", {
+          name: "record_pr_outcome",
+          arguments: {
+            type: "review",
+            repo: "demo",
+            target: null,
+            reviewers: [{ lens: "correctness", fallback: null }],
+          },
+        }),
+      ).toMatchObject({ result: { isError: false } });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

@@ -43,6 +43,7 @@ import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ContainerLayoutEnabled from "../vcs/ContainerLayoutEnabled.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "./ProjectFaviconResolver.ts";
@@ -115,6 +116,7 @@ const layerTestFor = (
     Layer.provideMerge(projectMetadataLayer),
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provideMerge(ServerSettings.layerTest()),
+    Layer.provideMerge(ContainerLayoutEnabled.layerEnabled),
     Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "project-service-test-" })),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Layer.provideMerge(layerEnrichmentCompletions),
@@ -543,6 +545,20 @@ it.layer(layerTest)("ProjectService", (it) => {
         workspaceRoot: NodePath.join(container, "main"),
       });
       assert.equal(created.title, expected);
+    }),
+  );
+  it.effect("titles a container layout project after its container without a .wt name", () =>
+    Effect.gen(function* () {
+      const service = yield* ProjectService.ProjectService;
+      const container = makeWtContainer(null);
+      NodeFS.writeFileSync(NodePath.join(container, "t3.json"), '{ "containerLayout": true }\n');
+      const created = yield* service.create({
+        commandId: CommandId.make("command:wt:t3-json"),
+        projectId: ProjectId.make("project:wt:t3-json"),
+        title: "main",
+        workspaceRoot: NodePath.join(container, "main"),
+      });
+      assert.equal(created.title, NodePath.basename(container));
     }),
   );
   it.effect("auto-bootstraps a workspace exactly once", () =>

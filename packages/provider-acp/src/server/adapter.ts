@@ -629,7 +629,9 @@ export interface AcpAdapterV2Flavor {
    * Sent in the same turn when a prompt ends `end_turn` after T3 answered a root-session request
    * `"deny-and-continue"`, so an agent that stops at the denial carries on without the action.
    */
-  readonly denialContinuationPrompt?: string;
+  readonly denialContinuationPrompt?: (
+    denied: ReadonlyArray<EffectAcpSchema.RequestPermissionRequest>,
+  ) => string;
   readonly approvalOptions?: (
     request: EffectAcpSchema.RequestPermissionRequest,
   ) => ReadonlyArray<ProviderApprovalOption>;
@@ -2148,8 +2150,8 @@ interface ActiveAcpTurn {
   promptSequence: number;
   /** The turn already resent a prompt after a resumable outcome failure. */
   outcomeResumed: boolean;
-  /** T3 answered a root-session request `"deny-and-continue"` since the latest prompt went out. */
-  continuableDenial: boolean;
+  /** Root-session requests T3 answered `"deny-and-continue"` since the latest prompt went out. */
+  continuableDenials: Array<EffectAcpSchema.RequestPermissionRequest>;
   /** Prompts sent with `denialContinuationPrompt`, capped by `ACP_DENIAL_CONTINUATION_LIMIT`. */
   denialContinuations: number;
   /** A denial continuation is queued with no prompt in flight, so Stop ends the turn itself. */
@@ -9265,11 +9267,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     ? yield* Ref.get(activeTurn)
                     : yield* activeContext;
                   const rootSession = params.sessionId === (yield* Ref.get(activeSessionId));
+                  const decidedRequest = policyRequest(
+                    rootSession ? context?.tools.get(params.toolCall.toolCallId) : undefined,
+                  );
                   const decided = yield* dispositionFor(
                     context?.input.runtimePolicy ?? latestRuntimePolicy,
-                    policyRequest(
-                      rootSession ? context?.tools.get(params.toolCall.toolCallId) : undefined,
-                    ),
+                    decidedRequest,
                   );
                   // A flavor may read files to decide, and a Stop that restarts the runtime does
                   // not wait for this callback, so the turn may have ended meanwhile.
@@ -9291,7 +9294,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   const disposition =
                     decided === "deny-and-continue" && rootSession && !promptOpen ? "ask" : decided;
                   if (disposition === "deny-and-continue" && rootSession && context !== null) {
-                    context.continuableDenial = true;
+                    context.continuableDenials.push(decidedRequest);
                   }
                   if (disposition === "allow") {
                     const optionId = selectAutoApprovedPermissionOption(answerableParams);
@@ -11324,7 +11327,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     rollbackOfferedAppContext();
                   }
                   // Denials in a prompt a steer replaced must not continue the steer's reply.
-                  if (superseded()) context.continuableDenial = false;
+                  if (superseded()) context.continuableDenials = [];
                   if (context.finalized || followsAgentWorkState || superseded()) return;
                   // ACP v2 reports a failed prompt through its idle stop reason, not an RPC error.
                   const outcome =
@@ -11380,7 +11383,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     denialContinuationPrompt !== undefined &&
                     hiddenFailure === undefined &&
                     result.stopReason === "end_turn" &&
-                    context.continuableDenial &&
+                    context.continuableDenials.length > 0 &&
                     !context.interrupted &&
                     steersWithPrompt &&
                     context.denialContinuations < ACP_DENIAL_CONTINUATION_LIMIT
@@ -11395,7 +11398,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                         providerTurnId: context.providerTurnId,
                         message: {
                           ...context.input.message,
-                          text: denialContinuationPrompt,
+                          text: denialContinuationPrompt(context.continuableDenials),
                           attachments: [],
                         },
                       },
@@ -11790,7 +11793,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               foregroundIdle: yield* Deferred.make<void>(),
               promptSequence: 0,
               outcomeResumed: false,
-              continuableDenial: false,
+              continuableDenials: [],
               denialContinuations: 0,
               denialContinuationPending: false,
               promptSentAt: null,
@@ -12142,7 +12145,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   const wasPromptSettled = context.promptSettled;
                   context.promptSettled = false;
                   context.promptSettledStatus = null;
-                  context.continuableDenial = false;
+                  context.continuableDenials = [];
                   context.denialContinuationPending = false;
                   context.backgroundFinalizeGeneration += 1;
                   context.promptSentAt = yield* Clock.currentTimeMillis;

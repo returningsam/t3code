@@ -4111,6 +4111,7 @@
   "faddd2cd3785f761": "Nichts wartet auf dich.",
   "d7f98b25055ea418": "Es läuft nichts.",
   "bda714d03cbf0785": "Noch keine Ausführungen.",
+  "4940b1db3a873859": "Integriert",
   "343254bd9478dcea": "Keine Fragen dieser Art warten auf dich.",
   "63b544ca065ab8d5": "Übersprungene ausblenden",
   "8ee0c7ef7b01eb58": [["count"], " übersprungene anzeigen"],
@@ -5706,6 +5707,26 @@
       {
         "one": ["Versucht, ", ["count"], " Nachricht zu senden"],
         "other": ["Versucht, ", ["count"], " Nachrichten zu senden"]
+      }
+    ]
+  ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " PR-Metrik erfasst"],
+        "other": [["count"], " PR-Metriken erfasst"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versuchte, ", ["count"], " PR-Metrik zu erfassen"],
+        "other": ["Versuchte, ", ["count"], " PR-Metriken zu erfassen"]
       }
     ]
   ],
@@ -8568,6 +8589,20 @@
       }
     ]
   ],
+  "86a8e04f7b576e55": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "PR-Metrik erfasst",
+        "declined": "Erfassen der PR-Metrik abgelehnt",
+        "failed": "PR-Metrik konnte nicht erfasst werden",
+        "inProgress": "PR-Metrik wird erfasst",
+        "other": "PR-Metrik wird erfasst",
+        "stopped": "Erfassen der PR-Metrik angehalten"
+      }
+    ]
+  ],
   "8cd610fb84e1ef86": [
     [
       "status",
@@ -10103,6 +10138,7 @@
   "3d0a4088eec48975": "Beobachtung eines Pull Requests beenden",
   "87b82145094d0571": "Review-Leitfäden schreiben",
   "adc6158b841d1e4a": "Review-Leitfaden lesen",
+  "b7fea53ddacaa3e6": "PR-Metrik erfassen",
   "f329cd90021e9f9d": "Pull Request lesen",
   "f063a3a6abaf3c2b": "Pull Requests auflisten",
   "a8a98015e8b21e26": "Pull Requests durchsuchen",

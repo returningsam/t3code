@@ -2,6 +2,7 @@ import { useGT } from "gt-react";
 
 import { AgentRoutingSettings } from "./AgentRoutingSettings";
 import { ImplementSettings } from "./ImplementSettings";
+import { ProjectContainerLayoutSettings } from "./ProjectContainerLayoutSettings";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -35,6 +36,7 @@ export function WorktreeWorkflowSettings() {
           // Each feature adds its own settings group here.
           <div className="mt-2 mb-2 space-y-6 border-l-2 border-border/60 ps-3">
             <AgentRoutingSettings />
+            <ProjectContainerLayoutSettings />
             <ImplementSettings />
           </div>
         ) : null}

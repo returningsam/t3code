@@ -4138,6 +4138,7 @@
   "faddd2cd3785f761": "Nada espera tu respuesta.",
   "d7f98b25055ea418": "No hay nada en ejecución.",
   "bda714d03cbf0785": "Aún no hay ejecuciones.",
+  "4940b1db3a873859": "Integrado",
   "343254bd9478dcea": "No hay preguntas de este tipo esperándote.",
   "63b544ca065ab8d5": "Ocultar omitidos",
   "8ee0c7ef7b01eb58": ["Mostrar ", ["count"], " omitidos"],
@@ -5728,6 +5729,26 @@
       {
         "one": ["Intentó enviar ", ["count"], " mensaje"],
         "other": ["Intentó enviar ", ["count"], " mensajes"]
+      }
+    ]
+  ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Registró ", ["count"], " métrica de PR"],
+        "other": ["Registró ", ["count"], " métricas de PR"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó registrar ", ["count"], " métrica de PR"],
+        "other": ["Intentó registrar ", ["count"], " métricas de PR"]
       }
     ]
   ],
@@ -8534,6 +8555,20 @@
       }
     ]
   ],
+  "86a8e04f7b576e55": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Registró una métrica de PR",
+        "declined": "Se rechazó registrar una métrica de PR",
+        "failed": "No se pudo registrar una métrica de PR",
+        "inProgress": "Registrando una métrica de PR",
+        "other": "Registrando una métrica de PR",
+        "stopped": "Se detuvo el registro de una métrica de PR"
+      }
+    ]
+  ],
   "8cd610fb84e1ef86": [
     [
       "status",
@@ -10069,6 +10104,7 @@
   "3d0a4088eec48975": "Dejar de seguir una pull request",
   "87b82145094d0571": "Escribir guías de revisión",
   "adc6158b841d1e4a": "Leer una guía de revisión",
+  "b7fea53ddacaa3e6": "Registrar una métrica de PR",
   "f329cd90021e9f9d": "Leer una pull request",
   "f063a3a6abaf3c2b": "Listar pull requests",
   "a8a98015e8b21e26": "Buscar pull requests",

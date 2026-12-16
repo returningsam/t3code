@@ -1535,6 +1535,30 @@
       }
     ]
   ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zapisano ", ["count"], " metrykę PR"],
+        "few": ["Zapisano ", ["count"], " metryki PR"],
+        "many": ["Zapisano ", ["count"], " metryk PR"],
+        "other": ["Zapisano ", ["count"], " metryki PR"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano zapisać ", ["count"], " metrykę PR"],
+        "few": ["Próbowano zapisać ", ["count"], " metryki PR"],
+        "many": ["Próbowano zapisać ", ["count"], " metryk PR"],
+        "other": ["Próbowano zapisać ", ["count"], " metryki PR"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -4900,6 +4924,20 @@
       }
     ]
   ],
+  "86a8e04f7b576e55": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zapisano metrykę PR",
+        "declined": "Odmówiono zapisania metryki PR",
+        "failed": "Nie udało się zapisać metryki PR",
+        "inProgress": "Zapisywanie metryki PR",
+        "other": "Zapisywanie metryki PR",
+        "stopped": "Zatrzymano zapisywanie metryki PR"
+      }
+    ]
+  ],
   "8cd610fb84e1ef86": [
     [
       "status",
@@ -6456,6 +6494,7 @@
   "3d0a4088eec48975": "Przestań obserwować pull request",
   "87b82145094d0571": "Napisz przewodniki przeglądu",
   "adc6158b841d1e4a": "Przeczytaj przewodnik przeglądu",
+  "b7fea53ddacaa3e6": "Zapisz metrykę PR",
   "f329cd90021e9f9d": "Przeczytaj pull request",
   "f063a3a6abaf3c2b": "Wyświetl listę pull requestów",
   "a8a98015e8b21e26": "Szukaj pull requestów",
@@ -18825,6 +18864,7 @@
   "a3bcedcc70a86ee9": "Użycie: Koszt",
   "b8816b28178657f0": "Użycie: Tokeny",
   "933f40af3b5876b3": "Użycie: Limity",
+  "20591a40d9f48e1e": "Użycie: wyniki PR",
   "2d83bb4eaf928741": "Użycie: Okres: Ostatnie 24 h",
   "186789c94ac9930b": "Użycie: Okres: 7 dni",
   "c84b603e23d52495": "Użycie: Okres: 30 dni",
@@ -23821,6 +23861,21 @@
   "b11af3f3da3d494e": "Sumy są częściowe, dopóki wybrane środowiska się skanują.",
   "8062808b87ce6032": "Ceny modeli",
   "cf5409d12fc3f53b": "Wszyscy dostawcy",
+  "5110aba608865e85": "Przydziały",
+  "224040d0d0ca79d3": "Przeglądy",
+  "8002fb467f0aa272": "Wyniki według modelu",
+  "de2a1036734d0a0c": "Wyniki PR według dostawcy, modelu i nakładu",
+  "eaf0c95ca2552f17": "Nakład",
+  "957f336e59850b94": "PR",
+  "2ba2989ea137f39a": "Otwarte",
+  "45e613cbf7eb948c": "Zatrzymane",
+  "4dcff1b5209a6f60": "Porzucone",
+  "f7c20c8ff20b3ccb": "Śr. rundy poprawek",
+  "2f8a110d3e8fdc3b": "Brak zdarzeń PR w tym okresie.",
+  "4dae7e054f5e2965": "Ustalenia przeglądu",
+  "ef5bf63b5c929b90": "Ustalenia przeglądu według rodziny modeli, modelu i perspektywy",
+  "6039bab92091a8c9": "Rodzina",
+  "c6a0f91590ef11f5": "Perspektywa",
   "624edfb10567d447": "Ceny nie zostały wczytane",
   "2614b8d802282577": "Dostęp tylko do odczytu",
   "2ffd304d8c1d42b1": "Podaj identyfikator modelu.",
@@ -23888,13 +23943,16 @@
   "bb73dd0d9c91a45a": "Zaktualizuj serwer, aby mapować modele",
   "00933e00ea3ba26b": "Nie udało się zapisać. Spróbuj ponownie.",
   "99a4c3e88fad5453": "Limity",
+  "eb3de15a12a6846f": "Wyniki PR",
   "d62deebbf56a21aa": "Ostatnie 24 godziny",
   "31d67745f32ff01e": "7 dni",
   "034099202926ab1d": "30 dni",
   "c641e18bae73f231": "90 dni",
+  "0a8e4aaa94a48c85": "Wbudowany",
   "ce090394867122c2": "Wyjść bez zapisywania? Twoje zmiany w tym pliku zostaną utracone.",
   "b2b0196ed100a298": "Niezapisane zmiany",
   "e2c568e32501dd8e": "Zapisane i uruchomione",
+  "b14831032be2ddb2": [["workflow"], " uruchamia się zamiast tego z ", ["file"], "."],
   "b02e4541d711fc02": "Plik na dysku nie wczytuje się. Ostatnia wersja, która się wczytała, nadal działa.",
   "9bede76932d0f612": "Zapisane, ale jeszcze nie działa.",
   "a452844ccad82afd": "Niezapisane. Na serwerze nic się nie zmieniło.",
@@ -23926,6 +23984,7 @@
   ],
   "d94eb9ab3201b641": "Usuń",
   "84c900d1ae72adc6": "Zapisz",
+  "a27ee85fd483c288": "Ten plik jest dostarczany z T3 Code i nie można go tu zmienić. Aby zmienić jeden z jego workflowów, skopiuj go do swojego folderu workflowów: workflow z tego folderu uruchamia się zamiast wbudowanego o tej samej nazwie.",
   "5912d817be03247a": "Plik zmienił się na dysku podczas edycji. Zapisanie nadpisze tę zmianę.",
   "0b1e6f5608826387": "Wczytaj plik i porzuć moje zmiany",
   "f47b4c06aeb77c1c": "Wczytywanie plików workflowów…",
@@ -23969,6 +24028,50 @@
   "faddd2cd3785f761": "Nic nie czeka na Ciebie.",
   "42db5ac20ca78625": "Żadne pytanie nie pasuje do filtra.",
   "9df234c85ea4dd13": "Uruchomienia",
+  "435bbd372fd835a6": "Zaproponowane",
+  "9a6712f830b49d1e": "Blokujące",
+  "a94b36d7da2c4d9d": "Warte poprawy",
+  "2658694e4e3791d5": "Odrzucone",
+  "8400e986c8597ead": "Precyzja",
+  "cea4ec77b8f5800d": "Unikalne",
+  "e301dc1306e32e44": "Brak przeglądów w tym okresie.",
+  "184cc3a9dcfcbee3": [
+    "W mieszanych przeglądach z trzema recenzentami ",
+    ["share"],
+    " potwierdzonych ustaleń pochodziło wyłącznie z rodziny innej niż rodzina implementującego (",
+    ["unique"],
+    " z ",
+    ["confirmed"],
+    ")."
+  ],
+  "9b1b4e40f3a72f0a": [
+    "Przeglądy modeli lokalnych przeszły na rozwiązanie zastępcze w ",
+    ["share"],
+    " uruchomień (",
+    ["fallbacks"],
+    " z ",
+    ["runs"],
+    ")."
+  ],
+  "05ca049054aeb614": "Kierowanie",
+  "703b563db7f0b5cb": "Przydziały według dostawcy i powodu kierowania",
+  "e861546c2df47d46": "Powód",
+  "f9dbf1c83b4039c4": "Śr. pozostały limit",
+  "da10110a8298f03b": "Limity szybkości",
+  "639e7512aec237b0": "Brak przydziałów w tym okresie.",
+  "69f1b4cfbca1229a": "Rozwiązania zastępcze środowiska",
+  "10a04d1f73f27ae7": "Rozwiązanie zastępcze",
+  "ef1fb41f4ffa1f5d": "Żadne wybrane środowisko nie ma włączonego Labs → Przepływ pracy z worktree, którego wymagają wyniki PR.",
+  "3100b1f6aa3322f2": "W tym okresie nie zapisano żadnych wyników PR.",
+  "aa73c678f82687aa": [
+    "Agenci zapisują je narzędziem ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "record_pr_outcome"
+    },
+    " podczas przydzielania, przeglądania i wydawania pull requestów."
+  ],
   "cf89c8609f7d9be1": "Pytania",
   "ddb4eff81475fcdd": "Zamknięte gdzie indziej",
   "53df0600313b6fc3": [
@@ -24794,5 +24897,27 @@
   "4c767b28558bc49f": "Tekst, z którego wybrano tę opcję, zmienił się. Wybierz Implement ponownie.",
   "ab11bd10f0a8483d": "Zachowaj Implement na tym komputerze",
   "6974ed580c8ad504": "Usuń link Implement przed wyborem automatycznego routingu, a potem dodaj Implement na wybranym komputerze.",
-  "544ddd6425cac3af": [["provider"], " (niedostępny)"]
+  "544ddd6425cac3af": [["provider"], " (niedostępny)"],
+  "ce4b1c4e4173581a": "Układ repozytorium",
+  "0d2a1c0a0a70b2dd": "Nie udało się wczytać układu repozytorium",
+  "9d9d9abca623792c": "Nie udało się zapisać układu repozytorium",
+  "309f9fdf692bda7e": "Włącz Narzędzia przepływu pracy z worktree w tym środowisku, aby korzystać z tych ustawień.",
+  "747d79b3b558402a": "Wymaga repozytorium Git.",
+  "eeee20135c5b5a94": "Wymaga głównego checkoutu w folderze o nazwie main.",
+  "17a911cbcc845d36": "Folder z głównym checkoutem znajduje się w innym repozytorium Git, więc nie można zapisać tych ustawień.",
+  "262dcfadcf0b0a6a": "t3.json obok głównego checkoutu nie jest obiektem JSON, więc nie można zapisać tych ustawień.",
+  "725e73b6bb8fca56": "Nowe worktree trafiają do folderu worktrees obok głównego checkoutu, na gałęzie zaczynające się od prefiksu poniżej. Główny checkout dostaje tę samą gałąź bez prefiksu, która ją śledzi.",
+  "ef8b20c1da601d9f": "Zaimportowano z pliku .wt obok głównego checkoutu.",
+  "02943398a1df39de": "Używaj układu kontenera",
+  "ef40786b478fa6fb": "Gałęzie worktree zaczynają się od tego, np. wt/add-search. Zostaw puste, aby użyć wt.",
+  "05d164424920a101": "Tablica projektu GitHub",
+  "129f63b919e1a00f": "Tablica dla zgłoszeń tego repozytorium w formacie owner/number, np. octo-org/5. Zostaw puste, jeśli brak.",
+  "1c6ec2910cd4fc23": "Zapisywane w t3.json obok głównego checkoutu, poza repozytorium.",
+  "8c6833052682e9bf": "To połączenie nie może zmieniać ustawień repozytorium.",
+  "ceabe1a300ce8223": "Układ kontenera",
+  "b17567b6bdd21348": "główny checkout worktrees folder gałąź prefiks wt t3.json tablica projektu main checkout folder branch prefix project board",
+  "85be638abaf9451a": "t3.json obok głównego checkoutu zawiera komentarze lub końcowe przecinki, więc nie można zapisać tych ustawień.",
+  "387feb9ffb5b7ebf": "Nie można odczytać t3.json obok głównego checkoutu, więc nie można zapisać tych ustawień.",
+  "e6f3cd3f1d1b6557": "t3.json obok głównego checkoutu jest dowiązaniem symbolicznym, więc nie można zapisać tych ustawień.",
+  "3bca9688718b5015": "Prefiks gałęzi worktree"
 }
