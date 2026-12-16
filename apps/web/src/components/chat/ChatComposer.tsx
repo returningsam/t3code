@@ -475,6 +475,7 @@ export interface ChatComposerProps {
   onUsageLimitsCommand?: (() => void) | undefined;
   sideChatAvailable?: boolean;
   sideChatDisabledReason?: string | null;
+  coordinateAvailable?: boolean;
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   onFreshSession?: (() => void) | undefined;
   environmentUnavailable: {
@@ -1347,6 +1348,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     sideChatAvailable: props.sideChatAvailable === true,
     sideChatDisabledReason: props.sideChatDisabledReason ?? null,
     freshSessionAvailable: props.onFreshSession !== undefined,
+    coordinateAvailable: props.coordinateAvailable === true,
     compactSlashCommandAvailable,
     selectedProvider,
     selectedProviderSkills,
@@ -2356,6 +2358,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         if (applied) setComposerHighlightedItemId(null);
         return;
       }
+      if (item.command === "coordinate") {
+        const replacement = `${trigger.kind === "skill" ? "$" : "/"}coordinate `;
+        const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
+          snapshot.value,
+          trigger.rangeEnd,
+          replacement,
+        );
+        const applied = applyPromptReplacement(
+          trigger.rangeStart,
+          replacementRangeEnd,
+          replacement,
+          { expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd) },
+        );
+        if (applied) setComposerHighlightedItemId(null);
+        return;
+      }
       return;
     }
     if (item.type === "provider-slash-command") {
@@ -3065,6 +3083,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     commandText: composerSendState.trimmedPrompt,
     holdsOnlyText: holdsNoAttachedContext && replyTo === null,
     sideChat: props.sideChatAvailable === true || (props.sideChatDisabledReason ?? null) !== null,
+    coordinate: props.coordinateAvailable === true,
     usageLimits: props.onUsageLimitsCommand !== undefined,
     codexFeedback: codexFeedbackOffered,
     freshSession: props.onFreshSession !== undefined,

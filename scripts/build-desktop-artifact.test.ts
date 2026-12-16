@@ -17,6 +17,7 @@ import { fromYaml } from "@t3tools/shared/schemaYaml";
 
 import {
   buildDesktopBundles,
+  BundledBuiltInWorkflowsMissingError,
   BundleNotSelfContainedError,
   BuildCommandFailedError,
   readWorkspaceConfig,
@@ -29,6 +30,7 @@ import {
   resolveMacPasskeySigningConfiguration,
   resolveMergedStageDependencies,
   stageWslRuntimeArchive,
+  validateBundledBuiltInWorkflows,
   validateLinuxPackagedPayload,
   validateMacPackagedPayload,
   validateWindowsPackagedPayload,
@@ -1056,6 +1058,33 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.deepStrictEqual(staged, source);
         const hash = yield* fs.readFileString(hashPath);
         assert.equal(hash, `${NodeCrypto.createHash("sha256").update(source).digest("hex")}\n`);
+      }),
+    ),
+  );
+
+  it.effect("verifies every built-in workflow file is staged in apps/server/dist/workflows", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-builtin-workflows-stage-" });
+        const sourceDir = path.join(root, "source");
+        const stagedDir = path.join(root, "staged");
+        yield* fs.makeDirectory(sourceDir, { recursive: true });
+        yield* fs.makeDirectory(stagedDir, { recursive: true });
+        yield* fs.writeFileString(path.join(sourceDir, "coordinate.ts"), "export {};\n");
+        yield* fs.writeFileString(path.join(sourceDir, "triage.ts"), "export {};\n");
+        yield* fs.writeFileString(path.join(sourceDir, "README.md"), "# docs\n");
+        yield* fs.writeFileString(path.join(stagedDir, "coordinate.ts"), "export {};\n");
+
+        const missingError = yield* Effect.flip(
+          validateBundledBuiltInWorkflows(sourceDir, stagedDir),
+        );
+        assert.instanceOf(missingError, BundledBuiltInWorkflowsMissingError);
+        assert.deepStrictEqual(missingError.missingFiles, ["triage.ts"]);
+
+        yield* fs.writeFileString(path.join(stagedDir, "triage.ts"), "export {};\n");
+        yield* validateBundledBuiltInWorkflows(sourceDir, stagedDir);
       }),
     ),
   );

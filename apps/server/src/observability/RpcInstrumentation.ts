@@ -126,6 +126,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.workflowsAnswer]: "workflows",
   [WS_METHODS.workflowsResume]: "workflows",
   [WS_METHODS.workflowsCancel]: "workflows",
+  [WS_METHODS.workflowsStart]: "workflows",
   [WS_METHODS.workflowsGetDefinition]: "workflows",
   [WS_METHODS.workflowsSaveDefinition]: "workflows",
   [WS_METHODS.workflowsDeleteDefinition]: "workflows",

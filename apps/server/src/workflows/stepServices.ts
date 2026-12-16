@@ -1,6 +1,12 @@
 // What a step's own code may use besides plain Effect: state shared between runs, and a way to
 // wake a run that waits. Both touch the world, so they are for inside `step` and `onEnd`.
-import type { WorkflowRunSubject } from "@t3tools/contracts";
+import {
+  PlaybookId,
+  PrOutcomeRecordInput,
+  type PrOutcomeRecordResult,
+  type ServerPreparePlaybookResult,
+  type WorkflowRunSubject,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -124,7 +130,76 @@ export class Runs extends Context.Service<
   }
 >()("t3/workflows/stepServices/Runs") {}
 
-export type InStep = KeyValues | Signals | Runs | WorkflowForge | StepReferences;
+export class WorkflowPlaybooksError extends Schema.TaggedError<WorkflowPlaybooksError>()(
+  "WorkflowPlaybooksError",
+  {
+    reason: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
+export class WorkflowPlaybooks extends Context.Service<
+  WorkflowPlaybooks,
+  {
+    readonly prepare: (
+      playbook: PlaybookId,
+    ) => Effect.Effect<ServerPreparePlaybookResult, WorkflowPlaybooksError>;
+  }
+>()("t3/workflows/stepServices/WorkflowPlaybooks") {}
+
+export const unavailablePlaybooks = WorkflowPlaybooks.of({
+  prepare: Effect.fn("WorkflowPlaybooks.prepare")(() =>
+    Effect.fail(
+      new WorkflowPlaybooksError({
+        reason: "Playbooks are not available to workflows on this server.",
+      }),
+    ),
+  ),
+});
+
+export class WorkflowPrOutcomesError extends Schema.TaggedError<WorkflowPrOutcomesError>()(
+  "WorkflowPrOutcomesError",
+  {
+    reason: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
+export class WorkflowPrOutcomes extends Context.Service<
+  WorkflowPrOutcomes,
+  {
+    readonly record: (
+      event: PrOutcomeRecordInput,
+    ) => Effect.Effect<PrOutcomeRecordResult, WorkflowPrOutcomesError>;
+  }
+>()("t3/workflows/stepServices/WorkflowPrOutcomes") {}
+
+export const unavailablePrOutcomes = WorkflowPrOutcomes.of({
+  record: Effect.fn("WorkflowPrOutcomes.record")(() =>
+    Effect.fail(
+      new WorkflowPrOutcomesError({
+        reason: "PR outcomes are not available to workflows on this server.",
+      }),
+    ),
+  ),
+});
+
+export type InStep =
+  | KeyValues
+  | Signals
+  | Runs
+  | WorkflowForge
+  | WorkflowPlaybooks
+  | WorkflowPrOutcomes
+  | StepReferences;
 
 /**
  * What a step needs of the engine, which exists only once the engine does, while the workflows
@@ -222,6 +297,8 @@ export const forStep = (
   keyValues: KeyValues["Service"],
   link: EngineLink["Service"],
   forge: WorkflowForge["Service"],
+  playbooksService: WorkflowPlaybooks["Service"],
+  prOutcomesService: WorkflowPrOutcomes["Service"],
   runId: string,
   name: string,
 ): Context.Context<InStep> => {
@@ -229,6 +306,8 @@ export const forStep = (
   const sent = new Map<string, number>();
   return Context.make(KeyValues, keyValues).pipe(
     Context.add(WorkflowForge, forge),
+    Context.add(WorkflowPlaybooks, playbooksService),
+    Context.add(WorkflowPrOutcomes, prOutcomesService),
     Context.merge(stepReferences(store, runId, name)),
     Context.add(
       Signals,
@@ -534,3 +613,41 @@ export const runs = (filter?: {
       tag: filter?.tag,
     });
   });
+
+const decodePlaybookId = Schema.decodeUnknownEffect(PlaybookId);
+
+/** Built-in playbooks prepared in T3's state directory. Requires Settings → Labs → Worktree workflow. */
+export const playbooks = {
+  prepare: (playbook: PlaybookId) =>
+    Effect.flatMap(WorkflowPlaybooks, (service) =>
+      decodePlaybookId(playbook).pipe(
+        Effect.mapError(
+          (cause) =>
+            new WorkflowPlaybooksError({
+              reason: `Unknown playbook "${String(playbook)}". Expected one of: ${PlaybookId.literals.join(", ")}.`,
+              cause,
+            }),
+        ),
+        Effect.flatMap((id) => service.prepare(id)),
+      ),
+    ),
+};
+
+const decodePrOutcomeRecordInput = Schema.decodeUnknownEffect(PrOutcomeRecordInput);
+
+/** Records PR outcome events for the Usage page. Requires Settings → Labs → Worktree workflow. */
+export const prOutcomes = {
+  record: (event: PrOutcomeRecordInput) =>
+    Effect.flatMap(WorkflowPrOutcomes, (service) =>
+      decodePrOutcomeRecordInput(event).pipe(
+        Effect.mapError(
+          (cause) =>
+            new WorkflowPrOutcomesError({
+              reason: `Invalid PR outcome event: ${String(cause)}`,
+              cause,
+            }),
+        ),
+        Effect.flatMap((decoded) => service.record(decoded)),
+      ),
+    ),
+};

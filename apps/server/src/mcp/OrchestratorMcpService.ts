@@ -3,7 +3,6 @@ import {
   ProviderDriverKind,
   type RunId,
   idleCompactionOf,
-  isProviderAvailable,
   MessageId,
   type ModelSelection,
   NodeId,
@@ -73,12 +72,7 @@ import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2Pe
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
-import {
-  exhaustedUsageWindow,
-  isUsageWindowActive,
-  remainingPercent,
-  sortUsageWindows,
-} from "@t3tools/shared/usageLimits";
+import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
 import {
   normalizeThreadPullRequestKey,
@@ -123,7 +117,13 @@ import {
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
-import { type AgentRoutingContext, routedDelegationTarget, routingChoice } from "./agentRouting.ts";
+import {
+  activeCapabilityUsage,
+  type AgentRoutingContext,
+  providerConstraints,
+  routedDelegationTarget,
+  routingChoice,
+} from "./agentRouting.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
@@ -535,55 +535,6 @@ function exhaustedUsageMessage(
   const window = exhaustedUsageWindow(provider, now, model ?? undefined);
   if (provider === undefined || window === undefined) return undefined;
   return `${provider.instanceId} has used up its ${window.label} limit${window.resetsAt === undefined ? "" : ` until ${window.resetsAt}`}. Its tasks can stop until it resets.`;
-}
-
-function activeCapabilityUsage(provider: ServerProvider, now: number) {
-  if (provider.usageLimits === undefined || provider.usageLimits.windows.length === 0) {
-    return undefined;
-  }
-  const windows = sortUsageWindows(provider.driver, provider.usageLimits.windows)
-    .filter((window) => isUsageWindowActive(window, now))
-    .map((window) => ({
-      id: window.id,
-      label: window.label,
-      kind: window.kind,
-      leftPercent: window.usedPercent >= 100 ? 0 : Math.max(1, remainingPercent(window)),
-      ...(window.resetsAt === undefined ? {} : { resetsAt: window.resetsAt }),
-      ...(window.windowDurationMins === undefined
-        ? {}
-        : { windowDurationMins: window.windowDurationMins }),
-      ...(window.modelIds === undefined ? {} : { modelIds: [...window.modelIds] }),
-      ...(window.providerIds === undefined ? {} : { providerIds: [...window.providerIds] }),
-    }));
-  if (windows.length === 0) return undefined;
-  return { checkedAt: provider.usageLimits.checkedAt, windows };
-}
-
-function providerConstraints(
-  provider: ServerProvider | undefined,
-  supportsOrchestrationV2: boolean,
-): ReadonlyArray<string> {
-  const constraints: Array<string> = [];
-  if (!supportsOrchestrationV2) {
-    constraints.push("No V2 provider adapter is registered.");
-  }
-  if (provider === undefined) return constraints;
-  if (!isProviderAvailable(provider)) {
-    constraints.push(provider.unavailableReason ?? "Provider driver is unavailable.");
-  }
-  if (!provider.enabled) {
-    constraints.push("Provider instance is disabled.");
-    // Disabled snapshots contain placeholders for installation, health, and auth.
-    return constraints;
-  }
-  if (!provider.installed) constraints.push("Provider executable is not installed.");
-  if (provider.status === "error" || provider.status === "disabled") {
-    constraints.push(provider.message ?? `Provider status is ${provider.status}.`);
-  }
-  if (provider.auth.status === "unauthenticated") {
-    constraints.push("Provider is not authenticated.");
-  }
-  return constraints;
 }
 
 /** Older persisted selections or providers without descriptors can still hold options a model does not declare. */

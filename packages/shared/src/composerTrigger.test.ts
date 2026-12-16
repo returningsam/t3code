@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   detectComposerTrigger,
+  parseCoordinateCommand,
   parseSideChatCommand,
   serializeComposerFileLink,
 } from "./composerTrigger.ts";
@@ -150,5 +151,25 @@ describe("parseSideChatCommand", () => {
     expect(parseSideChatCommand("/btw \n\n  retries: 3\n  timeout: 30")).toEqual({
       prompt: "  retries: 3\n  timeout: 30",
     });
+  });
+});
+
+describe("parseCoordinateCommand", () => {
+  it("matches /coordinate and $coordinate at the start with optional multiline requests", () => {
+    expect(parseCoordinateCommand("/coordinate")).toEqual({ request: "" });
+    expect(parseCoordinateCommand("$coordinate")).toEqual({ request: "" });
+    expect(parseCoordinateCommand("  /COORDINATE  fix #12 and #13\nsecond line ")).toEqual({
+      request: "fix #12 and #13\nsecond line",
+    });
+    expect(parseCoordinateCommand("$coordinate\n  - item one\n  - item two\n")).toEqual({
+      request: "  - item one\n  - item two",
+    });
+  });
+
+  it("ignores non-command text and longer command names", () => {
+    expect(parseCoordinateCommand("/coordinates fix #12")).toBeNull();
+    expect(parseCoordinateCommand("$coordinated fix #12")).toBeNull();
+    expect(parseCoordinateCommand("please /coordinate fix #12")).toBeNull();
+    expect(parseCoordinateCommand("fix #12")).toBeNull();
   });
 });

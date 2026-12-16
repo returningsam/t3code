@@ -2,7 +2,11 @@ import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
-import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
+import {
+  isClearComposerCommand,
+  parseCoordinateCommand,
+  parseSideChatCommand,
+} from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
@@ -304,6 +308,8 @@ interface ComposerSendInput {
   readonly onSideChat?: ((message: SideChatMessage | undefined) => Promise<boolean>) | undefined;
   /** Refuses `/side` with this reason and keeps the draft. */
   readonly sideChatDisabledReason: string | null;
+  /** Starts the built-in Coordinate workflow and resolves to its run id, or null on failure. */
+  readonly onCoordinate?: ((request: string) => Promise<string | null>) | undefined;
   readonly handleNewThreadInActiveProject: () => void;
   readonly persistThreadSettingsForNextTurn: (input: {
     threadId: ThreadId;
@@ -395,6 +401,7 @@ export function useComposerSend(input: ComposerSendInput) {
     acknowledgeActiveThreadWoke,
     onSideChat,
     sideChatDisabledReason,
+    onCoordinate,
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
@@ -483,18 +490,23 @@ export function useComposerSend(input: ComposerSendInput) {
       ? detachedOverride.sendContext
       : composerRef.current?.getSendContext();
     const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
-    // `/side` beats an open question and a plan follow-up, which would send the text to main.
+    // `/side` and `/coordinate` beat an open question and a plan follow-up, which would send the text to main.
     const sideChatCommand =
       sendCtx && !directAnnotation && !queuedRunEdit.isEditing
         ? parseSideChatCommand(promptAtSend)
+        : null;
+    const coordinateCommand =
+      onCoordinate && sendCtx && !directAnnotation && !queuedRunEdit.isEditing
+        ? parseCoordinateCommand(promptAtSend)
         : null;
     const answeringQuestion =
       Boolean(activePendingUserInput) && sendCtx?.answeringPendingUserInput !== false;
     const startsSideChat =
       onSideChat !== undefined && sideChatCommand !== null && sideChatDisabledReason === null;
+    const startsCoordinate = coordinateCommand !== null;
     // An answer responds to the open request rather than starting a turn, so the new-message
     // guards below (loading, busy, provider) must not swallow it.
-    if (answeringQuestion && !startsSideChat && !directAnnotation) {
+    if (answeringQuestion && !startsSideChat && !startsCoordinate && !directAnnotation) {
       if (readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) && activeThread) {
         onAdvanceActivePendingUserInput();
       }
@@ -579,6 +591,54 @@ export function useComposerSend(input: ComposerSendInput) {
           description: sideChatDisabledReason,
         }),
       );
+      return;
+    }
+    if (onCoordinate && coordinateCommand) {
+      if (coordinateCommand.request.length === 0) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "info",
+            title: m(msg("Add a request after /coordinate")),
+            description: m(
+              msg("Describe the issues or changes you want Coordinate to plan and run."),
+            ),
+          }),
+        );
+        return;
+      }
+      sendInFlightRef.current = true;
+      const started = await settlePromise(() => onCoordinate(coordinateCommand.request)).finally(
+        () => {
+          sendInFlightRef.current = false;
+        },
+      );
+      if (started._tag === "Failure") {
+        const error = squashAtomCommandFailure(started);
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: m(msg("Could not start Coordinate")),
+            description:
+              error instanceof Error
+                ? error.message
+                : m(
+                    msg("Check that Workflows and Worktree workflow are enabled in Labs settings."),
+                  ),
+          }),
+        );
+        return;
+      }
+      const runId = started.value;
+      if (runId === null) return;
+      clearComposerDraftContent(composerDraftTarget);
+      if (currentRouteThreadKeyRef.current === routeThreadKey) {
+        promptRef.current = "";
+        composerRef.current?.resetCursorState();
+      }
+      void navigate({
+        to: "/workflows",
+        search: { env: environmentId, run: runId },
+      });
       return;
     }
     const heldForImages = directAnnotation ? null : holdComposerSend(composerDraftTarget);

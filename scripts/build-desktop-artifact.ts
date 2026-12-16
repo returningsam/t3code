@@ -529,6 +529,21 @@ export class BundledClientAssetsMissingError extends Schema.TaggedError<BundledC
   }
 }
 
+export class BundledBuiltInWorkflowsMissingError extends Schema.TaggedError<BundledBuiltInWorkflowsMissingError>()(
+  "BundledBuiltInWorkflowsMissingError",
+  {
+    sourceDir: Schema.String,
+    stagedDir: Schema.String,
+    missingFiles: Schema.Array(Schema.String),
+  },
+) {
+  override get message(): string {
+    const preview = this.missingFiles.slice(0, 6).join(", ");
+    const suffix = this.missingFiles.length > 6 ? ` (+${this.missingFiles.length - 6} more)` : "";
+    return `Staged built-in workflows in ${this.stagedDir} are missing files from ${this.sourceDir}: ${preview}${suffix}. Rebuild server artifacts.`;
+  }
+}
+
 export class UnsupportedDesktopBuildPlatformError extends Schema.TaggedError<UnsupportedDesktopBuildPlatformError>()(
   "UnsupportedDesktopBuildPlatformError",
   {
@@ -2722,6 +2737,35 @@ const validateBundledClientAssets = Effect.fn("build-desktop-artifact.validateBu
   },
 );
 
+export const validateBundledBuiltInWorkflows = Effect.fn(
+  "build-desktop-artifact.validateBundledBuiltInWorkflows",
+)(function* (sourceDir: string, stagedDir: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  if (!(yield* fs.exists(sourceDir))) {
+    return yield* new BundledBuiltInWorkflowsMissingError({
+      sourceDir,
+      stagedDir,
+      missingFiles: ["(source workflows directory missing)"],
+    });
+  }
+  const entries = yield* fs.readDirectory(sourceDir);
+  const expected = entries.filter((entry) => entry.endsWith(".ts") && !entry.endsWith(".d.ts"));
+  const missing: string[] = [];
+  for (const file of expected) {
+    if (!(yield* fs.exists(path.join(stagedDir, file)))) {
+      missing.push(file);
+    }
+  }
+  if (missing.length > 0) {
+    return yield* new BundledBuiltInWorkflowsMissingError({
+      sourceDir,
+      stagedDir,
+      missingFiles: missing,
+    });
+  }
+});
+
 export function resolveDesktopRuntimeDependencies(
   dependencies: Record<string, string> | undefined,
   catalog: Record<string, string>,
@@ -3181,6 +3225,10 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
   const serverStageDir = path.join(input.stageRoot, "server");
   yield* fs.makeDirectory(path.join(serverStageDir, "apps/server"), { recursive: true });
   yield* fs.copy(input.serverDistDir, path.join(serverStageDir, "apps/server/dist"));
+  yield* validateBundledBuiltInWorkflows(
+    path.join(input.repoRoot, "packages/t3-workflows/workflows"),
+    path.join(serverStageDir, "apps/server/dist/workflows"),
+  );
 
   const sidecarDependencies = {
     ...input.runtimeExternalDependencies,
@@ -3989,6 +4037,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   }
   if (options.platform !== "win") {
     yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
+    yield* validateBundledBuiltInWorkflows(
+      path.join(repoRoot, "packages/t3-workflows/workflows"),
+      path.join(stageAppDir, "apps/server/dist/workflows"),
+    );
   }
   yield* stageResourceMonitor({
     repoRoot,

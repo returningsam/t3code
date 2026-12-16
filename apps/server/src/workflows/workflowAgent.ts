@@ -1,4 +1,5 @@
 // The steps that involve someone else: an agent that returns data, and a person who answers.
+import { AgentRoutingRole } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -24,6 +25,7 @@ import type { IssueAddress } from "./WorkflowForge.ts";
 import {
   type AgentLaunch,
   type AgentModel,
+  type AgentModelUsed,
   AgentResult,
   AgentTurn,
   WorkflowAgents,
@@ -45,6 +47,8 @@ export interface AgentOptions<A, I> extends AgentLaunch {
   readonly title?: string;
   readonly returns?: Schema.Codec<A, I>;
   readonly model?: AgentModel;
+  /** Route by agent routing policy when `model` is omitted and Worktree workflow is on. */
+  readonly routingRole?: AgentRoutingRole;
   readonly project?: string;
   readonly environment?: string;
   readonly thread?: AgentThread;
@@ -65,13 +69,24 @@ export interface AgentOptions<A, I> extends AgentLaunch {
 }
 
 type Attempt<A> =
-  | { readonly outcome: "done"; readonly value: A; readonly thread: AgentThread }
-  | { readonly outcome: "failed"; readonly reason: string; readonly thread?: AgentThread };
+  | {
+      readonly outcome: "done";
+      readonly value: A;
+      readonly thread: AgentThread;
+      readonly model?: AgentModelUsed;
+    }
+  | {
+      readonly outcome: "failed";
+      readonly reason: string;
+      readonly thread?: AgentThread;
+      readonly model?: AgentModelUsed;
+    };
 
 const AGENT_OPTIONS = [
   "brief",
   "returns",
   "model",
+  "routingRole",
   "project",
   "environment",
   "thread",
@@ -89,11 +104,14 @@ const NEW_THREAD_OPTIONS = [
   "project",
   "environment",
   "model",
+  "routingRole",
   "title",
   "workspace",
   "runtimeMode",
   "interactionMode",
 ] as const;
+
+const isAgentRoutingRole = Schema.is(AgentRoutingRole);
 
 /** What the engine needs to see one turn of an agent step through to its end. */
 export const TurnWatch = Schema.Struct({
@@ -199,6 +217,13 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
   onFailure: "pause" | "return",
 ): Effect.fn.Return<Attempt<A>, StepFailed, InRun> {
   checkOptions(`agent("${name}")`, options, AGENT_OPTIONS);
+  if (options.routingRole !== undefined && !isAgentRoutingRole(options.routingRole)) {
+    return yield* Effect.die(
+      new Error(
+        `agent("${name}") got unknown routingRole "${String(options.routingRole)}". Expected one of: ${AgentRoutingRole.literals.join(", ")}.`,
+      ),
+    );
+  }
   if (options.thread !== undefined) {
     const shaping = NEW_THREAD_OPTIONS.filter((key) => options[key] !== undefined);
     if (shaping.length > 0) {
@@ -252,6 +277,7 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
         prompt,
         outputSchema,
         model: options.model,
+        routingRole: thread === undefined ? options.routingRole : undefined,
         project: options.project,
         environment: thread === undefined ? options.environment : thread.environment,
         thread: thread?.threadId,
@@ -375,6 +401,7 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
     );
     // Counted from the step's first turn, so corrections do not buy more time.
     const startedAt = turn.startedAt;
+    const modelUsed = turn.model;
     let problem = turn.failed === undefined ? "" : `the agent could not be started: ${turn.failed}`;
     let stopped = false;
     let died = false;
@@ -388,7 +415,12 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
       }
       if (decodeOutput === undefined) {
         yield* done(round, result.reply);
-        return { outcome: "done", value: result.reply as A, thread: threadOf(turn) };
+        return {
+          outcome: "done",
+          value: result.reply as A,
+          thread: threadOf(turn),
+          ...(modelUsed === undefined ? {} : { model: modelUsed }),
+        };
       }
       // What the submitted result got wrong; undefined when nothing was submitted.
       let misfit: string | undefined;
@@ -396,7 +428,12 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
         const decoded = yield* Effect.result(decodeOutput(result.output));
         if (Result.isSuccess(decoded)) {
           yield* done(round, result.output, result.reply);
-          return { outcome: "done", value: decoded.success, thread: threadOf(turn) };
+          return {
+            outcome: "done",
+            value: decoded.success,
+            thread: threadOf(turn),
+            ...(modelUsed === undefined ? {} : { model: modelUsed }),
+          };
         }
         misfit = text(decoded.failure);
       }
@@ -465,6 +502,7 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
         outcome: "failed",
         reason: problem,
         ...(turn.failed === undefined ? { thread: threadOf(turn) } : {}),
+        ...(modelUsed === undefined ? {} : { model: modelUsed }),
       };
     }
     // Fails the first time it is reached, which pauses the run here. Resuming the run reaches it
@@ -486,10 +524,18 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
 const orPause = <A = string, I = string>(
   name: string,
   options: AgentOptions<A, I>,
-): Effect.Effect<{ readonly value: A; readonly thread: AgentThread }, never, InRun> =>
+): Effect.Effect<
+  { readonly value: A; readonly thread: AgentThread; readonly model?: AgentModelUsed },
+  never,
+  InRun
+> =>
   Effect.flatMap(Effect.orDie(attempt(name, options, "pause")), (result) =>
     result.outcome === "done"
-      ? Effect.succeed({ value: result.value, thread: result.thread })
+      ? Effect.succeed({
+          value: result.value,
+          thread: result.thread,
+          ...(result.model === undefined ? {} : { model: result.model }),
+        })
       : // `pause` never returns a failure: the step fails first, which pauses the run.
         Effect.die(new Error(`Agent step ${name} failed without pausing: ${result.reason}`)),
   );

@@ -184,3 +184,9 @@ export function parseSideChatCommand(text: string): { prompt: string } | null {
   const match = /^\/(?:side|btw)(?=\s|$)[^\S\n]*([\s\S]*)$/i.exec(text.trim());
   return match ? { prompt: trimMessageText(match[1] ?? "") } : null;
 }
+
+/** `/coordinate [request]` or `$coordinate [request]` as the whole message. */
+export function parseCoordinateCommand(text: string): { request: string } | null {
+  const match = /^[/$]coordinate(?=\s|$)[^\S\n]*([\s\S]*)$/i.exec(text.trim());
+  return match ? { request: trimMessageText(match[1] ?? "") } : null;
+}

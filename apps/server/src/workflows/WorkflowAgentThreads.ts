@@ -1,11 +1,14 @@
 // Agent steps as threads: a step's turn is an ordinary thread turn that was asked for a result.
+import { effortControl, routingModelOptions } from "@t3tools/agent-routing/resolve";
 import {
+  type AgentRoutingReport,
   CommandId,
   MessageId,
   type ModelSelection,
   ProjectId,
   ProviderInstanceId,
   type RunId,
+  type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
 import {
@@ -24,7 +27,13 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import {
+  activeCapabilityUsage,
+  providerConstraints,
+  routedDelegationTarget,
+} from "../mcp/agentRouting.ts";
 import { OrchestratorCommandRejectedError } from "../orchestration-v2/Orchestrator.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -34,6 +43,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as WorkflowAgentLinks from "./WorkflowAgentLinks.ts";
 import {
+  type AgentModelUsed,
   isProjectPath,
   launchOnContinue,
   WorkflowAgentError,
@@ -64,11 +74,55 @@ const failed = (reason: string) => (cause: unknown) =>
     reason: `${reason}: ${refusalOf(cause) ?? (cause instanceof Error ? cause.message : String(cause))}`,
   });
 
+const EFFORT_OPTION_IDS = new Set(["effort", "reasoningEffort"]);
+
+function effortOfSelection(
+  selection: ModelSelection,
+  providers: ReadonlyArray<ServerProvider>,
+): string | undefined {
+  const options = selection.options;
+  if (options === undefined || options.length === 0) return undefined;
+  const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
+  const model = provider?.models.find((candidate) => candidate.slug === selection.model);
+  const reasoningId = effortControl(
+    routingModelOptions(model?.capabilities?.optionDescriptors),
+  )?.id;
+  const picked =
+    (reasoningId === undefined ? undefined : options.find((option) => option.id === reasoningId)) ??
+    options.find((option) => EFFORT_OPTION_IDS.has(option.id));
+  return typeof picked?.value === "string" ? picked.value : undefined;
+}
+
+function headroomOfReport(
+  selection: ModelSelection,
+  report: AgentRoutingReport | undefined,
+): Record<string, { readonly left: number; readonly window?: string }> | undefined {
+  const headroom = report?.headroom;
+  if (headroom === undefined) return undefined;
+  const map: Record<string, { readonly left: number; readonly window?: string }> = {};
+  if (headroom.leftPercent !== undefined) {
+    map[`${selection.instanceId}:${selection.model}`] = {
+      left: headroom.leftPercent,
+      ...(headroom.window === undefined ? {} : { window: headroom.window }),
+    };
+  }
+  for (const other of headroom.others ?? []) {
+    map[`${other.providerInstanceId}:${other.model}`] = {
+      left: other.leftPercent,
+      ...(other.window === undefined ? {} : { window: other.window }),
+    };
+  }
+  return Object.keys(map).length === 0 ? undefined : map;
+}
+
 const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const launches = yield* ThreadLaunch.ThreadLaunchService;
   const projects = yield* ProjectService.ProjectService;
   const providers = yield* ProviderRegistry.ProviderRegistry;
+  const providerAdapters = yield* Effect.serviceOption(
+    ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+  );
   const settings = yield* ServerSettings.ServerSettingsService;
   const digest = yield* Digest.Digest;
   const linked = yield* WorkflowAgentLinks.make;
@@ -152,7 +206,10 @@ const make = Effect.gen(function* () {
     const current = yield* settings.getSettings.pipe(
       Effect.mapError(failed("Could not read settings")),
     );
-    return resolveProjectSettings(current, projectId, project.value).settings;
+    return {
+      current,
+      resolved: resolveProjectSettings(current, projectId, project.value).settings,
+    };
   });
 
   const projectIdOf = Effect.fn("WorkflowAgentThreads.projectIdOf")(function* (project: string) {
@@ -179,7 +236,9 @@ const make = Effect.gen(function* () {
         input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema };
 
       if (input.thread !== undefined) {
-        if (input.launch !== undefined) return yield* launchOnContinue;
+        if (input.launch !== undefined || input.routingRole !== undefined) {
+          return yield* launchOnContinue;
+        }
         const threadId = ThreadId.make(input.thread);
         const shell = yield* threads
           .getThreadShell(threadId)
@@ -213,27 +272,80 @@ const make = Effect.gen(function* () {
         });
       }
       const projectId = yield* projectIdOf(input.project);
-      const defaults = yield* projectDefaults(projectId);
-      const modelSelection: ModelSelection | undefined =
-        input.model === undefined
-          ? (resolveNewThreadModelSelection({
-              defaultSelection: defaults.defaultModelSelection,
-              fallbackSelection: defaults.fallbackModelSelection,
-              providers: yield* providers.getProviders,
-              settings: defaults,
-              projectId,
-              now: DateTime.toEpochMillis(yield* DateTime.now),
-            }).selection ?? undefined)
-          : {
-              instanceId: ProviderInstanceId.make(input.model.instanceId),
-              model: input.model.model,
-              ...(input.model.options === undefined ? {} : { options: input.model.options }),
-            };
+      const { current: currentSettings, resolved: defaults } = yield* projectDefaults(projectId);
+      const liveProviders =
+        input.model === undefined || input.routingRole !== undefined
+          ? yield* providers.getProviders
+          : [];
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      let modelSelection: ModelSelection | undefined;
+      let routingReport: AgentRoutingReport | undefined;
+      if (input.model !== undefined) {
+        modelSelection = {
+          instanceId: ProviderInstanceId.make(input.model.instanceId),
+          model: input.model.model,
+          ...(input.model.options === undefined ? {} : { options: input.model.options }),
+        };
+        if (input.routingRole !== undefined && currentSettings.worktreeWorkflowEnabled) {
+          routingReport = { role: input.routingRole, reason: "explicit_target" };
+        }
+      } else if (input.routingRole !== undefined && currentSettings.worktreeWorkflowEnabled) {
+        const capable = Option.isSome(providerAdapters)
+          ? new Set(yield* providerAdapters.value.list())
+          : undefined;
+        const routed = routedDelegationTarget(input.routingRole, undefined, {
+          settings: currentSettings,
+          providers: liveProviders,
+          parent: undefined,
+          projectId,
+          now,
+          constraintsOf: (provider) =>
+            providerConstraints(
+              provider,
+              capable === undefined ? true : capable.has(provider.instanceId),
+            ),
+          usageOf: currentSettings.agentUsageLimitsVisible
+            ? (provider) => activeCapabilityUsage(provider, now)
+            : undefined,
+        });
+        if ("error" in routed) {
+          return yield* new WorkflowAgentError({ reason: routed.error });
+        }
+        if (routed.target?.providerInstanceId !== undefined && routed.target.model !== undefined) {
+          modelSelection = {
+            instanceId: routed.target.providerInstanceId,
+            model: routed.target.model,
+            ...(routed.target.options === undefined ? {} : { options: routed.target.options }),
+          };
+          routingReport = routed.routing;
+        }
+      } else {
+        modelSelection =
+          resolveNewThreadModelSelection({
+            defaultSelection: defaults.defaultModelSelection,
+            fallbackSelection: defaults.fallbackModelSelection,
+            providers: liveProviders,
+            settings: defaults,
+            projectId,
+            now,
+          }).selection ?? undefined;
+      }
       if (modelSelection === undefined) {
         return yield* new WorkflowAgentError({
           reason: `Project ${input.project} has no default model. Give the agent step a \`model\`.`,
         });
       }
+      const effort = effortOfSelection(modelSelection, liveProviders);
+      const headroom = headroomOfReport(modelSelection, routingReport);
+      const modelUsed: AgentModelUsed = {
+        providerInstanceId: modelSelection.instanceId,
+        model: modelSelection.model,
+        ...(effort === undefined ? {} : { effort }),
+        ...(routingReport === undefined
+          ? {}
+          : { routingRole: routingReport.role, routingReason: routingReport.reason }),
+        ...(headroom === undefined ? {} : { headroom }),
+      };
       const launched = yield* launches
         .launch({
           commandId,
@@ -260,7 +372,7 @@ const make = Effect.gen(function* () {
         });
       }
       yield* showIssue(input.issue, launched.threadId);
-      return { threadId: launched.threadId, turnId: run.id };
+      return { threadId: launched.threadId, turnId: run.id, model: modelUsed };
     }),
     result: Effect.fn("WorkflowAgentThreads.result")(function* (turn, options) {
       const environment = elsewhere(turn.environment);

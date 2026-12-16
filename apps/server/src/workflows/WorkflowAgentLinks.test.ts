@@ -176,6 +176,26 @@ it.effect("does not start anything while linked environments is off", () =>
   }),
 );
 
+it.effect("rejects routingRole on a linked environment and tells the caller to pass model", () =>
+  Effect.gen(function* () {
+    const there = peer({});
+    const error = yield* Effect.provide(
+      Effect.flatMap(WorkflowAgentLinks.make, (links) =>
+        links.start(
+          { ...input, routingRole: "implementer-high" },
+          "env-b",
+          "workflow:k",
+          EnvironmentId.make("env-a"),
+        ),
+      ),
+      there.layer,
+    ).pipe(Effect.flip);
+    assert.match(error.reason, /routingRole/);
+    assert.match(error.reason, /model/);
+    assert.deepStrictEqual(there.calls, []);
+  }),
+);
+
 it.effect("waits in pieces, rides out a dropped route, and returns the output and reply", () =>
   Effect.gen(function* () {
     const there = peer({

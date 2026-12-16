@@ -213,6 +213,12 @@ export const make = Effect.gen(function* () {
       });
       return { threadId: sent.threadId, turnId: sent.runId, environment };
     }
+    if (input.routingRole !== undefined) {
+      return yield* new WorkflowAgentError({
+        reason:
+          "routingRole routes only in this environment; pass `model` for a linked environment.",
+      });
+    }
     if (input.project === undefined) {
       return yield* new WorkflowAgentError({
         reason: "An agent step needs a `project` to start in, or a `thread` to continue.",

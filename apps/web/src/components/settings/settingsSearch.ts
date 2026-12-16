@@ -585,6 +585,15 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
   },
   {
+    id: "coordinate",
+    title: msg("Coordinate"),
+    to: "/settings/labs",
+    searchTerms: [msg("coordinate workflow pull requests batch concurrency fix rounds composer")],
+    environmentOnly: true,
+    worktreeWorkflowOnly: true,
+    scope: "environment-defaults",
+  },
+  {
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",
@@ -672,7 +681,7 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
     searchTerms: [
       msg(
-        "wt worktree workflow agent routing roles delegate implement review container layout pr outcomes",
+        "wt worktree workflow agent routing roles delegate implement review coordinate container layout pr outcomes",
       ),
     ],
   },

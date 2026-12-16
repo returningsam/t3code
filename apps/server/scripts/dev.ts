@@ -101,20 +101,28 @@ const watchSrc = (src: string, nested = false): { close(): void } | undefined =>
   }
 };
 
-// Watch only each workspace package's src and package.json, never its node_modules.
-// A renamed src root keeps its watch on the old tree: reattach, or wait for the next rename if gone.
+const watchedSubdirs = ["src", "workflows"] as const;
+
+// Watch only each workspace package's src, workflows, and package.json, never its node_modules.
+// A renamed directory root keeps its watch on the old tree: reattach, or wait for the next rename if gone.
 const watchers = packageDirs.flatMap((dir) => {
-  const src = NodePath.join(dir, "src");
-  let srcWatcher = watchSrc(src);
+  const dirWatchers = new Map<string, { close(): void } | undefined>(
+    watchedSubdirs.map((sub) => [sub, watchSrc(NodePath.join(dir, sub))]),
+  );
   return [
     NodeFS.watch(dir, (event, name) => {
       if (name === "package.json") onChange(NodePath.join(dir, name), event);
-      if (name !== "src" || event !== "rename") return;
-      srcWatcher?.close();
-      srcWatcher = watchSrc(src);
-      onChange(src, event);
+      if (name === null || !dirWatchers.has(name) || event !== "rename") return;
+      dirWatchers.get(name)?.close();
+      const target = NodePath.join(dir, name);
+      dirWatchers.set(name, watchSrc(target));
+      onChange(target, event);
     }),
-    { close: () => srcWatcher?.close() },
+    {
+      close: () => {
+        for (const handle of dirWatchers.values()) handle?.close();
+      },
+    },
   ];
 });
 

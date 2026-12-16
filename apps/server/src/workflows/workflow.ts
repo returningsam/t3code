@@ -22,6 +22,10 @@ import {
   type InStep,
   KeyValues,
   Runs,
+  unavailablePlaybooks,
+  unavailablePrOutcomes,
+  WorkflowPlaybooks,
+  WorkflowPrOutcomes,
 } from "./stepServices.ts";
 import {
   checkTriggers,
@@ -1097,6 +1101,14 @@ export const layerDefinition = (definition: WorkflowDefinition, engine: EngineWo
       const keyValues = yield* KeyValues;
       const link = yield* EngineLink;
       const forge = Option.getOrElse(yield* Effect.serviceOption(WorkflowForge), () => unavailable);
+      const workflowPlaybooks = Option.getOrElse(
+        yield* Effect.serviceOption(WorkflowPlaybooks),
+        () => unavailablePlaybooks,
+      );
+      const workflowPrOutcomes = Option.getOrElse(
+        yield* Effect.serviceOption(WorkflowPrOutcomes),
+        () => unavailablePrOutcomes,
+      );
       yield* Activity.make({
         name: "run/begin",
         execute: store.runStarted({
@@ -1169,7 +1181,17 @@ export const layerDefinition = (definition: WorkflowDefinition, engine: EngineWo
             workflow: definition.name,
             store,
             names: new Set(),
-            forStep: (name) => forStep(store, keyValues, link, forge, runId, name),
+            forStep: (name) =>
+              forStep(
+                store,
+                keyValues,
+                link,
+                forge,
+                workflowPlaybooks,
+                workflowPrOutcomes,
+                runId,
+                name,
+              ),
             inFlight: link.inFlight,
             watchTurn: Effect.fn("RunContext.watchTurn")(function* (wait: string) {
               if (link.current !== undefined) yield* link.current.watchTurn(runId, wait);
