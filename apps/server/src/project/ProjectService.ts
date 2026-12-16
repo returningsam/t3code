@@ -41,7 +41,7 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import { planThreadDeletion } from "../orchestration-v2/ThreadDeletion.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { resolveWtLayout } from "../vcs/wtLayout.ts";
+import { CONTAINER_WORKTREES_FOLDER, readLegacyWtFile } from "../vcs/containerLayout.ts";
 import { deletedProjectOverridePatch } from "../provider/ProjectSettingsOverrideSweep.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -322,8 +322,8 @@ export const make = Effect.gen(function* () {
         ),
       );
 
-  // Clients title a new project after its folder, which in the wt layout is `main`.
-  // Only that inferred title gives way to the layout's name; a typed title stays.
+  // Clients title a new project after its folder, which in the container layout is `main`.
+  // Only that inferred title gives way to the legacy `.wt` file's name; a typed title stays.
   const resolveCreateTitle = Effect.fn("ProjectService.resolveCreateTitle")(function* (
     title: string,
     requestedRoot: string,
@@ -332,8 +332,10 @@ export const make = Effect.gen(function* () {
     if (title !== path.basename(requestedRoot) && title !== path.basename(workspaceRoot)) {
       return title;
     }
-    const layout = yield* resolveWtLayout(fileSystem, path, workspaceRoot);
-    return layout?.name ?? title;
+    const parent = path.dirname(workspaceRoot);
+    const container =
+      path.basename(parent) === CONTAINER_WORKTREES_FOLDER ? path.dirname(parent) : parent;
+    return (yield* readLegacyWtFile(fileSystem, path, container))?.name ?? title;
   });
 
   const rejectWorktreeContainer = Effect.fn("ProjectService.rejectWorktreeContainer")(function* (

@@ -1114,15 +1114,22 @@ export const make = Effect.gen(function* () {
   const createWorktree: GitManager["Service"]["createWorktree"] = Effect.fn(
     "GitManager.createWorktree",
   )(function* (input, options) {
+    const settings =
+      options?.submodules !== undefined && options.layoutBranch !== true
+        ? null
+        : yield* projectSettingsFor(input).pipe(
+            Effect.map(({ settings }) => settings),
+            Effect.orElseSucceed(() => null),
+          );
     const submodules =
       options?.submodules !== undefined
         ? options.submodules
-        : yield* projectSettingsFor(input).pipe(
-            Effect.map(({ settings }) => settings.worktreeSubmodules),
-            Effect.orElseSucceed(() => null),
-          );
+        : (settings?.worktreeSubmodules ?? null);
     const result = yield* gitCore.createWorktree(input, {
       ...(yield* readWorktreeCreationSettings),
+      ...(settings?.branchNamingMode === "static"
+        ? { staticBranchPrefix: settings.branchNamePrefix }
+        : {}),
       ...options,
       submodules,
     });
@@ -2759,10 +2766,13 @@ export const make = Effect.gen(function* () {
       const upstreamBranch = extractBranchNameFromRemoteRef(upstreamRef, {
         remoteName: headContext.remoteName,
       });
+      const branchPrefix =
+        (yield* gitCore.containerLayout(cwd))?.branchPrefix ?? WORKTREE_BRANCH_PREFIX;
       if (
         upstreamBranch.length > 0 &&
         upstreamBranch !== branch &&
-        branch !== `${WORKTREE_BRANCH_PREFIX}/${upstreamBranch}`
+        branch !== `${branchPrefix}/${upstreamBranch}` &&
+        upstreamRef !== `${branchPrefix}/${branch}`
       ) {
         return { baseBranch: upstreamBranch, baseRef: upstreamBranch };
       }

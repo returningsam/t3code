@@ -116,6 +116,12 @@ import {
   FilesystemBrowseError,
 } from "./filesystem.ts";
 import {
+  ContainerLayoutError,
+  ProjectContainerLayout,
+  ProjectContainerLayoutInput,
+  ProjectUpdateContainerLayoutInput,
+} from "./containerLayout.ts";
+import {
   WorkspaceFoldersError,
   TaskFolder,
   TaskFolderError,
@@ -538,6 +544,8 @@ export const WS_METHODS = {
   workspaceAddTaskFolderRepository: "workspace.addTaskFolderRepository",
   workspaceLayoutCommands: "workspace.layoutCommands",
   workspaceApproveLayoutCommands: "workspace.approveLayoutCommands",
+  workspaceContainerLayout: "workspace.containerLayout",
+  workspaceUpdateContainerLayout: "workspace.updateContainerLayout",
   filesystemGetMetadata: "filesystem.getMetadata",
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
@@ -1888,6 +1896,18 @@ const WsWorkspaceApproveLayoutCommandsRpc = Rpc.make(WS_METHODS.workspaceApprove
   error: Schema.Union([TaskFolderError, EnvironmentAuthorizationError]),
 });
 
+const WsWorkspaceContainerLayoutRpc = Rpc.make(WS_METHODS.workspaceContainerLayout, {
+  payload: ProjectContainerLayoutInput,
+  success: ProjectContainerLayout,
+  error: Schema.Union([ContainerLayoutError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkspaceUpdateContainerLayoutRpc = Rpc.make(WS_METHODS.workspaceUpdateContainerLayout, {
+  payload: ProjectUpdateContainerLayoutInput,
+  success: ProjectContainerLayout,
+  error: Schema.Union([ContainerLayoutError, EnvironmentAuthorizationError]),
+});
+
 const WsAgentSessionsScanRpc = Rpc.make(WS_METHODS.agentSessionsScan, {
   payload: AgentSessionScanInput,
   success: AgentSessionScanResult,
@@ -2866,6 +2886,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkspaceAddTaskFolderRepositoryRpc,
   WsWorkspaceLayoutCommandsRpc,
   WsWorkspaceApproveLayoutCommandsRpc,
+  WsWorkspaceContainerLayoutRpc,
+  WsWorkspaceUpdateContainerLayoutRpc,
   WsFilesystemGetMetadataRpc,
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,

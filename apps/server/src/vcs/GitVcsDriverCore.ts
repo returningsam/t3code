@@ -80,7 +80,13 @@ import {
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as ServerConfig from "../config.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
-import { resolveWtLayout } from "./wtLayout.ts";
+import {
+  CONTAINER_WORKTREES_FOLDER,
+  containerLayoutBranchName,
+  legacyWtFileMigration,
+  readContainerLayoutState,
+  updateContainerFile,
+} from "./containerLayout.ts";
 
 const CHECKPOINT_REFS_PREFIX_SLASH = `${CHECKPOINT_REFS_PREFIX}/`;
 
@@ -113,9 +119,14 @@ const branchBaseConfigKey = (branch: string) => `branch.${branch}.t3-merge-base`
  */
 const legacyBranchBaseConfigKey = (branch: string) => `branch.${branch}.gh-merge-base`;
 // Differently named upstreams are bases, not publish targets; pushing HEAD there would write features to shared branches.
-const isAliasOfUpstreamHead = (branch: string, upstreamBranch: string, upstreamRef: string) =>
+const isAliasOfUpstreamHead = (
+  branch: string,
+  upstreamBranch: string,
+  upstreamRef: string,
+  branchPrefix: string,
+) =>
   branch === upstreamBranch ||
-  branch === `${WORKTREE_BRANCH_PREFIX}/${upstreamBranch}` ||
+  branch === `${branchPrefix}/${upstreamBranch}` ||
   (branch.endsWith(`/${upstreamBranch}`) && upstreamRef.endsWith(`/${branch}`));
 const gitProcesses = Semaphore.makeUnsafe(8);
 const backgroundGitProcesses = Semaphore.makeUnsafe(2);
@@ -2010,6 +2021,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     cwd: string,
     requestedBranch: string,
     isFolderTaken: (branch: string) => Effect.Effect<boolean> = () => Effect.succeed(false),
+    resolveCommonDir?: Effect.Effect<string | null, GitCommandError>,
   ) {
     // Exceeding the limit fails the command, so the set is never built from a partial list.
     const { stdout } = yield* executeGit(
@@ -2039,18 +2051,18 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       (_, index) => index > 0 && branches.has(segments.slice(0, index).join("/").toLowerCase()),
     );
     const desiredBranch = blockedByParent ? segments.join("-") : requestedBranch;
-    const wtPrefix = `${WORKTREE_BRANCH_PREFIX}/`;
-    const wtLayout = (yield* resolveWtLayoutContainer(cwd)) !== null;
-    // linkWtTrackingBranch skips an existing <branch>, so it has to be free too.
-    const needsFreeTrackingBranch = wtLayout && desiredBranch.startsWith(wtPrefix);
-    // wt layout folders replace / with -, so wt/a/b and wt/a-b would share one.
+    const layout = yield* readContainerLayout(cwd, false, resolveCommonDir);
+    const layoutPrefix = layout === null ? null : `${layout.branchPrefix}/`;
+    // A generated name's main checkout branch must be free, so linkTrackingBranch makes it fresh.
+    const needsFreeTrackingBranch = layoutPrefix !== null && desiredBranch.startsWith(layoutPrefix);
+    // Layout folders replace / with -, so p/a/b and p/a-b would share one.
     const takenFolders = new Set(
-      wtLayout ? [...branches].map((branch) => branch.replaceAll("/", "-")) : [],
+      layout === null ? [] : [...branches].map((branch) => branch.replaceAll("/", "-")),
     );
     const isBlocked = (name: string) =>
       blockedNames.has(name.toLowerCase()) ||
       takenFolders.has(name.toLowerCase().replaceAll("/", "-")) ||
-      (needsFreeTrackingBranch && blockedNames.has(name.slice(wtPrefix.length).toLowerCase()));
+      (needsFreeTrackingBranch && blockedNames.has(name.slice(layoutPrefix.length).toLowerCase()));
     const isTaken = (name: string) =>
       isBlocked(name) ? Effect.succeed(true) : isFolderTaken(name);
     if (!(yield* isTaken(desiredBranch))) return desiredBranch;
@@ -2069,57 +2081,155 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     });
   });
 
-  // Returns the wt layout container (see wtLayout.ts), or null for any other layout.
-  const resolveWtLayoutContainer = Effect.fn("resolveWtLayoutContainer")(function* (cwd: string) {
-    const commonDir = yield* runGitStdout("GitVcsDriver.resolveWtLayoutContainer", cwd, [
-      "rev-parse",
-      "--path-format=absolute",
-      "--git-common-dir",
-    ]).pipe(
-      Effect.map((stdout) => stdout.trim()),
-      Effect.orElseSucceed(() => ""),
-    );
-    if (path.basename(commonDir) !== ".git") return null;
-    const layout = yield* resolveWtLayout(fileSystem, path, path.dirname(commonDir));
-    return layout?.container ?? null;
+  // The container layout of the repository holding `cwd`, or null outside it. Only `migrate`
+  // copies a legacy `.wt` file's values into the container's t3.json, so other reads write
+  // nothing. `resolveCommonDir` reuses a lookup the caller already made.
+  const readContainerLayout = Effect.fn("readContainerLayout")(function* (
+    cwd: string,
+    migrate = false,
+    resolveCommonDir?: Effect.Effect<string | null, GitCommandError>,
+  ) {
+    const commonDir =
+      resolveCommonDir === undefined
+        ? yield* runGitStdout("GitVcsDriver.readContainerLayout", cwd, [
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-common-dir",
+          ]).pipe(
+            Effect.map((stdout) => stdout.trim()),
+            Effect.orElseSucceed(() => ""),
+          )
+        : ((yield* resolveCommonDir.pipe(Effect.orElseSucceed(() => null))) ?? "");
+    if (commonDir === "") return null;
+    const state = yield* readContainerLayoutState(fileSystem, path, commonDir);
+    if (state === null) return null;
+    if (
+      migrate &&
+      state.container !== null &&
+      state.file !== null &&
+      legacyWtFileMigration(state.file, state.legacy) !== null
+    ) {
+      yield* updateContainerFile(fileSystem, path, state.container, (file) =>
+        legacyWtFileMigration(file, state.legacy),
+      ).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("could not copy the .wt file's settings into t3.json", { cause }),
+        ),
+      );
+    }
+    return state.layout;
   });
 
-  // Point <branch> at wt/<branch> so `git pull` in main/ picks up the worktree's commits.
-  // Leaves an existing <branch> alone rather than retargeting a branch it didn't create.
-  const linkWtTrackingBranch = Effect.fn("linkWtTrackingBranch")(function* (
+  // Outside the container layout, T3's own branches keep the `wt/` prefix.
+  const worktreeBranchPrefix = (cwd: string) =>
+    readContainerLayout(cwd).pipe(
+      Effect.map((layout) => layout?.branchPrefix ?? WORKTREE_BRANCH_PREFIX),
+    );
+
+  // `<name>` in the main checkout tracks `<prefix>/<name>` so `git pull` there picks up the
+  // worktree's commits, as `wt track` leaves it. A `<name>` with commits the worktree branch
+  // lacks is other work, so it keeps its upstream and its commits.
+  const linkTrackingBranch = Effect.fn("linkTrackingBranch")(function* (
     cwd: string,
     branch: string,
+    resolveCommonDir?: Effect.Effect<string | null, GitCommandError>,
+    onCreated?: (trackingBranch: string) => Effect.Effect<void, never>,
   ) {
-    const prefix = `${WORKTREE_BRANCH_PREFIX}/`;
-    if (!branch.startsWith(prefix) || isTemporaryWorktreeBranch(branch)) return;
-    if ((yield* resolveWtLayoutContainer(cwd)) === null) return;
-    const trackingBranch = branch.slice(prefix.length);
-    if (yield* branchExists(cwd, trackingBranch)) return;
-    yield* runGit("GitVcsDriver.linkWtTrackingBranch", cwd, [
-      "branch",
-      "--quiet",
-      "--track",
-      trackingBranch,
-      branch,
+    if (isTemporaryWorktreeBranch(branch)) return;
+    const layout = yield* readContainerLayout(cwd, false, resolveCommonDir);
+    if (layout === null || !branch.startsWith(`${layout.branchPrefix}/`)) return;
+    const trackingBranch = branch.slice(layout.branchPrefix.length + 1);
+    const branchRef = `refs/heads/${branch}`;
+    const trackingRef = `refs/heads/${trackingBranch}`;
+    if (!(yield* branchExists(cwd, trackingBranch))) {
+      yield* runGit(
+        "GitVcsDriver.linkTrackingBranch",
+        cwd,
+        ["branch", "--quiet", "--track", "--", trackingBranch, branch],
+        { writesSharedConfig: true },
+      ).pipe(
+        Effect.andThen(onCreated === undefined ? Effect.void : onCreated(trackingBranch)),
+        Effect.uninterruptible,
+      );
+      return;
+    }
+    if (!(yield* isAncestorRef(cwd, trackingRef, branchRef))) return;
+    const [remote, merge] = yield* Effect.all([
+      readConfigValue(cwd, `branch.${trackingBranch}.remote`),
+      readConfigValue(cwd, `branch.${trackingBranch}.merge`),
+    ]);
+    if (remote !== "." || merge !== branchRef) {
+      yield* runGit(
+        "GitVcsDriver.linkTrackingBranch.setUpstream",
+        cwd,
+        ["branch", "--quiet", `--set-upstream-to=${branch}`, "--", trackingBranch],
+        { writesSharedConfig: true },
+      );
+    }
+    const [trackingCommit, branchCommit] = yield* Effect.forEach([trackingRef, branchRef], (ref) =>
+      runGitStdout("GitVcsDriver.linkTrackingBranch.commit", cwd, [
+        "rev-parse",
+        "--verify",
+        `${ref}^{commit}`,
+      ]).pipe(Effect.map(trimAsciiWhitespace)),
+    );
+    if (trackingCommit === branchCommit) return;
+    const worktrees = yield* executeWorktreeList(
+      "GitVcsDriver.linkTrackingBranch.worktrees",
+      cwd,
+      [],
+    );
+    if (parseWorktreeBranchPaths(worktrees.stdout).has(trackingBranch)) return;
+    // The old value makes this a compare-and-swap: a branch that moved meanwhile stays put.
+    yield* runGit("GitVcsDriver.linkTrackingBranch.fastForward", cwd, [
+      "update-ref",
+      "-m",
+      `fast-forward to ${branch}`,
+      trackingRef,
+      branchCommit!,
+      trackingCommit!,
     ]);
   });
 
-  // In the wt layout, a name T3 generated gets wt/ so linkWtTrackingBranch tracks it from main/.
-  const prefixGeneratedWtBranch = Effect.fn("prefixGeneratedWtBranch")(function* (
-    cwd: string,
-    branch: string,
+  // New work in the container layout goes on `<prefix>/<name>`. Starting on an existing branch
+  // `<name>` checks out `<prefix>/<name>` as `wt new` does: reused when it exists, else made from
+  // `<name>`.
+  const containerLayoutWorktreeInput = Effect.fn("containerLayoutWorktreeInput")(function* (
+    input: VcsCreateWorktreeInput,
+    options: GitVcsDriver.CreateWorktreeOptions,
+    resolveCommonDir: Effect.Effect<string | null, GitCommandError>,
   ) {
-    const prefixed = `${WORKTREE_BRANCH_PREFIX}/${branch}`;
+    const layout = yield* readContainerLayout(input.cwd, true, resolveCommonDir);
+    if (layout === null) return input;
+    const name = input.newRefName ?? input.refName;
+    const startsOnBranch = input.newRefName === undefined;
+    if (startsOnBranch && !(yield* branchExists(input.cwd, name))) return input;
+    const branch = containerLayoutBranchName(
+      layout.branchPrefix,
+      name,
+      startsOnBranch ? undefined : options.staticBranchPrefix,
+    );
+    const prefix = `${layout.branchPrefix}/`;
     if (
-      branch.startsWith(`${WORKTREE_BRANCH_PREFIX}/`) ||
-      isTemporaryWorktreeBranch(prefixed) ||
-      (yield* resolveWtLayoutContainer(cwd)) === null ||
-      // A `wt` branch blocks every wt/ ref.
-      (yield* branchExists(cwd, WORKTREE_BRANCH_PREFIX))
+      !branch.startsWith(prefix) ||
+      // A `<prefix>` branch blocks every `<prefix>/` ref.
+      (branch !== name && (yield* branchExists(input.cwd, layout.branchPrefix)))
     ) {
-      return branch;
+      return input;
     }
-    return prefixed;
+    if (
+      !startsOnBranch &&
+      (options.generatedBranchName === true || isTemporaryWorktreeBranch(branch))
+    ) {
+      return { ...input, newRefName: branch };
+    }
+    if (yield* branchExists(input.cwd, branch)) {
+      return { cwd: input.cwd, refName: branch, path: input.path };
+    }
+    const existing = branch.slice(prefix.length);
+    return (yield* branchExists(input.cwd, existing))
+      ? { ...input, refName: existing, newRefName: branch }
+      : { ...input, newRefName: branch };
   });
 
   // `--abbrev-ref` prints `remotes/origin/<name>` when a local `origin/<name>` branch exists.
@@ -3014,10 +3124,14 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     );
 
   // Only the destination remote's prefix is dropped; `alice/fix` pushed to origin keeps its full name.
-  const resolvePublishBranchName = (branchName: string, remoteName: string) => {
+  const resolvePublishBranchName = (
+    branchName: string,
+    remoteName: string,
+    branchPrefix: string,
+  ) => {
     const publishBranch =
       parseRemoteRefWithRemoteNames(branchName, [remoteName])?.branchName ?? branchName;
-    const prefix = `${WORKTREE_BRANCH_PREFIX}/`;
+    const prefix = `${branchPrefix}/`;
     return publishBranch.startsWith(prefix) ? publishBranch.slice(prefix.length) : publishBranch;
   };
 
@@ -3135,12 +3249,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       Effect.orElseSucceed(() => null),
     );
     const remoteNames = yield* listRemoteNames(cwd);
+    const branchPrefix = yield* worktreeBranchPrefix(cwd);
     let published: string | null = null;
     const refNames = new Set<string>();
     for (const remoteName of [pushRemoteName, primaryRemoteName, ...remoteNames]) {
       if (remoteName === null || !remoteNames.includes(remoteName)) continue;
       refNames.add(`refs/remotes/${remoteName}/${branch}`);
-      refNames.add(`refs/remotes/${remoteName}/${resolvePublishBranchName(branch, remoteName)}`);
+      refNames.add(
+        `refs/remotes/${remoteName}/${resolvePublishBranchName(branch, remoteName, branchPrefix)}`,
+      );
     }
     for (const refName of refNames) {
       const exists = yield* executeGit(
@@ -5346,6 +5463,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     branch: string,
     hasUpstream: boolean,
   ) {
+    const branchPrefix = yield* worktreeBranchPrefix(cwd);
     if (!hasUpstream) {
       // A deleted upstream keeps its config: republish to it when it was this branch's own,
       // otherwise it was the base, so keep that before publishing.
@@ -5358,7 +5476,14 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         : null;
       const configuredRemoteName = yield* readConfigValue(cwd, `branch.${branch}.remote`);
       if (mergeBranch && configuredRemoteName && configuredRemoteName !== ".") {
-        if (isAliasOfUpstreamHead(branch, mergeBranch, `${configuredRemoteName}/${mergeBranch}`)) {
+        if (
+          isAliasOfUpstreamHead(
+            branch,
+            mergeBranch,
+            `${configuredRemoteName}/${mergeBranch}`,
+            branchPrefix,
+          )
+        ) {
           goneUpstream = { remoteName: configuredRemoteName, branchName: mergeBranch };
         } else {
           goneBaseUpstream = {
@@ -5373,7 +5498,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       // A gone local upstream still gets the full local name, as below.
       const branchName =
         goneUpstream?.branchName ??
-        (configuredRemoteName === "." ? branch : resolvePublishBranchName(branch, remoteName));
+        (configuredRemoteName === "."
+          ? branch
+          : resolvePublishBranchName(branch, remoteName, branchPrefix));
       return {
         remoteName,
         branchName,
@@ -5393,13 +5520,20 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         Effect.orElseSucceed(() => null),
       );
       if (!remoteName) return null;
-      return {
-        remoteName,
-        branchName: branch,
-        publishes: true,
-        upstream: { remoteName: ".", branchName: localUpstream, upstreamRef: localUpstream },
-        pushRemote: null,
-      };
+      const upstream = { remoteName: ".", branchName: localUpstream, upstreamRef: localUpstream };
+      // A container layout main checkout branch tracks its worktree branch only for pulls. It
+      // publishes under its own name as a push remote does, keeping that upstream.
+      const layout = yield* readContainerLayout(cwd);
+      if (layout !== null && localUpstream === `${layout.branchPrefix}/${branch}`) {
+        return {
+          remoteName,
+          branchName: branch,
+          publishes: false,
+          upstream,
+          pushRemote: remoteName,
+        };
+      }
+      return { remoteName, branchName: branch, publishes: true, upstream, pushRemote: null };
     }
 
     // Read the named branch's upstream, not HEAD's, which may have moved since `branch` was read.
@@ -5411,7 +5545,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ? null
         : yield* resolveCurrentUpstream(cwd, upstreamRef).pipe(Effect.orElseSucceed(() => null));
     if (!upstream) return null;
-    if (isAliasOfUpstreamHead(branch, upstream.branchName, upstream.upstreamRef)) {
+    if (isAliasOfUpstreamHead(branch, upstream.branchName, upstream.upstreamRef, branchPrefix)) {
       // A fork workflow pushes to the configured push remote and keeps the upstream for pulls, as plain `git push` does.
       const configuredPushRemote = yield* resolveConfiguredPushRemoteName(cwd, branch).pipe(
         Effect.orElseSucceed(() => null),
@@ -5434,7 +5568,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const remoteName = publishRemoteName ?? upstream.remoteName;
     return {
       remoteName,
-      branchName: resolvePublishBranchName(branch, remoteName),
+      branchName: resolvePublishBranchName(branch, remoteName, branchPrefix),
       publishes: true,
       upstream,
       pushRemote: null,
@@ -5488,7 +5622,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     // Callers pass exact Git remote names; trim() would strip Unicode whitespace Git allows.
     const requestedRemoteName = options?.remoteName || null;
     if (requestedRemoteName) {
-      const publishBranch = resolvePublishBranchName(branch, requestedRemoteName);
+      const publishBranch = resolvePublishBranchName(
+        branch,
+        requestedRemoteName,
+        yield* worktreeBranchPrefix(cwd),
+      );
       yield* executeGitWithStableDiagnostics(
         "GitVcsDriver.pushCurrentBranch.pushWithRequestedRemote",
         cwd,
@@ -9046,10 +9184,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     worktreesDirectory: string | undefined,
     resolveCommonDir: ReturnType<typeof readGitCommonDir> = readGitCommonDir(cwd),
   ) {
-    const wtLayoutContainer = yield* resolveWtLayoutContainer(cwd);
-    if (wtLayoutContainer) {
-      // The wt layout names each worktree after its whole branch, so this skips the shortening.
-      return path.join(wtLayoutContainer, "worktrees", branch.replace(/\//g, "-"));
+    const layout = yield* readContainerLayout(cwd, false, resolveCommonDir);
+    if (layout !== null) {
+      // The layout names each worktree after its whole branch, so this skips the shortening.
+      return path.join(layout.container, CONTAINER_WORKTREES_FOLDER, branch.replace(/\//g, "-"));
     }
     const parentDir = resolveWorktreesDirectory(
       worktreesDirectory ?? "",
@@ -9539,6 +9677,13 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         detail: `Cannot create a worktree from "${input.cwd}" because it is not tracked by the Git repository at "${repositoryRoot ?? "an ancestor folder"}" that contains it. Add the repository root as a project to create a worktree of that repository, or run git init in the project folder to give it its own repository.`,
       });
     }
+    if (options?.layoutBranch) {
+      return yield* createWorktree(
+        yield* containerLayoutWorktreeInput(input, options, resolveCommonDir),
+        { ...options, layoutBranch: false },
+        resolveCommonDir,
+      );
+    }
     if (options?.generatedBranchName && input.newRefName) {
       return yield* createWorktreeOnGeneratedBranch(
         { ...input, newRefName: input.newRefName },
@@ -9780,7 +9925,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       );
     }
 
-    yield* linkWtTrackingBranch(input.cwd, targetBranch).pipe(Effect.ignoreCause({ log: true }));
+    yield* linkTrackingBranch(
+      input.cwd,
+      targetBranch,
+      resolveCommonDir,
+      options?.progress?.onTrackingBranchCreated,
+    ).pipe(Effect.ignoreCause({ log: true }));
 
     return {
       worktree: {
@@ -9795,7 +9945,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     options: GitVcsDriver.CreateWorktreeOptions,
     resolveCommonDir: ReturnType<typeof readGitCommonDir>,
   ) {
-    const requestedBranch = yield* prefixGeneratedWtBranch(input.cwd, input.newRefName);
+    const requestedBranch = input.newRefName;
     const isFolderTaken = (branch: string) =>
       input.path === null
         ? defaultWorktreePath(input.cwd, branch, options.worktreesDirectory, resolveCommonDir).pipe(
@@ -9810,6 +9960,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         input.cwd,
         requestedBranch,
         isFolderTaken,
+        resolveCommonDir,
       );
       const created = yield* Effect.result(
         createWorktree({ ...input, newRefName }, options, resolveCommonDir),
@@ -10399,40 +10550,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     });
   });
 
-  // Undoes linkWtTrackingBranch, leaving a <branch> that main/ gave commits of its own.
-  const unlinkWtTrackingBranch = Effect.fn("unlinkWtTrackingBranch")(function* (
-    cwd: string,
-    branch: string,
-  ) {
-    const prefix = `${WORKTREE_BRANCH_PREFIX}/`;
-    if (!branch.startsWith(prefix)) return;
-    const trackingBranch = branch.slice(prefix.length);
-    const [remote, merge] = yield* Effect.all([
-      readConfigValue(cwd, `branch.${trackingBranch}.remote`),
-      readConfigValue(cwd, `branch.${trackingBranch}.merge`),
-    ]);
-    if (remote !== "." || merge !== `refs/heads/${branch}`) return;
-    // -d refuses a branch that has commits its upstream lacks.
-    yield* executeGit(
-      "GitVcsDriver.unlinkWtTrackingBranch",
-      cwd,
-      ["branch", "-d", "--", trackingBranch],
-      {
-        timeoutMs: 10_000,
-        fallbackErrorDetail: "git branch delete failed",
-        writesSharedConfig: true,
-      },
-    );
-  });
-
   const deleteLocalBranch: GitVcsDriver.GitVcsDriver["Service"]["deleteLocalBranch"] = Effect.fn(
     "deleteLocalBranch",
   )(function* (input) {
-    if (input.withWtTrackingBranch) {
-      yield* unlinkWtTrackingBranch(input.cwd, input.refName).pipe(
-        Effect.ignoreCause({ log: true }),
-      );
-    }
     yield* executeGit(
       "GitVcsDriver.deleteLocalBranch",
       input.cwd,
@@ -10491,7 +10611,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         return { branch: targetBranch };
       }),
     );
-    yield* linkWtTrackingBranch(input.cwd, renamed.branch).pipe(Effect.ignoreCause({ log: true }));
+    yield* linkTrackingBranch(input.cwd, renamed.branch).pipe(Effect.ignoreCause({ log: true }));
     return renamed;
   });
 
@@ -10882,6 +11002,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       return yield* createWorktree(input, options, resolveCommonDir).pipe(
         Effect.ensuring(invalidateWorktreeCreationCaches(input.cwd, resolveCommonDir)),
       );
+    }),
+    containerLayout: Effect.fn("GitVcsDriver.containerLayout")(function* (cwd) {
+      return yield* readContainerLayout(cwd, true);
     }),
     updateWorktreeSubmodules,
     clearWorktreeCheckoutCache: checkoutCache?.clear ?? Effect.void,

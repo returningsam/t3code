@@ -662,6 +662,9 @@ const make = Effect.gen(function* () {
     const tracked = input.workspaceStrategy.type === "worktree" || reused !== undefined;
     let createdWorktreePath: string | null = null;
     let createdBranch: string | null = null;
+    // The container layout can check out a branch that already existed, which is not ours to delete.
+    let checkedOutExistingBranch = false;
+    let createdTrackingBranch: string | null = null;
     let createdTaskFolder: string | null = null;
     let setupTerminalId: string | null = null;
     let workspaceRecorded = false;
@@ -885,6 +888,11 @@ const make = Effect.gen(function* () {
               createdWorktreePath = path;
               // A task folder has already claimed the name its repositories share.
               createdBranch = claimedBranch ?? createdBranch;
+              checkedOutExistingBranch = claimedBranch === undefined;
+            }),
+          onTrackingBranchCreated: (trackingBranch) =>
+            Effect.sync(() => {
+              createdTrackingBranch = trackingBranch;
             }),
           onCheckoutProgress: (progress) =>
             setupTracker.stage(threadId, "checkout", { percent: progress.percent }),
@@ -929,7 +937,11 @@ const make = Effect.gen(function* () {
                     baseRefName,
                     path: null,
                   },
-                  { ...(generatedBranch === null ? {} : { generatedBranchName: true }), progress },
+                  {
+                    layoutBranch: true,
+                    ...(generatedBranch === null ? {} : { generatedBranchName: true }),
+                    progress,
+                  },
                 )
                 .pipe(
                   Effect.catchIf(
@@ -978,7 +990,7 @@ const make = Effect.gen(function* () {
         worktreePath = worktree.path;
         branch = worktree.refName;
         createdWorktreePath = worktreePath;
-        createdBranch = branch;
+        createdBranch = checkedOutExistingBranch ? null : branch;
         yield* setupTracker.update(threadId, (snapshot) => ({
           ...snapshot,
           worktreePath,
@@ -1163,6 +1175,7 @@ const make = Effect.gen(function* () {
           ) {
             const removedPath = createdWorktreePath;
             const removedBranch = createdBranch;
+            const removedTrackingBranch = createdTrackingBranch;
             const removedTaskFolder = createdTaskFolder;
             const remove = Effect.suspend(
               (): Effect.Effect<void, GitCommandError | TaskFolderError> =>
@@ -1182,7 +1195,6 @@ const make = Effect.gen(function* () {
                                   cwd: project.workspaceRoot,
                                   refName: removedBranch,
                                   force: true,
-                                  withWtTrackingBranch: true,
                                 })
                                 .pipe(Effect.ignoreCause({ log: true })),
                         ),
@@ -1211,6 +1223,13 @@ const make = Effect.gen(function* () {
             yield* Effect.gen(function* () {
               // An explicit launch can bind a repository inside a task folder during setup.
               if (yield* worktreeIsShared(removedTaskFolder ?? removedPath, threadId)) return;
+              // Deleted before its upstream, so `-d` keeps it if the main checkout committed to it.
+              // A failed task folder creation may have deleted it already.
+              if (removedTrackingBranch !== null) {
+                yield* git
+                  .deleteLocalBranch({ cwd: project.workspaceRoot, refName: removedTrackingBranch })
+                  .pipe(Effect.ignore);
+              }
               // Keep the binding if removal fails so a retry can find the checkout.
               yield* remove;
               yield* threads

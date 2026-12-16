@@ -51,6 +51,7 @@ import {
   removeEmptyDirectory,
   type RemoveEmptyDirectoryError,
 } from "../vcs/removeEmptyDirectory.ts";
+import { containerLayoutBranchName } from "../vcs/containerLayout.ts";
 import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
 import { isWithinRoot } from "./KnownWorkspaces.ts";
 import * as LayoutCommandApprovals from "./LayoutCommandApprovals.ts";
@@ -721,6 +722,33 @@ const make = Effect.gen(function* () {
     existing.startsWith(`${candidate}/`) ||
     candidate.startsWith(`${existing}/`);
 
+  // The first of a plan's repositories in a container layout gives the task folder's branch its
+  // prefix, which every repository then shares.
+  const containerLayoutFor = Effect.fn("TaskFolders.containerLayoutFor")(function* (
+    taskPlan: TaskFolderPlan,
+  ) {
+    const cwds = [
+      ...(taskPlan.projectIsRepository ? [taskPlan.projectRoot] : []),
+      ...taskPlan.repositories.map((repository) => repository.path),
+    ];
+    for (const cwd of cwds) {
+      const layout = yield* gitDriver.containerLayout(cwd);
+      if (layout !== null) return { cwd, branchPrefix: layout.branchPrefix };
+    }
+    return null;
+  });
+  const staticBranchPrefix = (projectId: ProjectId) =>
+    settings.getSettings.pipe(
+      Effect.map((current) => {
+        const { branchNamingMode, branchNamePrefix } = resolveProjectSettings(
+          current,
+          projectId,
+        ).settings;
+        return branchNamingMode === "static" ? branchNamePrefix : undefined;
+      }),
+      Effect.orElseSucceed(() => undefined),
+    );
+
   const freeBranchName = (
     operation: TaskFolderError["operation"],
     branch: string,
@@ -928,7 +956,6 @@ const make = Effect.gen(function* () {
           cwd: checkout.repositoryPath,
           refName: deleteBranch,
           force: true,
-          withWtTrackingBranch: true,
         })
         .pipe(Effect.ignoreCause({ log: true }));
     }
@@ -1109,6 +1136,7 @@ const make = Effect.gen(function* () {
     startFromOrigin: boolean,
     baseBranch: string | undefined,
     recordBranch: <A, E>(exit: Exit.Exit<A, E>) => Effect.Effect<void>,
+    progress: GitVcsDriver.CreateWorktreeProgress,
   ) {
     const worktreePath = mapped(taskFolder, repository.path);
     // The project's own checkout (a post-checkout hook, say) already provided this repository.
@@ -1121,13 +1149,16 @@ const make = Effect.gen(function* () {
     yield* fileSystem.makeDirectory(path.dirname(worktreePath), { recursive: true });
     const start = yield* repositoryStart(repository.path, startFromOrigin, baseBranch);
     yield* git
-      .createWorktree({
-        cwd: repository.path,
-        refName: start.refName,
-        newRefName: branch,
-        baseRefName: start.baseRefName,
-        path: worktreePath,
-      })
+      .createWorktree(
+        {
+          cwd: repository.path,
+          refName: start.refName,
+          newRefName: branch,
+          baseRefName: start.baseRefName,
+          path: worktreePath,
+        },
+        { progress },
+      )
       .pipe(
         Effect.onExit(recordBranch),
         // Git keeps a worktree whose post-checkout hook failed. Remove that one by its path: the
@@ -1163,20 +1194,39 @@ const make = Effect.gen(function* () {
       const projectNames = taskPlan.projectIsRepository
         ? yield* git.listLocalBranchNames(taskPlan.projectRoot).pipe(Effect.mapError(listFailed))
         : [];
+      const layout = yield* containerLayoutFor(taskPlan);
+      const named =
+        layout === null
+          ? input.branch
+          : containerLayoutBranchName(
+              layout.branchPrefix,
+              input.branch,
+              yield* staticBranchPrefix(taskPlan.projectId),
+            );
       // A temporary name nests under its prefix, which a repository may hold as a branch.
       const requested =
-        isTemporaryWorktreeBranch(input.branch) &&
+        isTemporaryWorktreeBranch(named) &&
         [...names, projectNames].some((list) =>
-          list.some((existing) => input.branch.startsWith(`${existing}/`)),
+          list.some((existing) => named.startsWith(`${existing}/`)),
         )
-          ? flattenTemporaryWorktreeBranchName(input.branch)
-          : input.branch;
+          ? flattenTemporaryWorktreeBranchName(named)
+          : named;
+      // The main checkout's branch for a generated name must be free, as for a single worktree.
+      const trackingNames =
+        layout === null || input.generatedBranchName !== true
+          ? []
+          : [
+              (layout.cwd === taskPlan.projectRoot
+                ? projectNames
+                : (names[taskPlan.repositories.findIndex(({ path }) => path === layout.cwd)] ?? [])
+              ).map((existing) => `${layout.branchPrefix}/${existing}`),
+            ];
       // A chosen name the project folder already has is Git's to refuse, as for a single worktree.
       const branch =
         input.generatedBranchName !== true &&
         projectNames.some((existing) => collides(existing, requested))
           ? requested
-          : yield* freeBranchName("create", requested, [...names, projectNames]);
+          : yield* freeBranchName("create", requested, [...names, projectNames, ...trackingNames]);
       const root = yield* allocateRoot(taskPlan, branch);
       const empty: TaskFolder = {
         root,
@@ -1223,6 +1273,19 @@ const make = Effect.gen(function* () {
               );
             if (branchMissingIn.has(cwd) && !refused) branchMadeIn.push(cwd);
           });
+      // The main checkout branches the container layout made to track the branch. A rollback
+      // deletes them before the branch, so `-d` keeps one that has commits of its own.
+      const trackingMadeIn: Array<readonly [cwd: string, trackingBranch: string]> = [];
+      const recordTracking = (
+        cwd: string,
+        progress?: GitVcsDriver.CreateWorktreeProgress,
+      ): GitVcsDriver.CreateWorktreeProgress => ({
+        ...progress,
+        onTrackingBranchCreated: (trackingBranch) =>
+          Effect.sync(() => trackingMadeIn.push([cwd, trackingBranch])).pipe(
+            Effect.andThen(progress?.onTrackingBranchCreated?.(trackingBranch) ?? Effect.void),
+          ),
+      });
       return yield* Effect.gen(function* () {
         yield* fileSystem.makeDirectory(root, { recursive: true });
         // Recorded before any checkout, so an interrupted creation is still found and removed.
@@ -1315,7 +1378,7 @@ const make = Effect.gen(function* () {
                 baseRefName: input.projectStart.baseRefName,
                 path: empty.projectPath,
               },
-              input.projectProgress === undefined ? {} : { progress: input.projectProgress },
+              { progress: recordTracking(taskPlan.projectRoot, input.projectProgress) },
             )
             .pipe(Effect.onExit(recordBranch(taskPlan.projectRoot)));
         } else {
@@ -1348,6 +1411,7 @@ const make = Effect.gen(function* () {
                     input.startFromOrigin,
                     input.baseBranch,
                     recordBranch(repository.path),
+                    recordTracking(repository.path),
                   )
               ).pipe(
                 Effect.tap((worktree) =>
@@ -1387,6 +1451,16 @@ const make = Effect.gen(function* () {
           }).pipe(
             Effect.andThen(store.put(current())),
             Effect.ignoreCause({ log: true }),
+            Effect.andThen(
+              Effect.forEach(
+                trackingMadeIn,
+                ([cwd, trackingBranch]) =>
+                  git
+                    .deleteLocalBranch({ cwd, refName: trackingBranch })
+                    .pipe(Effect.ignoreCause({ log: true })),
+                { concurrency: REPOSITORY_CONCURRENCY, discard: true },
+              ),
+            ),
             Effect.andThen(
               removeLocked(
                 current(),
@@ -1428,7 +1502,6 @@ const make = Effect.gen(function* () {
                       cwd,
                       refName: branch,
                       force: true,
-                      withWtTrackingBranch: true,
                     })
                     .pipe(Effect.ignore),
                 { concurrency: REPOSITORY_CONCURRENCY, discard: true },

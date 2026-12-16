@@ -51,6 +51,7 @@ import {
   splitNullSeparatedGitStdoutPaths,
 } from "./GitVcsDriverCore.ts";
 import * as CheckoutCloner from "./CheckoutCloner.ts";
+import type { ContainerLayout } from "./containerLayout.ts";
 import * as CheckpointCaptureIndex from "./checkpointCaptureIndex.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
@@ -159,6 +160,11 @@ export interface CreateWorktreeProgress {
     path: string,
     createdBranch: string | undefined,
   ) => Effect.Effect<void, never>;
+  /**
+   * Runs uninterruptibly once the container layout made `trackingBranch` in the main checkout to
+   * track the worktree's branch. Nothing records that T3 made it, so only the caller can delete it.
+   */
+  readonly onTrackingBranchCreated?: (trackingBranch: string) => Effect.Effect<void, never>;
   readonly onCheckoutProgress?: (input: {
     percent: number;
     completed: number;
@@ -182,11 +188,15 @@ export interface CreateWorktreeOptions {
   readonly worktreesDirectory?: string;
   /** Clone the checkout from the macOS worktree checkout cache. */
   readonly fastCheckout?: boolean;
-  /**
-   * T3 generated `newRefName`: the wt layout gives it the wt/ prefix, and a name whose branch or
-   * folder is taken moves to the next free one.
-   */
+  /** T3 generated `newRefName`, so a name whose branch or folder is taken moves to the next free one. */
   readonly generatedBranchName?: boolean;
+  /**
+   * The worktree is for new work, not a branch a thread recorded: in the container layout its
+   * branch goes under the layout's prefix (see `containerLayoutBranchName`).
+   */
+  readonly layoutBranch?: boolean;
+  /** The static naming prefix `newRefName` may carry, which the container layout's prefix replaces. */
+  readonly staticBranchPrefix?: string | undefined;
   /**
    * The caller writes the index right away, so finish the index refresh before returning instead
    * of swapping it in later under index.lock.
@@ -223,8 +233,6 @@ export interface GitDeleteLocalBranchInput {
   readonly cwd: string;
   readonly refName: string;
   readonly force?: boolean;
-  /** Also delete the branch main/ got for a wt/ branch, unless it has commits of its own. */
-  readonly withWtTrackingBranch?: boolean;
 }
 
 export interface GitPushResult {
@@ -549,6 +557,8 @@ export class GitVcsDriver extends Context.Service<
       input: VcsCreateWorktreeInput,
       options?: CreateWorktreeOptions,
     ) => Effect.Effect<VcsCreateWorktreeResult, GitCommandError>;
+    /** The container layout of the repository holding `cwd`, or null outside it. */
+    readonly containerLayout: (cwd: string) => Effect.Effect<ContainerLayout | null>;
     /**
      * Checks out a worktree's submodules as worktree creation does, honoring the same setting.
      * Best effort: a failure is logged and leaves them incomplete.

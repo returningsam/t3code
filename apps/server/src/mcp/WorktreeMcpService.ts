@@ -274,6 +274,9 @@ const make = Effect.gen(function* () {
     // Mask interruption after worktree creation through setup; binding can detach and interrupt the caller.
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
+        // The container layout can check out a branch that already existed, which is not ours to delete.
+        let checkedOutExistingBranch = false;
+        let createdTrackingBranch: string | null = null;
         const worktree = yield* restore(
           Effect.suspend(
             (): Effect.Effect<
@@ -286,13 +289,28 @@ const make = Effect.gen(function* () {
             > =>
               taskPlan === null
                 ? gitWorkflow
-                    .createWorktree({
-                      cwd: projectCwd,
-                      refName: worktreeBaseRef,
-                      newRefName: input.branch,
-                      baseRefName,
-                      path: null,
-                    })
+                    .createWorktree(
+                      {
+                        cwd: projectCwd,
+                        refName: worktreeBaseRef,
+                        newRefName: input.branch,
+                        baseRefName,
+                        path: null,
+                      },
+                      {
+                        layoutBranch: true,
+                        progress: {
+                          onWorktreeClaimed: (_path, claimedBranch) =>
+                            Effect.sync(() => {
+                              checkedOutExistingBranch = claimedBranch === undefined;
+                            }),
+                          onTrackingBranchCreated: (trackingBranch) =>
+                            Effect.sync(() => {
+                              createdTrackingBranch = trackingBranch;
+                            }),
+                        },
+                      },
+                    )
                     .pipe(Effect.map((created) => ({ ...created.worktree, taskFolder: null })))
                 : taskFolders
                     .create({
@@ -331,22 +349,37 @@ const make = Effect.gen(function* () {
           });
 
         const createdTaskFolder = worktree.taskFolder;
+        // Deleted before its upstream, so `-d` keeps it if the main checkout committed to it.
+        const removeCreatedTrackingBranch = Effect.suspend(() =>
+          createdTrackingBranch === null
+            ? Effect.void
+            : gitWorkflow
+                .deleteLocalBranch({ cwd: projectCwd, refName: createdTrackingBranch })
+                .pipe(Effect.ignoreCause({ log: true })),
+        );
         const removeCreatedWorktree = Effect.suspend(
           (): Effect.Effect<unknown, GitCommandError | TaskFolderError> =>
             createdTaskFolder === null
-              ? gitWorkflow
-                  .removeWorktree({ cwd: projectCwd, path: worktreePath, force: true })
-                  .pipe(
-                    Effect.andThen(
-                      Effect.suspend(() =>
-                        gitWorkflow.deleteLocalBranch({
-                          cwd: projectCwd,
-                          refName: worktree.refName,
-                          force: true,
-                        }),
-                      ),
+              ? removeCreatedTrackingBranch.pipe(
+                  Effect.andThen(
+                    gitWorkflow.removeWorktree({
+                      cwd: projectCwd,
+                      path: worktreePath,
+                      force: true,
+                    }),
+                  ),
+                  Effect.andThen(
+                    Effect.suspend(() =>
+                      checkedOutExistingBranch
+                        ? Effect.void
+                        : gitWorkflow.deleteLocalBranch({
+                            cwd: projectCwd,
+                            refName: worktree.refName,
+                            force: true,
+                          }),
                     ),
-                  )
+                  ),
+                )
               : taskFolders.remove({
                   root: createdTaskFolder,
                   force: true,
