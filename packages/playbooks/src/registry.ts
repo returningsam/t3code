@@ -19,7 +19,7 @@ export const PLAYBOOKS = {
   },
   review: {
     id: "review",
-    command: "review",
+    command: "herd-review",
     fileName: "review-playbook.md",
     text: REVIEW_PLAYBOOK,
   },

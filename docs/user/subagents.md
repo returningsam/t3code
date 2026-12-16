@@ -55,11 +55,11 @@ Implement needs **Settings → Labs → Worktree workflow tools** turned on. Its
 
 ## Review a change
 
-Review is a skill built into T3 Code. It sizes a branch diff or pull request by risk, runs one to five independent read-only reviewers as subagents, and triages their findings against the code. It asks before editing anything, and never commits, pushes, or posts to GitHub without your confirmation in the thread.
+Review is a skill built into T3 Code, offered as `/herd-review` and `$herd-review` so it does not collide with providers' built-in `/review` command. It sizes a branch diff or pull request by risk, runs one to five independent read-only reviewers as subagents, and triages their findings against the code. It asks before editing anything, and never commits, pushes, or posts to GitHub without your confirmation in the thread.
 
-Pick **Review** from the `/` or `$` menu in the composer. It adds a line that links the playbook. Send it as-is to review the current branch against its base, or follow it with a pull request reference, a worktree path, or a reviewer count from one to five.
+Pick `/herd-review` from the `/` menu or `$herd-review` from the `$` menu in the composer. It adds a line that links the playbook. Send it as-is to review the current branch against its base, or follow it with a pull request reference, a worktree path, or a reviewer count from one to five.
 
 Review needs **Settings → Labs → Worktree workflow tools** turned on. Its settings sit under that switch, right after Implement:
 
-- **Offer Review** adds it to the composer menus. It is on by default.
+- **Offer `/herd-review`** adds it to the composer menus. It is on by default.
 - **Playbook** holds the instructions Review follows, with the shared **Reviewers** slots above added at the end. Your edited copy is saved in the machine's T3 Code settings, never in the repository. Reset it to go back to the built-in text.

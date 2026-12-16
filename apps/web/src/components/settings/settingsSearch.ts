@@ -574,9 +574,11 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "review",
-    title: msg("Review"),
+    title: msg("Review (/herd-review)"),
     to: "/settings/labs",
-    searchTerms: [msg("playbook skill pull request diff review reviewers triage instructions")],
+    searchTerms: [
+      msg("playbook skill pull request diff review herd-review reviewers triage instructions"),
+    ],
     environmentOnly: true,
     playbooksOnly: true,
     worktreeWorkflowOnly: true,

@@ -45,6 +45,7 @@ const ITEMS: ReadonlyArray<SlashSearchItem> = [
 
 describe("composerSlashCommandSearch", () => {
   it("matches playbooks by PLAYBOOKS[id].command", () => {
+    expect(PLAYBOOKS.review.command).toBe("herd-review");
     expect(searchSlashCommandItems(ITEMS, PLAYBOOKS.review.command).map((item) => item.id)).toEqual(
       ["playbook:review"],
     );

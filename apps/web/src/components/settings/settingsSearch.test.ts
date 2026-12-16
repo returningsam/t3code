@@ -141,6 +141,9 @@ describe("searchSettings", () => {
       expect(searchSettings("review", available).some((item) => item.id === "review")).toBe(
         expected,
       );
+      expect(searchSettings("herd-review", available).some((item) => item.id === "review")).toBe(
+        expected,
+      );
       expect(searchSettings("implement", available).some((item) => item.id === "implement")).toBe(
         expected,
       );

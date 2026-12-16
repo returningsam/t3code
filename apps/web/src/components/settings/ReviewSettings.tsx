@@ -43,15 +43,15 @@ export function ReviewSettings() {
       <SettingsRow
         serverScoped
         settingKeys={["playbooks"]}
-        title={gt`Offer Review`}
-        description={gt`Show Review in the composer's / and $ menus.`}
+        title={gt`Offer ${{ slashCommand }}`}
+        description={gt`Show ${{ slashCommand }} and ${{ skillCommand }} in the composer's / and $ menus.`}
         control={
           <Switch
             checked={playbooks.review.enabled}
             onCheckedChange={(checked) =>
               updateSettings({ playbooks: { review: { enabled: Boolean(checked) } } })
             }
-            aria-label={gt`Offer Review`}
+            aria-label={gt`Offer ${{ slashCommand }}`}
           />
         }
       />

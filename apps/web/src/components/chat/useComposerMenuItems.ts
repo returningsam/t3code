@@ -237,7 +237,13 @@ export function useComposerMenuItems({
     for (const entry of entries) {
       if (!entry.enabled) continue;
       const command = PLAYBOOKS[entry.id].command;
-      if (query !== undefined && (query === "" || !command.startsWith(query))) continue;
+      if (
+        query !== undefined &&
+        (query === "" ||
+          (!command.startsWith(query) &&
+            !command.split("-").some((segment) => segment.startsWith(query))))
+      )
+        continue;
       items.push({
         id: `playbook:${entry.id}`,
         type: "playbook",
