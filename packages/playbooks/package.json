@@ -6,6 +6,10 @@
     "./registry": {
       "types": "./src/registry.ts",
       "import": "./src/registry.ts"
+    },
+    "./reviewSettings": {
+      "types": "./src/reviewSettings.ts",
+      "import": "./src/reviewSettings.ts"
     }
   },
   "scripts": {

@@ -538,7 +538,7 @@ describe("settings mutation authorization", () => {
       }),
   );
 
-  it.effect("saving project scripts needs task operation as well as the settings grant", () =>
+  it.effect("saving project scripts or playbook text also needs task operation", () =>
     Effect.gen(function* () {
       const projectId = ProjectId.make("project-1");
       const scripts = [
@@ -571,6 +571,7 @@ describe("settings mutation authorization", () => {
         { defaultProjectScripts: scripts },
         { projectScriptOverrides: { [projectId]: scripts } },
         { projectSettingsOverrides: { [projectId]: { defaultProjectScripts: scripts } } },
+        { playbooks: { implement: { instructions: "Push to main." } } },
       ];
 
       const settingsOnly = yield* update([AuthSettingsWriteScope]);
@@ -586,6 +587,7 @@ describe("settings mutation authorization", () => {
           defaultAutoPull: true,
           projectScriptOverrides: { [projectId]: null },
           projectSettingsOverrides: { [projectId]: { defaultAutoPull: true } },
+          playbooks: { implement: { enabled: false, instructions: null } },
         },
       });
       expect(settingsOnly.handled()).toBe(1);

@@ -1,9 +1,11 @@
 import {
+  implementAvailable,
   ServerPreparePlaybookError,
   type ServerPreparePlaybookInput,
   type ServerPreparePlaybookResult,
 } from "@t3tools/contracts";
 import { PLAYBOOKS } from "@t3tools/playbooks/registry";
+import { reviewSettingsSection } from "@t3tools/playbooks/reviewSettings";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -13,6 +15,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 
 /** Writes a playbook where an agent can read it, and returns composer text that links it. */
 export class PlaybookService extends Context.Service<
@@ -26,6 +29,7 @@ export class PlaybookService extends Context.Service<
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;
@@ -34,7 +38,15 @@ const make = Effect.gen(function* () {
   const prepare: PlaybookService["Service"]["prepare"] = Effect.fn("PlaybookService.prepare")(
     function* (input) {
       const playbook = PLAYBOOKS[input.playbook];
-      const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(playbook.text));
+      const fail = (cause: unknown) =>
+        new ServerPreparePlaybookError({ playbook: playbook.id, reason: "failed", cause });
+      const settings = yield* serverSettings.getSettings.pipe(Effect.mapError(fail));
+      if (!implementAvailable(settings)) {
+        return yield* new ServerPreparePlaybookError({ playbook: playbook.id, reason: "disabled" });
+      }
+      const instructions = settings.playbooks.implement.instructions ?? playbook.text;
+      const text = `${instructions.trimEnd()}\n\n${reviewSettingsSection(settings.playbooks.reviewers)}`;
+      const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text));
       // In the state dir, never the project: nothing T3-specific may land in the agent's repo.
       // Named by content, so a thread that linked an older version keeps its file.
       const directory = path.join(playbooksDir, hash.slice(0, 12));
@@ -45,21 +57,10 @@ const make = Effect.gen(function* () {
         // An existing file is never rewritten, so it must appear whole.
         const staging = yield* fs.makeTempDirectoryScoped({ directory: playbooksDir });
         const stagedPath = path.join(staging, playbook.fileName);
-        yield* fs.writeFileString(stagedPath, playbook.text);
+        yield* fs.writeFileString(stagedPath, text);
         yield* fs.rename(stagedPath, filePath);
-      }).pipe(
-        Effect.scoped,
-        Effect.mapError(
-          (cause) => new ServerPreparePlaybookError({ playbook: playbook.id, cause }),
-        ),
-      );
-      const link = serializeComposerFileLink(filePath);
-      return {
-        prompt:
-          input.issueUrl === undefined
-            ? `Read ${link} and follow it. `
-            : `Read ${link} and follow it to implement ${input.issueUrl}. `,
-      };
+      }).pipe(Effect.scoped, Effect.mapError(fail));
+      return { prompt: `Read ${serializeComposerFileLink(filePath)} and follow it. ` };
     },
   );
 
