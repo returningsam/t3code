@@ -339,6 +339,11 @@ it.effect(
             overridden,
           })),
         );
+        const fleet = Effect.map(files, (all) => {
+          const found = all.find((file) => file.name === "built-in/fleet.ts");
+          assert.isDefined(found);
+          return found;
+        });
 
         assert.deepStrictEqual(yield* summaries(() => true), [
           "docked (built in)",
@@ -377,9 +382,7 @@ it.effect(
           "hold",
           "ship",
         ]);
-        assert.deepStrictEqual((yield* files)[2]?.overridden, [
-          { workflow: "ship", file: "ship.ts" },
-        ]);
+        assert.deepStrictEqual((yield* fleet).overridden, [{ workflow: "ship", file: "ship.ts" }]);
 
         // Overriding a version a run still needs is held back, as dropping it from a file is.
         const docked = yield* workflows.start("docked", {}, { idempotencyKey: "d" });
@@ -414,12 +417,111 @@ it.effect(
           problems: [],
         });
         assert.equal(yield* result("ship", "s3"), "built in");
+        assert.deepStrictEqual(yield* summaries((names) => names.includes("ship (built in)")), [
+          "docked",
+          "hold",
+          "ship (built in)",
+        ]);
+        assert.deepStrictEqual((yield* fleet).overridden, [
+          { workflow: "docked", file: "docked.ts" },
+        ]);
+        // So does a file in the folder that stops defining that workflow.
+        assert.deepStrictEqual(yield* definitions.save("docked.ts", mine("moored", 1)), {
+          changed: true,
+          problems: [],
+        });
+        assert.deepStrictEqual(yield* summaries((names) => names.includes("docked (built in)")), [
+          "docked (built in)",
+          "hold",
+          "moored",
+          "ship (built in)",
+        ]);
+        assert.isUndefined((yield* fleet).overridden);
       }).pipe(
         Effect.provide(runtime),
         Effect.scoped,
         Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
       );
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+/**
+ * The runtime over `where` with built-in files from `builtIns`, behind an engine that only notes
+ * what each boot was given.
+ */
+const booting = Effect.fn("booting")(function* (where: string, builtIns: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const boots: Array<ReadonlyArray<string>> = [];
+  const context = yield* WorkflowRuntime.make(
+    Effect.succeed((definitions: ReadonlyArray<WorkflowDefinition>) => {
+      boots[boots.length] = definitions.map(
+        (definition) => `${definition.name}@${definition.version}`,
+      );
+      return Workflows.layerDisabled;
+    }),
+    where,
+    Effect.succeed(false),
+    builtIns,
+  ).pipe(
+    Effect.provideService(FileSystem.FileSystem, { ...fileSystem, watch: () => Stream.never }),
+  );
+  return { boots, definitions: Context.get(context, WorkflowRuntime.WorkflowDefinitions) };
+});
+
+it.effect(
+  "a server pointed at one file, or at a built-in folder that is not there, loads no built-ins",
+  () =>
+    Effect.gen(function* () {
+      const { fileSystem, at, shipped, directory } = yield* setup();
+      yield* fileSystem.writeFileString(shipped("fleet.ts"), builtIn);
+
+      const alone = yield* booting(at("hold.ts"), shipped(""));
+      assert.deepStrictEqual(
+        (yield* alone.definitions.read).files.map((file) => file.name),
+        ["hold.ts"],
+      );
+      assert.deepStrictEqual(alone.boots.at(-1), ["hold@1"]);
+      assert.include(
+        (yield* alone.definitions.remove("built-in/fleet.ts")).problems[0]?.message ?? "",
+        "alone",
+      );
+
+      const missing = yield* booting(directory, shipped("nowhere"));
+      const read = yield* missing.definitions.read;
+      assert.deepStrictEqual(
+        read.files.map((file) => file.name),
+        ["hold.ts"],
+      );
+      assert.deepStrictEqual(read.problems, []);
+      assert.deepStrictEqual(missing.boots.at(-1), ["hold@1"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "built-in files that define a workflow twice clash even while the folder overrides it",
+  () =>
+    Effect.gen(function* () {
+      const { fileSystem, at, shipped, directory } = yield* setup();
+      yield* fileSystem.writeFileString(shipped("a.ts"), mine("twin", 1));
+      yield* fileSystem.writeFileString(shipped("b.ts"), mine("twin", 1));
+      yield* fileSystem.writeFileString(at("twin.ts"), mine("twin", 1));
+
+      const { boots, definitions } = yield* booting(directory, shipped(""));
+      const problems = (yield* definitions.read).files.map((file) => [
+        file.name,
+        file.problems.map((problem) => problem.message),
+      ]);
+      assert.deepStrictEqual(problems.slice(0, 3), [
+        ["hold.ts", []],
+        ["twin.ts", []],
+        ["built-in/a.ts", []],
+      ]);
+      assert.include(String(problems[3]?.[1]), "twin@1 is defined twice");
+      // Taking the override away runs the first built-in file only, never both.
+      assert.deepStrictEqual(yield* definitions.remove("twin.ts"), { changed: true, problems: [] });
+      assert.deepStrictEqual(boots.at(-1), ["twin@1", "hold@1"]);
+      for (const booted of boots) assert.equal(new Set(booted).size, booted.length);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 // Vitest's module runner loads a file its own way; only Node keeps a CommonJS file by its path.
