@@ -98,6 +98,13 @@ const buildCmd = Command.make(
       } else {
         yield* Effect.logWarning("[cli] Web dist not found. Skipping client bundle.");
       }
+
+      // Read from beside the bundle; see @t3tools/t3-workflows.
+      yield* fs.copy(
+        path.join(repoRoot, "packages/t3-workflows/workflows"),
+        path.join(serverDir, "dist/workflows"),
+      );
+      yield* Effect.log("[cli] Bundled built-in workflows into dist/workflows");
     }),
 ).pipe(Command.withDescription("Build the server package (tsdown + bundle web client)."));
 

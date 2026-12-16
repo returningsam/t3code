@@ -13,6 +13,7 @@ import type {
   WorkflowDefinitionFiles,
   WorkflowDefinitionProblem,
 } from "@t3tools/contracts";
+import { builtInWorkflowsDirectory } from "@t3tools/t3-workflows";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -35,6 +36,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { watchDirectoryPath } from "../watchDirectoryReplacements.ts";
 import { engineTag, text, type WorkflowDefinition } from "./workflow.ts";
+import * as WorkflowBuiltIns from "./WorkflowBuiltIns.ts";
 import type * as WorkflowEngine from "./WorkflowEngine.ts";
 import * as WorkflowAgentThreads from "./WorkflowAgentThreads.ts";
 import * as WorkflowForge from "./WorkflowForge.ts";
@@ -331,7 +333,8 @@ const definitionProblems = (
 /**
  * `engine` gives the layer that runs a set of definitions. It is asked for only once there is
  * something to run or `kept` says there are runs to read, since the engine's modules are not worth
- * loading for nothing. `where` is the folder of definition files, or one file.
+ * loading for nothing. `where` is the folder of definition files, or one file. `builtIns` is a
+ * folder of read-only files that load with them, which the folder's own override by name.
  */
 export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   engine: Effect.Effect<
@@ -339,6 +342,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   >,
   where: string,
   kept: Effect.Effect<boolean>,
+  builtIns?: string,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -409,6 +413,22 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   const definitionNames = (all: ReadonlyArray<string>) =>
     all.filter((entry) => DEFINITION_FILE.test(entry));
   const names = Effect.map(entries, definitionNames);
+  /** The built-in files, which do not change while the server runs, under their names here. */
+  const builtInNames =
+    builtIns === undefined
+      ? Effect.succeed([])
+      : fileSystem.readDirectory(builtIns).pipe(
+          Effect.map((all) =>
+            definitionNames(all.toSorted()).map((entry) => WorkflowBuiltIns.BUILT_IN + entry),
+          ),
+          Effect.orElseSucceed((): ReadonlyArray<string> => []),
+        );
+  const fileOf = (name: string) =>
+    builtIns !== undefined && WorkflowBuiltIns.isBuiltIn(name)
+      ? path.join(builtIns, name.slice(WorkflowBuiltIns.BUILT_IN.length))
+      : path.join(directory, name);
+  /** What the built-in files define, to tell their workflows apart once they run. */
+  const shipped = new WeakSet<WorkflowDefinition>();
 
   /** A fresh engine for these definitions in its own scope, or the failure that stopped it. */
   const build = Effect.fn("WorkflowRuntime.build")(function* (
@@ -489,6 +509,9 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     if (definitions._tag === "Failure") {
       return { problem: loadProblem(definitions.failure, from, name), helpers } as const;
     }
+    if (WorkflowBuiltIns.isBuiltIn(name)) {
+      for (const definition of definitions.success) shipped.add(definition);
+    }
     // Alone and with no runs to keep, a file can only be wrong by defining a version twice.
     const twice = definitionProblems([{ name, definitions: definitions.success }], [])[0];
     return twice === undefined
@@ -497,7 +520,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   });
   /** What would run with these files, in the folder's order. */
   const gathered = (files: ReadonlyMap<string, ReadonlyArray<WorkflowDefinition>>) =>
-    [...files]
+    [...WorkflowBuiltIns.withoutOverridden(files)]
       .toSorted(([left], [right]) => left.localeCompare(right))
       .map(([name, definitions]) => ({ name, definitions }));
 
@@ -513,7 +536,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
       yield* retryLater;
       return false;
     }
-    const present = definitionNames(listed.value);
+    const present = [...definitionNames(listed.value), ...(yield* builtInNames)];
     // A leading dot keeps a file out on purpose; any other code file left out is a surprise.
     const wasMisnamed = misnamed;
     misnamed = listed.value
@@ -532,7 +555,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
       }
     }
     for (const name of present) {
-      const file = path.join(directory, name);
+      const file = fileOf(name);
       const source = yield* fileSystem.readFileString(file).pipe(Effect.option);
       if (Option.isNone(source)) continue;
       if (seen.get(name) === (yield* snapshot(source.value, helpers.get(name) ?? []))) continue;
@@ -576,7 +599,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
         if (definitions === null) next.delete(name);
         else next.set(name, definitions);
       }
-      problems = definitionProblems(gathered(next), runs, good);
+      problems = definitionProblems(gathered(next), runs, WorkflowBuiltIns.blamed(good, next));
       for (const { problem, files: involved, clash } of problems) {
         const changing = involved.filter((name) => pending.has(name) && !held.has(name));
         // Between new files that define the same workflow, the first in the folder's order stays.
@@ -693,6 +716,16 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   );
 
   const current = Effect.suspend(() => Deferred.await(ready));
+  const markBuiltIn = <A extends { readonly name: string }>(workflows: ReadonlyArray<A>) => {
+    const builtIn = new Set(
+      running.filter((definition) => shipped.has(definition)).map(({ name }) => name),
+    );
+    return builtIn.size === 0
+      ? workflows
+      : workflows.map((workflow) =>
+          builtIn.has(workflow.name) ? { ...workflow, builtIn: true } : workflow,
+        );
+  };
   // A watcher outlives the engine it began on: each reload hands it the next one's stream.
   const followed = <A>(pick: (service: Workflows.Workflows["Service"]) => Stream.Stream<A>) =>
     SubscriptionRef.changes(state).pipe(
@@ -761,7 +794,11 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     }),
     // Every reload starts a watcher over on a whole list, which is where the definition rides.
     watch: followed((live) => live.watch).pipe(
-      Stream.map(([update, at]) => ("_tag" in update ? update : { ...update, definition: at })),
+      Stream.map(([update, at]) =>
+        "_tag" in update
+          ? update
+          : { ...update, workflows: markBuiltIn(update.workflows), definition: at },
+      ),
     ),
     counts: followed((live) => live.counts).pipe(Stream.map(([counts]) => counts)),
     sweep: Effect.flatMap(current, (live) => live.sweep),
@@ -770,20 +807,26 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   const alone = { message: `This server reads its workflows from ${target} alone.` };
   /** Why `name` cannot be a file here, if it cannot. */
   const refused = (name: string): WorkflowDefinitionProblem | undefined =>
-    single && name !== path.basename(target)
-      ? alone
-      : DEFINITION_FILE.test(name)
-        ? undefined
-        : { message: NAMING };
+    WorkflowBuiltIns.isBuiltIn(name)
+      ? {
+          message: `${name} comes with T3 Code and cannot be changed or deleted. To change one of its workflows, copy the file into ${directory}: a workflow there runs in place of the built-in one with the same name.`,
+        }
+      : single && name !== path.basename(target)
+        ? alone
+        : DEFINITION_FILE.test(name)
+          ? undefined
+          : { message: NAMING };
   /** What is wrong with the folder once `change` is made to the files that load. */
   const wouldBreak = Effect.fn("WorkflowRuntime.wouldBreak")(function* (
     change: (files: Map<string, ReadonlyArray<WorkflowDefinition>>) => void,
   ) {
     const files = new Map(good);
     change(files);
-    return definitionProblems(gathered(files), yield* unfinished, good).map(
-      (entry) => entry.problem,
-    );
+    return definitionProblems(
+      gathered(files),
+      yield* unfinished,
+      WorkflowBuiltIns.blamed(good, files),
+    ).map((entry) => entry.problem);
   });
 
   const refusal = (problems: ReadonlyArray<WorkflowDefinitionProblem>) => ({
@@ -830,7 +873,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   });
 
   const remove = Effect.fn("WorkflowRuntime.remove")(function* (name: string) {
-    const no = single ? alone : refused(name);
+    const no = refused(name) ?? (single ? alone : undefined);
     if (no !== undefined) return refusal([no]);
     const problems = yield* wouldBreak((files) => files.delete(name));
     if (problems.length > 0) return refusal(problems);
@@ -847,25 +890,28 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
       WorkflowDefinitions.of({
         read: Effect.gen(function* () {
           const files = yield* Effect.forEach(
-            yield* Effect.orElseSucceed(names, () => []),
+            [...(yield* Effect.orElseSucceed(names, () => [])), ...(yield* builtInNames)],
             (name) =>
-              fileSystem.readFileString(path.join(directory, name)).pipe(
+              fileSystem.readFileString(fileOf(name)).pipe(
                 Effect.orElseSucceed(() => ""),
                 Effect.map((source) => {
                   const problem = broken.get(name);
+                  // A change waiting on an engine that did not start is what the file defines.
+                  const defined =
+                    (held.has(name) ? undefined : pending.get(name)) ?? good.get(name) ?? [];
+                  const overridden = WorkflowBuiltIns.isBuiltIn(name)
+                    ? WorkflowBuiltIns.overriddenBy(defined, good)
+                    : [];
                   return {
                     name,
                     source,
-                    // A change waiting on an engine that did not start is what the file defines.
-                    workflows: (
-                      (held.has(name) ? undefined : pending.get(name)) ??
-                      good.get(name) ??
-                      []
-                    ).map(engineTag),
+                    workflows: defined.map(engineTag),
                     problems: [
                       ...(problem === undefined ? [] : [problem]),
                       ...(held.get(name) ?? []),
                     ],
+                    ...(WorkflowBuiltIns.isBuiltIn(name) ? { builtIn: true } : {}),
+                    ...(overridden.length === 0 ? {} : { overridden }),
                   };
                 }),
               ),
@@ -1057,8 +1103,9 @@ export const gate = Effect.fn("WorkflowRuntime.gate")(function* <E, R>(
 
 /**
  * The workflow service for this server, and its definition files: those in the `workflows`
- * folder of the T3 home, or wherever `T3CODE_WORKFLOWS` points instead. A file that does not
- * load is reported and never stops the server. Nothing runs until `workflowsEnabled` is on.
+ * folder of the T3 home, or wherever `T3CODE_WORKFLOWS` points instead, and the built-in ones of
+ * `@t3tools/t3-workflows`. A file that does not load is reported and never stops the server.
+ * Nothing runs until `workflowsEnabled` is on.
  */
 export const layer = Layer.effectContext(
   Effect.gen(function* () {
@@ -1083,6 +1130,7 @@ export const layer = Layer.effectContext(
           Effect.map((rows) => rows.length > 0),
           Effect.orElseSucceed(() => true),
         ),
+        builtInWorkflowsDirectory,
       ),
       where,
     );

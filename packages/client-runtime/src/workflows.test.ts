@@ -81,7 +81,7 @@ describe("groupWorkflowRuns", () => {
   const registered = [
     { name: "release", version: 1, triggers: ["webhook tags"] },
     { name: "check", version: 1, triggers: [] },
-    { name: "report", version: 2, triggers: ["daily at 09:00"] },
+    { name: "report", version: 2, triggers: ["daily at 09:00"], builtIn: true },
   ];
 
   it("puts what waits on a person first, then each workflow with its own runs", () => {
@@ -117,6 +117,9 @@ describe("groupWorkflowRuns", () => {
       ["old", "No longer registered on this server", ["orphan"]],
       ["check", "Runs as part of other workflows", []],
       ["report", "Starts on daily at 09:00", []],
+    ]);
+    expect(groups.workflows.filter((section) => section.builtIn).map(({ name }) => name)).toEqual([
+      "report",
     ]);
     expect(allWorkflowRunNodes(groups).map((node) => node.run.runId)).toEqual([
       "parent",
