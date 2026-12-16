@@ -48,6 +48,7 @@ import * as ServerConfig from "../config.ts";
 import { isNonRepositoryGitStderr, makeGitVcsDriverCore } from "./GitVcsDriverCore.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
+import * as ContainerLayoutEnabled from "./ContainerLayoutEnabled.ts";
 import { unsetInheritedRepositoryEnv } from "./VcsProcess.ts";
 
 const encodeGitCommandError = Schema.encodeEffect(Schema.fromJsonString(GitCommandError));
@@ -58,6 +59,7 @@ const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
   prefix: "t3-git-vcs-driver-test-",
 });
 const layerTest = GitVcsDriver.layer.pipe(
+  Layer.provideMerge(ContainerLayoutEnabled.layerEnabled),
   Layer.provideMerge(layerServerConfig),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
@@ -8220,6 +8222,40 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             assert.equal(yield* fileSystem.exists(worktreePath), false);
           }
         }),
+    );
+
+    it.effect("ignores a container's t3.json and .wt while the worktree workflow is off", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const pathService = yield* Path.Path;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const container = yield* fileSystem.realPath(yield* makeTmpDir("git-wt-off-"));
+          yield* writeTextFile(container, ".wt", "[wt]\n\tname = demo\n");
+          const cwd = pathService.join(container, "main");
+          yield* fileSystem.makeDirectory(cwd);
+          const { initialBranch } = yield* initRepoWithCommit(cwd);
+          const driver = yield* makeGitVcsDriverCore().pipe(
+            Effect.provideService(
+              ContainerLayoutEnabled.ContainerLayoutEnabled,
+              Effect.succeed(false),
+            ),
+          );
+
+          assert.isNull(yield* driver.containerLayout(cwd));
+          const created = yield* driver.createWorktree(
+            { cwd, path: null, refName: initialBranch, newRefName: "feature" },
+            { layoutBranch: true },
+          );
+          assert.equal(created.worktree.refName, "feature");
+          assert.isFalse(
+            created.worktree.path.startsWith(pathService.join(container, "worktrees")),
+          );
+          assert.isFalse(yield* fileSystem.exists(pathService.join(container, "t3.json")));
+          yield* writeTextFile(container, "t3.json", '{ "containerLayout": true }\n');
+          assert.isNull(yield* driver.containerLayout(cwd));
+          yield* driver.removeWorktree({ cwd, path: created.worktree.path, force: true });
+        }),
+      ),
     );
 
     it.effect("keeps a main checkout without a .wt marker on the default worktree path", () =>

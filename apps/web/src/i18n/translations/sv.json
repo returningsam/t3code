@@ -22987,6 +22987,7 @@
   "ce4b1c4e4173581a": "Repositoriets layout",
   "0d2a1c0a0a70b2dd": "Kunde inte läsa in repositoriets layout",
   "9d9d9abca623792c": "Kunde inte spara repositoriets layout",
+  "309f9fdf692bda7e": "Slå på Verktyg för worktree-arbetsflöde i den här miljön för att använda de här inställningarna.",
   "747d79b3b558402a": "Kräver ett Git-repositorium.",
   "eeee20135c5b5a94": "Kräver huvudutcheckningen i en mapp som heter main.",
   "17a911cbcc845d36": "Mappen med huvudutcheckningen ligger i ett annat Git-repositorium, så de här inställningarna kan inte sparas.",

@@ -23213,6 +23213,7 @@
   "ce4b1c4e4173581a": "Repository-Layout",
   "0d2a1c0a0a70b2dd": "Das Repository-Layout konnte nicht geladen werden",
   "9d9d9abca623792c": "Das Repository-Layout konnte nicht gespeichert werden",
+  "309f9fdf692bda7e": "Schalte die Worktree-Workflow-Werkzeuge für diese Umgebung ein, um diese Einstellungen zu nutzen.",
   "747d79b3b558402a": "Benötigt ein Git-Repository.",
   "eeee20135c5b5a94": "Erfordert den Haupt-Checkout in einem Ordner namens main.",
   "17a911cbcc845d36": "Der Ordner mit dem Haupt-Checkout liegt in einem anderen Git-Repository, daher können diese Einstellungen nicht gespeichert werden.",

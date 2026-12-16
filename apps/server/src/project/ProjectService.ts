@@ -47,6 +47,7 @@ import {
   readContainerLayoutState,
 } from "../vcs/containerLayout.ts";
 import { deletedProjectOverridePatch } from "../provider/ProjectSettingsOverrideSweep.ts";
+import { ContainerLayoutEnabled } from "../vcs/ContainerLayoutEnabled.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
@@ -214,6 +215,7 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
+  const containerLayoutEnabled = yield* ContainerLayoutEnabled;
   const isWorktreeContainer = yield* makeIsWorktreeContainer.pipe(
     Effect.provide(ProcessRunner.layer),
   );
@@ -334,7 +336,10 @@ export const make = Effect.gen(function* () {
     requestedRoot: string,
     workspaceRoot: string,
   ) {
-    if (title !== path.basename(requestedRoot) && title !== path.basename(workspaceRoot)) {
+    if (
+      (title !== path.basename(requestedRoot) && title !== path.basename(workspaceRoot)) ||
+      !(yield* containerLayoutEnabled)
+    ) {
       return title;
     }
     const parent = path.dirname(workspaceRoot);

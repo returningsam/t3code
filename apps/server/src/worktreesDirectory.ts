@@ -12,6 +12,7 @@ import {
   CONTAINER_WORKTREES_FOLDER,
   readContainerLayoutState,
 } from "./vcs/containerLayout.ts";
+import { ContainerLayoutEnabled } from "./vcs/ContainerLayoutEnabled.ts";
 
 /** Null for filesystem roots or settings not absolute on this host, including synced foreign-platform paths. */
 export function resolveWorktreesDirectory(
@@ -55,6 +56,7 @@ export const makeIsManagedWorktreePath = Effect.gen(function* () {
   const path = yield* Path.Path;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const containerLayoutEnabled = yield* ContainerLayoutEnabled;
 
   // Match Git's symlink-following location: nearest real ancestor plus missing path components.
   const realLocation = (target: string): Effect.Effect<string> =>
@@ -102,6 +104,7 @@ export const makeIsManagedWorktreePath = Effect.gen(function* () {
     // Container layout worktrees sit at <container>/worktrees/<folder> beside <container>/main.
     // One made while the layout was on is still managed after it is turned off.
     if (path.basename(path.dirname(candidate)) !== CONTAINER_WORKTREES_FOLDER) return false;
+    if (!(yield* containerLayoutEnabled)) return false;
     const container = path.dirname(path.dirname(candidate));
     const state = yield* readContainerLayoutState(
       fileSystem,

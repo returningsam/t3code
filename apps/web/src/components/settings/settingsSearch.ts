@@ -1006,7 +1006,8 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "container-layout",
     title: msg("Container layout"),
-    to: "/settings/worktrees",
+    to: "/settings/labs",
+    worktreeWorkflowOnly: true,
     scope: "project",
     searchTerms: [msg("main checkout worktrees folder branch prefix wt t3.json project board")],
   },

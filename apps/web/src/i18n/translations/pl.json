@@ -24779,6 +24779,7 @@
   "ce4b1c4e4173581a": "Układ repozytorium",
   "0d2a1c0a0a70b2dd": "Nie udało się wczytać układu repozytorium",
   "9d9d9abca623792c": "Nie udało się zapisać układu repozytorium",
+  "309f9fdf692bda7e": "Włącz Narzędzia przepływu pracy z worktree w tym środowisku, aby korzystać z tych ustawień.",
   "747d79b3b558402a": "Wymaga repozytorium Git.",
   "eeee20135c5b5a94": "Wymaga głównego checkoutu w folderze o nazwie main.",
   "17a911cbcc845d36": "Folder z głównym checkoutem znajduje się w innym repozytorium Git, więc nie można zapisać tych ustawień.",

@@ -22852,6 +22852,7 @@
   "ce4b1c4e4173581a": "Repository layout",
   "0d2a1c0a0a70b2dd": "Could not load the repository layout",
   "9d9d9abca623792c": "Could not save the repository layout",
+  "309f9fdf692bda7e": "Turn on Worktree workflow tools for this environment to use these settings.",
   "747d79b3b558402a": "Needs a Git repository.",
   "eeee20135c5b5a94": "Needs the main checkout in a folder named main.",
   "17a911cbcc845d36": "The folder holding the main checkout is inside another Git repository, so these settings can't be saved.",

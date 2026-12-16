@@ -22,12 +22,13 @@ export const ContainerFile = Schema.Struct({
 export type ContainerFile = typeof ContainerFile.Type;
 
 /**
- * Why a project's container file can't be saved: the project is not a Git checkout, its main
- * checkout's folder is not named `main`, or the container is inside a Git work tree. Otherwise the
- * container's t3.json is not a JSON object, has comments or trailing commas a save would drop,
- * can't be read, or is a symbolic link.
+ * Why a project's container file can't be saved: the Labs worktree workflow switch is off, the
+ * project is not a Git checkout, its main checkout's folder is not named `main`, or the container
+ * is inside a Git work tree. Otherwise the container's t3.json is not a JSON object, has comments
+ * or trailing commas a save would drop, can't be read, or is a symbolic link.
  */
 export const ContainerLayoutUnavailableReason = Schema.Literals([
+  "worktree-workflow-off",
   "not-git",
   "no-main-folder",
   "inside-work-tree",

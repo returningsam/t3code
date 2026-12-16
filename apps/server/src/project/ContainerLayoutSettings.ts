@@ -13,6 +13,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { ContainerLayoutEnabled } from "../vcs/ContainerLayoutEnabled.ts";
 import {
   branchPrefixPaths,
   CONTAINER_MAIN_FOLDER,
@@ -71,11 +72,17 @@ const settingsOf = (state: ContainerLayoutState | null): ProjectContainerLayout 
   legacyWtFile: state?.legacy != null,
 });
 
+const DISABLED_SETTINGS: ProjectContainerLayout = {
+  ...settingsOf(null),
+  unavailable: "worktree-workflow-off",
+};
+
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const git = yield* GitVcsDriver.GitVcsDriver;
+  const containerLayoutEnabled = yield* ContainerLayoutEnabled;
 
   const gitStdout = (operation: string, cwd: string, args: ReadonlyArray<string>) =>
     git.execute({ operation, cwd, args, allowNonZeroExit: true, timeoutMs: 5_000 }).pipe(
@@ -164,6 +171,7 @@ const make = Effect.gen(function* () {
   const read: ContainerLayoutSettings["Service"]["read"] = Effect.fn(
     "ContainerLayoutSettings.read",
   )(function* (projectId) {
+    if (!(yield* containerLayoutEnabled)) return DISABLED_SETTINGS;
     return settingsOf(yield* readState("read", projectId));
   });
 
@@ -171,6 +179,7 @@ const make = Effect.gen(function* () {
     "ContainerLayoutSettings.update",
   )(function* (input) {
     const refuse = (detail: string) => new ContainerLayoutError({ operation: "update", detail });
+    if (!(yield* containerLayoutEnabled)) return DISABLED_SETTINGS;
     const state = yield* readState("update", input.projectId);
     if (state === null || unavailableReason(state) !== null) return settingsOf(state);
     const prefix =

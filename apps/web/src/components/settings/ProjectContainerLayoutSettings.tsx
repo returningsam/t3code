@@ -18,15 +18,17 @@ import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
 
-/** The container layout settings in t3.json beside each checkout's main checkout. */
-export function ProjectContainerLayoutSettings({
-  members,
-}: {
-  members: ReadonlyArray<SidebarProjectGroupMember>;
-}) {
-  const checkouts = members.filter((member) => !member.isScratch);
+/**
+ * The container layout settings in t3.json beside each checkout's main checkout. They are per
+ * repository, so they show only when the settings scope is a project.
+ */
+export function ProjectContainerLayoutSettings() {
+  const { scope } = useSettingsScope();
+  if (scope.kind !== "project" && scope.kind !== "checkout") return null;
+  const checkouts = scope.members.filter((member) => !member.isScratch);
   return checkouts.map((member) => (
     <CheckoutContainerLayout
       key={member.physicalProjectKey}
@@ -98,6 +100,7 @@ function CheckoutContainerLayout({
   };
   const disabled = !canWrite || saving || query.isPending || settings.unavailable !== null;
   const unavailableReason: Record<ContainerLayoutUnavailableReason, string> = {
+    "worktree-workflow-off": gt`Turn on Worktree workflow tools for this environment to use these settings.`,
     "not-git": gt`Needs a Git repository.`,
     "no-main-folder": gt`Needs the main checkout in a folder named main.`,
     "inside-work-tree": gt`The folder holding the main checkout is inside another Git repository, so these settings can't be saved.`,

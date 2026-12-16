@@ -62,6 +62,7 @@ import { branchNameFromHeadRef } from "./gitRefs.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "./removeEmptyDirectory.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
+import { ContainerLayoutEnabled } from "./ContainerLayoutEnabled.ts";
 import { CHECKPOINT_REFS_PREFIX } from "./VcsDriver.ts";
 import {
   gitConfigEnv,
@@ -1354,6 +1355,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   // Keyed by worktree path: a refresh writes beside the index, so removal stops it first.
   const indexRefreshes = yield* FiberMap.make<string>();
   const automaticFetchInterval = yield* VcsAutomaticFetchInterval;
+  const containerLayoutEnabled = yield* ContainerLayoutEnabled;
   type StatusFetchState = {
     phase: "queued" | "running" | "claimed";
     claimed: Deferred.Deferred<void>;
@@ -2110,6 +2112,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     migrate = false,
     resolveCommonDir?: Effect.Effect<string | null, GitCommandError>,
   ) {
+    if (!(yield* containerLayoutEnabled)) return null;
     const commonDir = yield* (resolveCommonDir ?? readGitCommonDir(cwd)).pipe(
       Effect.orElseSucceed(() => null),
     );

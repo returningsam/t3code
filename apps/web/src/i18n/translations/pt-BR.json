@@ -23154,6 +23154,7 @@
   "ce4b1c4e4173581a": "Layout do repositório",
   "0d2a1c0a0a70b2dd": "Não foi possível carregar o layout do repositório",
   "9d9d9abca623792c": "Não foi possível salvar o layout do repositório",
+  "309f9fdf692bda7e": "Ative Ferramentas do fluxo de trabalho com worktrees neste ambiente para usar estas configurações.",
   "747d79b3b558402a": "Precisa de um repositório Git.",
   "eeee20135c5b5a94": "Requer o checkout principal em uma pasta chamada main.",
   "17a911cbcc845d36": "A pasta que contém o checkout principal está dentro de outro repositório Git, então estas configurações não podem ser salvas.",
