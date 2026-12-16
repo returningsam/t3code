@@ -22,7 +22,7 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 
 ## Routing roles
 
-An agent can delegate by role instead of naming a model. T3 Code then picks the provider, model, and reasoning effort for the child from that role's list in **Settings → Threads → Agent routing**.
+An agent can delegate by role instead of naming a model. T3 Code then picks the provider, model, and reasoning effort for the child from that role's list. Turn on **Settings → Labs → Worktree workflow tools** to use roles and edit their lists under **Agent routing** there. While it's off, agents' roles are ignored and delegation works as before.
 
 | Role                   | Use it for                                 |
 | ---------------------- | ------------------------------------------ |
