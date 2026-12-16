@@ -357,7 +357,10 @@ const layerUsage = UsageService.layer.pipe(
   Layer.provide(layerServerSettings),
 );
 
-const layerPrOutcomes = PrOutcomes.layer.pipe(Layer.provide(PrOutcomeStore.layerFile()));
+const layerPrOutcomes = PrOutcomes.layer.pipe(
+  Layer.provide(PrOutcomeStore.layerFile()),
+  Layer.provide(layerServerSettings),
+);
 
 const layerResourceDiagnostics = Layer.mergeAll(
   HostResources.layer.pipe(Layer.provide(layerNativeTelemetry)),

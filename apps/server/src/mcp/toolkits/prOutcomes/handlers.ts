@@ -15,6 +15,10 @@ export const layer = McpToolAccess.toLayer(PrOutcomesToolkit, {
             Effect.fail(
               new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
             ),
+          PrOutcomesOffError: (error) =>
+            Effect.fail(
+              new OrchestratorMcpFailure({ code: "capability_denied", message: error.message }),
+            ),
         }),
       ),
     { linkedCallers: "allowed" },

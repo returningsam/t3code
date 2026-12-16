@@ -208,7 +208,16 @@ export function UsagePage() {
       preferences.windowDays === 1 ? "hour" : "day",
     ),
   }));
-  const metric = preferences.metric;
+  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
+  const hasWorktreeWorkflow = (environmentId: EnvironmentId) =>
+    presentations.get(environmentId)?.serverConfig?.settings.worktreeWorkflowEnabled === true;
+  const outcomesAvailable = Array.from(presentations.keys()).some(hasWorktreeWorkflow);
+  const metricOptions = outcomesAvailable
+    ? METRIC_OPTIONS
+    : METRIC_OPTIONS.filter((option) => option.value !== "outcomes");
+  // PR outcomes follow the Labs worktree workflow; while it is off, a saved outcomes tab shows cost.
+  const metric =
+    preferences.metric === "outcomes" && !outcomesAvailable ? "cost" : preferences.metric;
   const showingLimits = metric === "limits";
   const showingOutcomes = metric === "outcomes";
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -234,7 +243,6 @@ export function UsagePage() {
   const shownHourly = shownWindow.resolution === "hour";
   const refreshingUsage = isRefreshing && !showingLimits;
   const showingKept = shown !== null && shown.window !== window;
-  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const presentationsWithProviders = useAtomValue(
     environmentPresentations.presentationsWithProvidersAtom,
   );
@@ -312,7 +320,7 @@ export function UsagePage() {
       modalActionsRef.current?.close();
       return;
     }
-    const metricOption = METRIC_OPTIONS.find((option) => option.command === command);
+    const metricOption = metricOptions.find((option) => option.command === command);
     const periodOption = WINDOW_OPTIONS.find((option) => option.command === command);
     if (!metricOption && !periodOption) return;
 
@@ -396,7 +404,7 @@ export function UsagePage() {
       ? gt`${{ start: formatDateTimeShort(shownWindow.sinceTime, shownWindow.timeZone, hour12, locale) }} to ${{ end: formatDateTimeShort(shownWindow.untilTime, shownWindow.timeZone, hour12, locale) }}`
       : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
   const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
-  const metricOptionLabel = METRIC_OPTIONS.find((option) => option.value === metric)?.label;
+  const metricOptionLabel = metricOptions.find((option) => option.value === metric)?.label;
   const topbarContent = (
     <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2 @4xl/usage-header:flex">
       <WorkspaceBreadcrumb ariaLabel={gt`Usage breadcrumb`} className="min-w-0">
@@ -466,7 +474,7 @@ export function UsagePage() {
             if (isUsageMetric(value)) selectMetric(value);
           }}
         >
-          {METRIC_OPTIONS.map((option) => (
+          {metricOptions.map((option) => (
             <Toggle key={option.value} value={option.value} title={shortcutTitle(option)}>
               {m(option.label)}
             </Toggle>
@@ -522,7 +530,7 @@ export function UsagePage() {
             <SelectValue>{metricOptionLabel && m(metricOptionLabel)}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
-            {METRIC_OPTIONS.map((option) => (
+            {metricOptions.map((option) => (
               <SelectItem key={option.value} value={option.value} title={shortcutTitle(option)}>
                 {m(option.label)}
               </SelectItem>
@@ -572,7 +580,12 @@ export function UsagePage() {
                 now={limitsNow}
               />
             ) : showingOutcomes ? (
-              <UsagePrOutcomes environments={selectedEnvironments} days={windowDays} />
+              <UsagePrOutcomes
+                environments={selectedEnvironments.filter((environment) =>
+                  hasWorktreeWorkflow(environment.environmentId),
+                )}
+                days={windowDays}
+              />
             ) : shown === null ? (
               <UsageSkeleton />
             ) : !canReadDiagnostics ? (
