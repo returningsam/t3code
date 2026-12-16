@@ -371,7 +371,7 @@ Start any workflow manually with `t3 workflow start <name> --input '<json>' --ke
 
 If an edited file fails to load, its last good version keeps running and the server logs `A workflow definitions file was not loaded` with the reason. A change that defines the same `(name, version)` twice or removes a version with unfinished runs is rejected. The Workflows page shows these errors, and its Definitions view validates files on save.
 
-Some workflows come with T3 Code. They load with the folder only while workflows are on, and show as `built-in/<file>` in Definitions, marked Built-in. They are read-only: never edit or delete them. To change one, copy its file into the workflows folder and edit the copy. A workflow there with the same name runs instead of the built-in one, and that does not count as defining it twice. If the copy drops a version that an unfinished run of the built-in one needs, it is held back until that run ends, like any change that removes a version a run needs.
+Some workflows come with T3 Code. They load with the folder only while both Workflows and Worktree workflow are on in Labs, and show as `built-in/<file>` in Definitions, marked Built-in. They are read-only: never edit or delete them. To change one, copy its file into the workflows folder and edit the copy. A workflow there with the same name runs instead of the built-in one, and that does not count as defining it twice. If the copy drops a version that an unfinished run of the built-in one needs, it is held back until that run ends, like any change that removes a version a run needs.
 
 ```sh
 t3 workflow start <name> --input '<json>' --key <key>

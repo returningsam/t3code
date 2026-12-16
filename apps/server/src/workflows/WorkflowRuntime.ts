@@ -333,7 +333,8 @@ const definitionProblems = (
 /**
  * `engine` gives the layer that runs a set of definitions, asked for only once there is something
  * to run or `kept` says there are runs to read. `where` is the folder of definition files, or one
- * file read alone. `builtIns` holds read-only files the folder's own override by workflow name.
+ * file read alone. `builtIns` holds read-only files the folder's own override by workflow name,
+ * loaded while `builtInsGate.enabled` holds and looked at again on each `builtInsGate.changes`.
  */
 export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   engine: Effect.Effect<
@@ -342,6 +343,10 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   where: string,
   kept: Effect.Effect<boolean>,
   builtIns?: string,
+  builtInsGate?: {
+    readonly enabled: Effect.Effect<boolean>;
+    readonly changes: Stream.Stream<unknown>;
+  },
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -426,6 +431,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
           ),
           Effect.orElseSucceed((): ReadonlyArray<string> => []),
         );
+  const builtInsOn = builtInsGate?.enabled ?? Effect.succeed(true);
   const fileOf = (name: string) =>
     shippedFrom !== undefined && WorkflowBuiltIns.isBuiltIn(name)
       ? path.join(shippedFrom, name.slice(WorkflowBuiltIns.BUILT_IN.length))
@@ -556,7 +562,10 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
       yield* retryLater;
       return false;
     }
-    const present = [...definitionNames(listed.value), ...builtInNames];
+    const present = [
+      ...definitionNames(listed.value),
+      ...((yield* builtInsOn) ? builtInNames : []),
+    ];
     // A leading dot keeps a file out on purpose; any other code file left out is a surprise.
     const wasMisnamed = misnamed;
     misnamed = listed.value
@@ -709,6 +718,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     ),
   );
   yield* watchDirectoryPath(directory, watchFolder, Ref.getAndSet(directoryMissing, false)).pipe(
+    Stream.merge(builtInsGate?.changes ?? Stream.empty),
     Stream.debounce(RELOAD_SETTLE),
     Stream.runForEach(() =>
       lock
@@ -906,7 +916,13 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
       WorkflowDefinitions.of({
         read: Effect.gen(function* () {
           const files = yield* Effect.forEach(
-            [...(yield* Effect.orElseSucceed(names, () => [])), ...builtInNames],
+            [
+              ...(yield* Effect.orElseSucceed(names, () => [])),
+              // Off, a built-in a run still holds on to stays listed until it lets go.
+              ...((yield* builtInsOn)
+                ? builtInNames
+                : builtInNames.filter((name) => good.has(name))),
+            ],
             (name) =>
               fileSystem.readFileString(fileOf(name)).pipe(
                 Effect.orElseSucceed(() => ""),
@@ -1147,6 +1163,16 @@ export const layer = Layer.effectContext(
           Effect.orElseSucceed(() => true),
         ),
         builtInWorkflowsDirectory,
+        {
+          enabled: settings.getSettings.pipe(
+            Effect.map((current) => current.worktreeWorkflowEnabled),
+            Effect.orElseSucceed(() => false),
+          ),
+          changes: Stream.unwrap(settings.subscribeChanges).pipe(
+            Stream.map((current) => current.worktreeWorkflowEnabled),
+            Stream.changes,
+          ),
+        },
       ),
       where,
     );

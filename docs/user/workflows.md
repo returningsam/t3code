@@ -42,7 +42,7 @@ export default workflow(
 
 ## Built-in workflows
 
-Some workflows come with T3 Code and need no file of your own. They load only while workflows are on in Labs. **Definitions** lists their files as `built-in/<file>`, marked **Built-in**, and you cannot edit or delete them there.
+Some workflows come with T3 Code and need no file of your own. They load only while both Workflows and Worktree workflow are on in Settings → Labs. Turning Worktree workflow off unloads them without a restart. **Definitions** lists their files as `built-in/<file>`, marked **Built-in**, and you cannot edit or delete them there.
 
 To change a built-in workflow, copy its file into `~/.t3/workflows/` and edit the copy. A workflow in your folder with the same name runs instead of the built-in one, and Definitions says which file overrides it. Delete your copy to go back to the built-in one. If a run of the built-in workflow is unfinished and your copy changes its `version`, the copy waits until that run ends, as with any change that removes a version a run needs.
 

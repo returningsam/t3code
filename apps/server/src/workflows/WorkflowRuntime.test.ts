@@ -449,24 +449,62 @@ it.effect(
  * The runtime over `where` with built-in files from `builtIns`, behind an engine that only notes
  * what each boot was given.
  */
-const booting = Effect.fn("booting")(function* (where: string, builtIns: string) {
+const booting = Effect.fn("booting")(function* (
+  where: string,
+  builtIns: string,
+  gate?: Parameters<typeof WorkflowRuntime.make>[4],
+) {
   const fileSystem = yield* FileSystem.FileSystem;
   const boots: Array<ReadonlyArray<string>> = [];
+  const booted = yield* Queue.unbounded<ReadonlyArray<string>>();
   const context = yield* WorkflowRuntime.make(
     Effect.succeed((definitions: ReadonlyArray<WorkflowDefinition>) => {
-      boots[boots.length] = definitions.map(
-        (definition) => `${definition.name}@${definition.version}`,
-      );
+      const tags = definitions.map((definition) => `${definition.name}@${definition.version}`);
+      boots[boots.length] = tags;
+      Queue.offerUnsafe(booted, tags);
       return Workflows.layerDisabled;
     }),
     where,
     Effect.succeed(false),
     builtIns,
+    gate,
   ).pipe(
     Effect.provideService(FileSystem.FileSystem, { ...fileSystem, watch: () => Stream.never }),
   );
-  return { boots, definitions: Context.get(context, WorkflowRuntime.WorkflowDefinitions) };
+  return { boots, booted, definitions: Context.get(context, WorkflowRuntime.WorkflowDefinitions) };
 });
+
+it.effect("built-ins load only while their gate is on, and the switch needs no restart", () =>
+  Effect.gen(function* () {
+    const { fileSystem, shipped, directory } = yield* setup();
+    yield* fileSystem.writeFileString(shipped("fleet.ts"), mine("fleet", 1));
+    let on = false;
+    const flipped = yield* Queue.unbounded<boolean>();
+    const { booted, definitions } = yield* booting(directory, shipped(""), {
+      enabled: Effect.sync(() => on),
+      changes: Stream.fromQueue(flipped),
+    });
+    const names = Effect.map(definitions.read, (read) => read.files.map((file) => file.name));
+    const flip = (next: boolean) =>
+      Effect.gen(function* () {
+        on = next;
+        yield* Queue.offer(flipped, next);
+        return yield* Effect.raceFirst(
+          Queue.take(booted),
+          Effect.forever(TestClock.adjust("1 second")),
+        );
+      });
+
+    assert.deepStrictEqual(yield* Queue.take(booted), ["hold@1"]);
+    assert.deepStrictEqual(yield* names, ["hold.ts"]);
+
+    assert.deepStrictEqual(yield* flip(true), ["fleet@1", "hold@1"]);
+    assert.deepStrictEqual(yield* names, ["hold.ts", "built-in/fleet.ts"]);
+
+    assert.deepStrictEqual(yield* flip(false), ["hold@1"]);
+    assert.deepStrictEqual(yield* names, ["hold.ts"]);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 it.effect(
   "a server pointed at one file, or at a built-in folder that is not there, loads no built-ins",
