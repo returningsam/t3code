@@ -9,16 +9,28 @@ import { useEnvironmentQuery } from "../../state/query";
 import type { EnvironmentUsageStatus } from "../../state/usage";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Skeleton } from "../ui/skeleton";
+import { useHasPrOutcomes } from "./usePrOutcomesTab";
 
 const ALL_REPOS = "";
 
 export function UsagePrOutcomes({
-  environments,
+  environments: selectedEnvironments,
   days,
 }: {
   readonly environments: readonly EnvironmentUsageStatus[];
   readonly days: number;
 }) {
+  const hasPrOutcomes = useHasPrOutcomes();
+  const environments = selectedEnvironments.filter((environment) =>
+    hasPrOutcomes(environment.environmentId),
+  );
+  if (environments.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        <T>No selected environment has Labs → Worktree workflow on, which PR outcomes need.</T>
+      </p>
+    );
+  }
   return (
     <div className="flex flex-col gap-10">
       {environments.map((environment) =>

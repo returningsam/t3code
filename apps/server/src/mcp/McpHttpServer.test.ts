@@ -1589,7 +1589,11 @@ it.effect("offers record_pr_outcome only while the worktree workflow is on", () 
       ).pipe(
         Layer.provide(Layer.succeedContext(settingsContext)),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
-        Layer.provide(Layer.mock(PrOutcomes.PrOutcomes)({})),
+        Layer.provide(
+          Layer.mock(PrOutcomes.PrOutcomes)({
+            record: () => Effect.succeed({ ts: "2026-12-01T00:00:00.000Z" }),
+          }),
+        ),
         Layer.provide(
           Layer.mock(McpSessionRegistry.McpSessionRegistry)({
             resolve: (token) => Effect.succeed(token === "agentToken" ? agentScope : undefined),
@@ -1645,6 +1649,18 @@ it.effect("offers record_pr_outcome only while the worktree workflow is on", () 
 
       yield* settings.updateSettings({ worktreeWorkflowEnabled: true });
       expect(yield* listed).toEqual(["record_pr_outcome"]);
+      // wt's logging template sends null for every reviewer's unused `fallback`.
+      expect(
+        yield* rpc("tools/call", {
+          name: "record_pr_outcome",
+          arguments: {
+            type: "review",
+            repo: "demo",
+            target: null,
+            reviewers: [{ lens: "correctness", fallback: null }],
+          },
+        }),
+      ).toMatchObject({ result: { isError: false } });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

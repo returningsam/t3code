@@ -8602,6 +8602,20 @@
       }
     ]
   ],
+  "86a8e04f7b576e55": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Métrique de PR enregistrée",
+        "declined": "Enregistrement d'une métrique de PR refusé",
+        "failed": "Échec de l'enregistrement d'une métrique de PR",
+        "inProgress": "Enregistrement d'une métrique de PR",
+        "other": "Enregistrement d'une métrique de PR",
+        "stopped": "Enregistrement d'une métrique de PR arrêté"
+      }
+    ]
+  ],
   "8cd610fb84e1ef86": [
     [
       "status",
@@ -10137,6 +10151,7 @@
   "3d0a4088eec48975": "Arrêter de suivre une pull request",
   "87b82145094d0571": "Rédiger des guides de revue",
   "adc6158b841d1e4a": "Lire un guide de revue",
+  "b7fea53ddacaa3e6": "Enregistrer une métrique de PR",
   "f329cd90021e9f9d": "Lire une pull request",
   "f063a3a6abaf3c2b": "Lister les pull requests",
   "a8a98015e8b21e26": "Rechercher des pull requests",

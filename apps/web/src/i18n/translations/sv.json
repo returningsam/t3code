@@ -4182,6 +4182,20 @@
       }
     ]
   ],
+  "86a8e04f7b576e55": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Registrerade ett PR-mätvärde",
+        "declined": "Avböjde att registrera ett PR-mätvärde",
+        "failed": "Kunde inte registrera ett PR-mätvärde",
+        "inProgress": "Registrerar ett PR-mätvärde",
+        "other": "Registrerar ett PR-mätvärde",
+        "stopped": "Slutade registrera ett PR-mätvärde"
+      }
+    ]
+  ],
   "8cd610fb84e1ef86": [
     [
       "status",
@@ -5736,6 +5750,7 @@
   "3d0a4088eec48975": "Sluta bevaka en pull request",
   "87b82145094d0571": "Skriv granskningsguider",
   "adc6158b841d1e4a": "Läs en granskningsguide",
+  "b7fea53ddacaa3e6": "Registrera ett PR-mätvärde",
   "f329cd90021e9f9d": "Läs en pull request",
   "f063a3a6abaf3c2b": "Lista pull requests",
   "a8a98015e8b21e26": "Sök pull requests",
@@ -22266,6 +22281,7 @@
   "639e7512aec237b0": "Inga tilldelningar under den här perioden.",
   "69f1b4cfbca1229a": "Reservlösningar i miljön",
   "10a04d1f73f27ae7": "Reservlösning",
+  "ef1fb41f4ffa1f5d": "Ingen vald miljö har Labs → Worktree-arbetsflöde på, vilket PR-utfall kräver.",
   "3100b1f6aa3322f2": "Inga PR-utfall registrerades under den här perioden.",
   "aa73c678f82687aa": [
     "Agenter registrerar dem med verktyget ",

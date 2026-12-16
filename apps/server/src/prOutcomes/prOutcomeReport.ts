@@ -415,8 +415,8 @@ export function buildPrOutcomeReport(
   const repos = [...new Set(events.flatMap((event) => (event.repo ? [event.repo] : [])))].toSorted(
     (a, b) => compareKeys([a], [b]),
   );
-  const shown =
-    options.repo === undefined ? events : events.filter((event) => event.repo === options.repo);
+  const repo = options.repo || undefined;
+  const shown = repo === undefined ? events : events.filter((event) => event.repo === repo);
   const dispatches = shown.filter((event): event is DispatchEvent => event.type === "dispatch");
   const reviews = shown.filter((event): event is ReviewEvent => event.type === "review");
   const outcomes = shown.filter((event): event is PullRequestEvent => event.type === "pr_outcome");
@@ -430,7 +430,7 @@ export function buildPrOutcomeReport(
 
   return {
     days: options.days,
-    repo: options.repo ?? null,
+    repo: repo ?? null,
     repos,
     counts: {
       dispatches: dispatches.length,

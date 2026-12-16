@@ -1,10 +1,13 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { PrOutcomeRecordInput } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -62,4 +65,24 @@ it.layer(NodeServices.layer)("PrOutcomes", (it) => {
       assert.equal(on.counts.prOutcomes, 2);
     }),
   );
+
+  it("takes the nulls wt's logging template sends as absent, and caps what agents send", () => {
+    const decode = Schema.decodeUnknownOption(PrOutcomeRecordInput);
+    assert.deepEqual(
+      decode({
+        type: "review",
+        repo: "demo",
+        target: null,
+        reviewers: [{ lens: "correctness", fallback: null, proposed: 2 }],
+      }).pipe(Option.getOrUndefined),
+      { type: "review", repo: "demo", reviewers: [{ lens: "correctness", proposed: 2 }] },
+    );
+    assert.isTrue(Option.isNone(decode({ type: "pr_outcome", pr_key: "k".repeat(201) })));
+    assert.isTrue(
+      Option.isNone(decode({ type: "pr_outcome", harness_fallbacks: Array(17).fill("pi") })),
+    );
+    assert.isTrue(
+      Option.isNone(decode({ type: "dispatch", headroom: { ["k".repeat(201)]: { left: 1 } } })),
+    );
+  });
 });

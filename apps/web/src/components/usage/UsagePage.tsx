@@ -88,6 +88,7 @@ import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePrOutcomes } from "./UsagePrOutcomes";
 import { refreshPrOutcomeReports } from "../../state/prOutcomes";
+import { usePrOutcomesTab } from "./usePrOutcomesTab";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
@@ -208,16 +209,9 @@ export function UsagePage() {
       preferences.windowDays === 1 ? "hour" : "day",
     ),
   }));
-  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
-  const hasWorktreeWorkflow = (environmentId: EnvironmentId) =>
-    presentations.get(environmentId)?.serverConfig?.settings.worktreeWorkflowEnabled === true;
-  const outcomesAvailable = Array.from(presentations.keys()).some(hasWorktreeWorkflow);
-  const metricOptions = outcomesAvailable
-    ? METRIC_OPTIONS
-    : METRIC_OPTIONS.filter((option) => option.value !== "outcomes");
-  // PR outcomes follow the Labs worktree workflow; while it is off, a saved outcomes tab shows cost.
-  const metric =
-    preferences.metric === "outcomes" && !outcomesAvailable ? "cost" : preferences.metric;
+  const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
+    useState<ReadonlySet<EnvironmentId> | null>(null);
+  const { metric, metricOptions } = usePrOutcomesTab(preferences.metric, selectedEnvironmentIds);
   const showingLimits = metric === "limits";
   const showingOutcomes = metric === "outcomes";
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -225,8 +219,6 @@ export function UsagePage() {
   const refreshingRef = useRef(false);
   const modalActionsRef = useRef<DialogPrimitive.Root.Actions | null>(null);
   const [priceDialog, setPriceDialog] = useState<{ readonly model?: string } | null>(null);
-  const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
-    useState<ReadonlySet<EnvironmentId> | null>(null);
   const hiddenProviders = new Set(preferences.hiddenProviders);
   const { days: windowDays, window } = windowSelection;
   const isPast24Hours = windowDays === 1;
@@ -243,6 +235,7 @@ export function UsagePage() {
   const shownHourly = shownWindow.resolution === "hour";
   const refreshingUsage = isRefreshing && !showingLimits;
   const showingKept = shown !== null && shown.window !== window;
+  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const presentationsWithProviders = useAtomValue(
     environmentPresentations.presentationsWithProvidersAtom,
   );
@@ -428,17 +421,13 @@ export function UsagePage() {
             onOpenModelPrices={() => setPriceDialog({})}
           />
         </WorkspaceBreadcrumbItem>
-        {showingOutcomes ? null : (
-          <>
-            <WorkspaceBreadcrumbSeparator />
-            <WorkspaceBreadcrumbItem current className="min-w-10">
-              <UsageProviderFilter
-                hiddenProviders={hiddenProviders}
-                onChange={(next) => updatePreferences({ hiddenProviders: next })}
-              />
-            </WorkspaceBreadcrumbItem>
-          </>
-        )}
+        <WorkspaceBreadcrumbSeparator className={cn(showingOutcomes && "hidden")} />
+        <WorkspaceBreadcrumbItem current className={cn("min-w-10", showingOutcomes && "hidden")}>
+          <UsageProviderFilter
+            hiddenProviders={hiddenProviders}
+            onChange={(next) => updatePreferences({ hiddenProviders: next })}
+          />
+        </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {!showingLimits ? (
         <span className="hidden min-w-0 truncate text-xs text-muted-foreground @7xl/usage-header:block">
@@ -580,12 +569,7 @@ export function UsagePage() {
                 now={limitsNow}
               />
             ) : showingOutcomes ? (
-              <UsagePrOutcomes
-                environments={selectedEnvironments.filter((environment) =>
-                  hasWorktreeWorkflow(environment.environmentId),
-                )}
-                days={windowDays}
-              />
+              <UsagePrOutcomes environments={selectedEnvironments} days={windowDays} />
             ) : shown === null ? (
               <UsageSkeleton />
             ) : !canReadDiagnostics ? (

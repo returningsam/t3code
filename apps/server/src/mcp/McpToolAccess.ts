@@ -186,6 +186,8 @@ export const writes = <P, A, E, R>(
   options?: {
     /** Whether a linked caller may make it, as for uploads its own sends need. */
     readonly linkedCallers?: "allowed";
+    /** Names the change in a linked caller's refusal, after "cannot". */
+    readonly what?: string;
   },
 ) =>
   declare(
@@ -194,7 +196,7 @@ export const writes = <P, A, E, R>(
         Effect.tap((caller) =>
           options?.linkedCallers === "allowed"
             ? Effect.void
-            : assertNotLinked(caller, "change this environment's scheduled tasks"),
+            : assertNotLinked(caller, options?.what ?? "change this environment's scheduled tasks"),
         ),
         Effect.flatMap(() => handle(params)),
       ),

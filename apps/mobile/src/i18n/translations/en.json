@@ -8392,6 +8392,20 @@
       }
     ]
   ],
+  "86a8e04f7b576e55": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Recorded a PR metric",
+        "declined": "Declined to record a PR metric",
+        "failed": "Failed to record a PR metric",
+        "inProgress": "Recording a PR metric",
+        "other": "Recording a PR metric",
+        "stopped": "Stopped recording a PR metric"
+      }
+    ]
+  ],
   "8cd610fb84e1ef86": [
     [
       "status",
@@ -9927,6 +9941,7 @@
   "3d0a4088eec48975": "Stop watching a pull request",
   "87b82145094d0571": "Write review guides",
   "adc6158b841d1e4a": "Read a review guide",
+  "b7fea53ddacaa3e6": "Record a PR metric",
   "f329cd90021e9f9d": "Read a pull request",
   "f063a3a6abaf3c2b": "List pull requests",
   "a8a98015e8b21e26": "Search pull requests",

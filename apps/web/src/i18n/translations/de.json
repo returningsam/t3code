@@ -4272,6 +4272,20 @@
       }
     ]
   ],
+  "86a8e04f7b576e55": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "PR-Metrik erfasst",
+        "declined": "Erfassen der PR-Metrik abgelehnt",
+        "failed": "PR-Metrik konnte nicht erfasst werden",
+        "inProgress": "PR-Metrik wird erfasst",
+        "other": "PR-Metrik wird erfasst",
+        "stopped": "Erfassen der PR-Metrik angehalten"
+      }
+    ]
+  ],
   "8cd610fb84e1ef86": [
     [
       "status",
@@ -5826,6 +5840,7 @@
   "3d0a4088eec48975": "Beobachtung eines Pull Requests beenden",
   "87b82145094d0571": "Review-Leitfäden schreiben",
   "adc6158b841d1e4a": "Review-Leitfaden lesen",
+  "b7fea53ddacaa3e6": "PR-Metrik erfassen",
   "f329cd90021e9f9d": "Pull Request lesen",
   "f063a3a6abaf3c2b": "Pull Requests auflisten",
   "a8a98015e8b21e26": "Pull Requests durchsuchen",
@@ -22493,6 +22508,7 @@
   "639e7512aec237b0": "Keine Zuweisungen in diesem Zeitraum.",
   "69f1b4cfbca1229a": "Harness-Ausweichlösungen",
   "10a04d1f73f27ae7": "Ausweichlösung",
+  "ef1fb41f4ffa1f5d": "Keine ausgewählte Umgebung hat Labs → Worktree-Workflow aktiviert, was PR-Ergebnisse benötigen.",
   "3100b1f6aa3322f2": "In diesem Zeitraum wurden keine PR-Ergebnisse erfasst.",
   "aa73c678f82687aa": [
     "Agenten erfassen sie mit dem Tool ",

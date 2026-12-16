@@ -56,6 +56,48 @@ it.layer(NodeServices.layer)("PrOutcomeStore.layerFile", (it) => {
     }),
   );
 
+  it.effect("keeps what decodes of a partly bad stored event", () =>
+    Effect.gen(function* () {
+      const { fs, storePath, open } = yield* setup;
+      const store = yield* open;
+      yield* store.readSince(undefined);
+      const lines = [
+        {
+          type: "dispatch",
+          ts: "2026-12-01T00:00:00Z",
+          headroom: { "a:m": { left: 40, window: "5h" }, "b:m": null, "c:m": { left: null } },
+        },
+        {
+          type: "review",
+          reviewers: [{ lens: "correctness", fallback: null }, null, "bad"],
+        },
+        { type: "pr_outcome", ts: null, harness_fallbacks: ["pi", 3, null] },
+      ];
+      yield* fs.writeFileString(
+        storePath,
+        lines.map((line) => `${JSON.stringify(line)}\n`).join(""),
+      );
+
+      const all = yield* store.readSince(undefined);
+      assert.deepEqual(all, [
+        {
+          type: "dispatch",
+          ts: "2026-12-01T00:00:00Z",
+          headroom: { "a:m": { left: 40, window: "5h" }, "c:m": {} },
+        },
+        { type: "review", reviewers: [{ lens: "correctness" }] },
+        { type: "pr_outcome", harness_fallbacks: ["pi"] },
+      ]);
+      assert.deepEqual(
+        (yield* store.readSince(DateTime.makeUnsafe("2026-12-02T00:00:00.000Z"))).map(
+          (stored) => stored.type,
+        ),
+        ["review", "pr_outcome"],
+        "events without a ts are kept past a cutoff",
+      );
+    }),
+  );
+
   it.effect("keeps every line when appends race", () =>
     Effect.gen(function* () {
       const { open } = yield* setup;
@@ -92,6 +134,29 @@ it.layer(NodeServices.layer)("PrOutcomeStore.layerFile", (it) => {
       );
       assert.deepEqual(keys, ["W1", "W2", "P1"]);
       assert.equal(yield* fs.readFileString(wtMetricsPath), `${wtFile}${wtLine("W3")}\n`);
+    }),
+  );
+
+  it.effect("fails the call and retries the copy later when wt's file cannot be read", () =>
+    Effect.gen(function* () {
+      const { fs, wtMetricsPath, storePath, open } = yield* setup;
+      yield* fs.makeDirectory(wtMetricsPath);
+      const store = yield* open;
+
+      const failed = yield* Effect.flip(store.append(event("2026-12-02T00:00:00.000Z", "P1")));
+      assert.equal(failed._tag, "PrOutcomeStoreError");
+      assert.isFalse(yield* fs.exists(storePath), "a failed copy leaves no file behind");
+
+      yield* fs.remove(wtMetricsPath);
+      yield* fs.writeFileString(
+        wtMetricsPath,
+        `${JSON.stringify(event("2026-12-01T00:00:00Z", "W1"))}\n`,
+      );
+      yield* store.append(event("2026-12-02T00:00:00.000Z", "P1"));
+      const keys = (yield* store.readSince(undefined)).map((stored) =>
+        stored.type === "pr_outcome" ? stored.pr_key : undefined,
+      );
+      assert.deepEqual(keys, ["W1", "P1"]);
     }),
   );
 

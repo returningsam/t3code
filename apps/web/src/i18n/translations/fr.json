@@ -4240,6 +4240,20 @@
       }
     ]
   ],
+  "86a8e04f7b576e55": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Métrique de PR enregistrée",
+        "declined": "Enregistrement d'une métrique de PR refusé",
+        "failed": "Échec de l'enregistrement d'une métrique de PR",
+        "inProgress": "Enregistrement d'une métrique de PR",
+        "other": "Enregistrement d'une métrique de PR",
+        "stopped": "Enregistrement d'une métrique de PR arrêté"
+      }
+    ]
+  ],
   "8cd610fb84e1ef86": [
     [
       "status",
@@ -5794,6 +5808,7 @@
   "3d0a4088eec48975": "Arrêter de suivre une pull request",
   "87b82145094d0571": "Rédiger des guides de revue",
   "adc6158b841d1e4a": "Lire un guide de revue",
+  "b7fea53ddacaa3e6": "Enregistrer une métrique de PR",
   "f329cd90021e9f9d": "Lire une pull request",
   "f063a3a6abaf3c2b": "Lister les pull requests",
   "a8a98015e8b21e26": "Rechercher des pull requests",
@@ -22525,6 +22540,7 @@
   "639e7512aec237b0": "Aucune attribution sur cette période.",
   "69f1b4cfbca1229a": "Solutions de repli du harnais",
   "10a04d1f73f27ae7": "Repli",
+  "ef1fb41f4ffa1f5d": "Aucun environnement sélectionné n'a activé Labs → Workflow de worktrees, dont les résultats des PR ont besoin.",
   "3100b1f6aa3322f2": "Aucun résultat de PR n'a été enregistré sur cette période.",
   "aa73c678f82687aa": [
     "Les agents les enregistrent avec l'outil ",

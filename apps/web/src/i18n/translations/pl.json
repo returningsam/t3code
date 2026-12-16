@@ -4924,6 +4924,20 @@
       }
     ]
   ],
+  "86a8e04f7b576e55": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zapisano metrykę PR",
+        "declined": "Odmówiono zapisania metryki PR",
+        "failed": "Nie udało się zapisać metryki PR",
+        "inProgress": "Zapisywanie metryki PR",
+        "other": "Zapisywanie metryki PR",
+        "stopped": "Zatrzymano zapisywanie metryki PR"
+      }
+    ]
+  ],
   "8cd610fb84e1ef86": [
     [
       "status",
@@ -6480,6 +6494,7 @@
   "3d0a4088eec48975": "Przestań obserwować pull request",
   "87b82145094d0571": "Napisz przewodniki przeglądu",
   "adc6158b841d1e4a": "Przeczytaj przewodnik przeglądu",
+  "b7fea53ddacaa3e6": "Zapisz metrykę PR",
   "f329cd90021e9f9d": "Przeczytaj pull request",
   "f063a3a6abaf3c2b": "Wyświetl listę pull requestów",
   "a8a98015e8b21e26": "Szukaj pull requestów",
@@ -24046,6 +24061,7 @@
   "639e7512aec237b0": "Brak przydziałów w tym okresie.",
   "69f1b4cfbca1229a": "Rozwiązania zastępcze środowiska",
   "10a04d1f73f27ae7": "Rozwiązanie zastępcze",
+  "ef1fb41f4ffa1f5d": "Żadne wybrane środowisko nie ma włączonego Labs → Przepływ pracy z worktree, którego wymagają wyniki PR.",
   "3100b1f6aa3322f2": "W tym okresie nie zapisano żadnych wyników PR.",
   "aa73c678f82687aa": [
     "Agenci zapisują je narzędziem ",

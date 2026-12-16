@@ -4211,6 +4211,20 @@
       }
     ]
   ],
+  "86a8e04f7b576e55": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Registró una métrica de PR",
+        "declined": "Se rechazó registrar una métrica de PR",
+        "failed": "No se pudo registrar una métrica de PR",
+        "inProgress": "Registrando una métrica de PR",
+        "other": "Registrando una métrica de PR",
+        "stopped": "Se detuvo el registro de una métrica de PR"
+      }
+    ]
+  ],
   "8cd610fb84e1ef86": [
     [
       "status",
@@ -5765,6 +5779,7 @@
   "3d0a4088eec48975": "Dejar de seguir una pull request",
   "87b82145094d0571": "Escribir guías de revisión",
   "adc6158b841d1e4a": "Leer una guía de revisión",
+  "b7fea53ddacaa3e6": "Registrar una métrica de PR",
   "f329cd90021e9f9d": "Leer una pull request",
   "f063a3a6abaf3c2b": "Listar pull requests",
   "a8a98015e8b21e26": "Buscar pull requests",
@@ -22416,6 +22431,7 @@
   "639e7512aec237b0": "No hay asignaciones en este período.",
   "69f1b4cfbca1229a": "Alternativas del entorno",
   "10a04d1f73f27ae7": "Alternativa",
+  "ef1fb41f4ffa1f5d": "Ningún entorno seleccionado tiene activado Labs → Flujo de trabajo con worktrees, que los resultados de PR necesitan.",
   "3100b1f6aa3322f2": "No se registraron resultados de PR en este período.",
   "aa73c678f82687aa": [
     "Los agentes los registran con la herramienta ",

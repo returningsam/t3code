@@ -10,6 +10,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
@@ -21,7 +22,7 @@ export class PrOutcomeStore extends Context.Service<
     readonly append: (event: PrOutcomeEvent) => Effect.Effect<void, PrOutcomeStoreError>;
     /**
      * Events recorded at or after `since` (every event when it is undefined), in the order they
-     * were appended. Events whose `ts` does not parse are kept.
+     * were appended. Events without a `ts` that parses are kept, as wt keeps them.
      */
     readonly readSince: (
       since: DateTime.Utc | undefined,
@@ -36,7 +37,7 @@ const decodeLine = Schema.decodeUnknownOption(EventLine);
 const encodeLine = Schema.encodeEffect(EventLine);
 
 const isBefore = (event: PrOutcomeEvent, since: DateTime.Utc | undefined) => {
-  if (since === undefined) return false;
+  if (since === undefined || event.ts === undefined) return false;
   const at = Date.parse(event.ts);
   return !Number.isNaN(at) && at < DateTime.toEpochMillis(since);
 };
@@ -46,9 +47,10 @@ const wtMetricsPath = Effect.gen(function* () {
   const path = yield* Path.Path;
   const env = yield* HostProcess.Environment;
   const home = yield* HostProcess.HomeDirectory;
+  const expandHome = (dir: string) => dir.replace(/^~(?=$|\/)/, home);
   const stateDir = env.WT_STATE_DIR
-    ? env.WT_STATE_DIR.replace(/^~(?=$|\/)/, home)
-    : path.join(env.XDG_STATE_HOME || path.join(home, ".local", "state"), "wt");
+    ? expandHome(env.WT_STATE_DIR)
+    : path.join(expandHome(env.XDG_STATE_HOME || "~/.local/state"), "wt");
   return path.join(stateDir, "metrics.jsonl");
 });
 
@@ -64,7 +66,8 @@ const readLines = (fs: FileSystem.FileSystem, filePath: string) =>
 /**
  * The file store. On its first read or append, when there is no `pr-outcomes.jsonl` yet, it
  * copies the valid events from wt's `metrics.jsonl` into a new one (empty when wt has none) and
- * never reads wt's again. Not at startup, so the copy waits until the feature is used.
+ * never reads wt's again. Not at startup, so the copy waits until the feature is used. A copy
+ * that fails fails that call and creates no file, so the next call tries again.
  */
 export const layerFile = (options?: {
   /** wt's metrics file to import from; defaults to where wt keeps it. */
@@ -77,9 +80,10 @@ export const layerFile = (options?: {
       const path = yield* Path.Path;
       const config = yield* ServerConfig.ServerConfig;
       const filePath = path.join(config.stateDir, FILE_NAME);
-      const appends = yield* Semaphore.make(1);
+      const writes = yield* Semaphore.make(1);
+      const imported = yield* Ref.make(false);
 
-      // Written whole by a rename, so a crash mid-copy leaves no file and the next start retries.
+      // Written whole by a rename, so a crash mid-copy leaves no file and the next call retries.
       const importWtHistory = Effect.gen(function* () {
         if (yield* fs.exists(filePath)) return;
         const source = options?.wtMetricsPath ?? (yield* wtMetricsPath);
@@ -90,37 +94,42 @@ export const layerFile = (options?: {
           filePath,
           contents: lines.map((line) => `${line}\n`).join(""),
         });
-      });
-      const importOnce = yield* Effect.cached(
-        importWtHistory.pipe(
-          Effect.provideService(FileSystem.FileSystem, fs),
-          Effect.provideService(Path.Path, path),
-          Effect.catch((cause) =>
-            Effect.logWarning("Could not import wt PR outcome history.", cause),
-          ),
-        ),
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
       );
 
+      // Callers hold `writes`, so an append can never create the file before the copy.
+      const importIfNeeded = Effect.gen(function* () {
+        if (yield* Ref.get(imported)) return;
+        yield* importWtHistory;
+        yield* Ref.set(imported, true);
+      }).pipe(Effect.uninterruptible);
+
       const append = Effect.fn("PrOutcomeStore.append")(function* (event: PrOutcomeEvent) {
-        yield* importOnce;
-        yield* appends.withPermits(1)(
-          Effect.gen(function* () {
-            const line = yield* encodeLine(event);
-            yield* fs.makeDirectory(config.stateDir, { recursive: true });
-            yield* fs.writeFileString(filePath, `${line}\n`, { flag: "a" });
-          }).pipe(
+        yield* writes
+          .withPermits(1)(
+            Effect.gen(function* () {
+              yield* importIfNeeded;
+              const line = yield* encodeLine(event);
+              yield* fs.makeDirectory(config.stateDir, { recursive: true });
+              yield* fs.writeFileString(filePath, `${line}\n`, { flag: "a" });
+            }),
+          )
+          .pipe(
             Effect.mapError((cause) => new PrOutcomeStoreError({ operation: "append", cause })),
-          ),
-        );
+          );
       });
 
       const readSince = Effect.fn("PrOutcomeStore.readSince")(function* (
         since: DateTime.Utc | undefined,
       ) {
-        yield* importOnce;
-        const lines = yield* readLines(fs, filePath).pipe(
-          Effect.mapError((cause) => new PrOutcomeStoreError({ operation: "read", cause })),
-        );
+        const lines = yield* writes
+          .withPermits(1)(importIfNeeded)
+          .pipe(
+            Effect.andThen(readLines(fs, filePath)),
+            Effect.mapError((cause) => new PrOutcomeStoreError({ operation: "read", cause })),
+          );
         return lines.flatMap((line) => {
           const event = decodeLine(line);
           return Option.isSome(event) && !isBefore(event.value, since) ? [event.value] : [];

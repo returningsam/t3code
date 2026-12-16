@@ -118,5 +118,6 @@ describe("buildPrOutcomeReport", () => {
     expect(result.routing).toEqual([
       { provider: "claudeAgent", reason: "default", dispatches: 2, avgHeadroomLeft: 50.5 },
     ]);
+    expect(report([dispatch("a", 40), dispatch("b", 0)], "").counts.dispatches).toBe(2);
   });
 });
