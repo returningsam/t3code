@@ -22,6 +22,7 @@ const EXPORT_WORKSPACES = [
   "apps/desktop",
   "apps/web",
   "packages/agent-routing",
+  "packages/playbooks",
   "packages/client-runtime",
   "packages/contracts",
   "packages/effect-acp",

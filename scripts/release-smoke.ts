@@ -35,6 +35,7 @@ const workspaceFiles = [
   "infra/relay/package.json",
   "oxlint-plugin-t3code/package.json",
   "packages/agent-routing/package.json",
+  "packages/playbooks/package.json",
   "packages/audio-cpp/package.json",
   "packages/client-runtime/package.json",
   "packages/contracts/package.json",
