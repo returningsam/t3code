@@ -21582,5 +21582,10 @@
   "82ecbc78a9a22717": "恢复为内置操作手册",
   "b4753c86f3e11af9": "Implement 操作手册",
   "d78c25db3cb329d1": "Implement",
-  "acbf1bb672306300": "操作手册 技能 PR 评审 评审者 工作树 指令 implement"
+  "acbf1bb672306300": "操作手册 技能 PR 评审 评审者 工作树 指令 implement",
+  "7039df1c62ec5a9f": "未添加 Implement",
+  "4c767b28558bc49f": "你选择它时所在的文本已更改。请重新选择 Implement。",
+  "ab11bd10f0a8483d": "请把 Implement 留在这台机器上",
+  "6974ed580c8ad504": "选择自动分配前请先移除 Implement 链接，再在选中的机器上重新添加 Implement。",
+  "544ddd6425cac3af": [["provider"], "（不可用）"]
 }

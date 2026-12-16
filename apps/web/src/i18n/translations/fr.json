@@ -23255,5 +23255,10 @@
   "82ecbc78a9a22717": "Rétablir le playbook intégré",
   "b4753c86f3e11af9": "Playbook Implement",
   "d78c25db3cb329d1": "Implement",
-  "acbf1bb672306300": "playbook skill pull request revue relecteurs worktree instructions"
+  "acbf1bb672306300": "playbook skill pull request revue relecteurs worktree instructions",
+  "7039df1c62ec5a9f": "Implement n’a pas été ajouté",
+  "4c767b28558bc49f": "Le texte depuis lequel vous l’avez choisi a changé. Choisissez Implement à nouveau.",
+  "ab11bd10f0a8483d": "Garder Implement sur cette machine",
+  "6974ed580c8ad504": "Retirez le lien Implement avant de choisir le routage automatique, puis ajoutez Implement sur la machine sélectionnée.",
+  "544ddd6425cac3af": [["provider"], " (indisponible)"]
 }

@@ -1,10 +1,11 @@
-import { CALLER_MODEL } from "@t3tools/agent-routing/policy";
 import {
+  AuthOrchestrationOperateScope,
   AUTOMATIC_PLAYBOOK_REVIEWER,
   isManagedSettingPath,
   MAX_PLAYBOOK_INSTRUCTIONS_LENGTH,
   MAX_PLAYBOOK_REVIEWERS,
   type PlaybookReviewer,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import { PLAYBOOKS } from "@t3tools/playbooks/registry";
 import { useGT } from "gt-react";
@@ -13,10 +14,11 @@ import { useState } from "react";
 import { useEnvironmentProviders } from "../../state/environments";
 import { playbookSettingsAvailable } from "../../state/playbooks";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
+import { useEnvironmentsWithScope } from "../../state/session";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
-import { ChoiceSelect, providerFor, useCandidateChoices } from "./AgentRoutingSettings";
+import { ChoiceSelect } from "./AgentRoutingSettings";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
@@ -28,6 +30,17 @@ import {
 
 const AUTOMATIC = "";
 const BUILT_IN_INSTRUCTIONS = PLAYBOOKS.implement.text;
+
+interface Choice {
+  readonly value: string;
+  readonly label: string;
+}
+
+const withCurrent = (items: ReadonlyArray<Choice>, current: Choice) =>
+  items.some((item) => item.value === current.value) ? items : [...items, current];
+
+const pinnable = (provider: ServerProvider) => provider.enabled && provider.models.length > 0;
+
 const REVIEWER_COUNTS = Array.from({ length: MAX_PLAYBOOK_REVIEWERS }, (_, index) => ({
   value: String(index + 1),
   label: String(index + 1),
@@ -47,7 +60,13 @@ export function ImplementSettings() {
   const providers =
     (environment ? providersByEnvironment.get(environment.environmentId) : undefined) ??
     EMPTY_SERVER_PROVIDERS;
-  const choices = useCandidateChoices(providers);
+  const providerItems = providers.filter(pinnable).map((provider) => ({
+    value: provider.instanceId,
+    label: provider.displayName ?? provider.instanceId,
+  }));
+  // Reviewer slots always store an instance id, so unlike routing candidates they match it exactly.
+  const instance = (instanceId: string) =>
+    providers.find((provider) => provider.instanceId === instanceId);
   if (
     connectedEnvironments.length === 0 ||
     !connectedEnvironments.every((target) => playbookSettingsAvailable(target.serverConfig))
@@ -61,6 +80,21 @@ export function ImplementSettings() {
     saveReviewers(reviewers.map((reviewer, at) => (at === index ? next : reviewer)));
   const section = setting("implement");
   const automatic = gt`Automatic`;
+  const reviewerProviderItems = (reviewer: PlaybookReviewer) => {
+    if (reviewer.provider === null) return providerItems;
+    const name = instance(reviewer.provider)?.displayName ?? reviewer.provider;
+    return withCurrent(providerItems, {
+      value: reviewer.provider,
+      label: gt`${{ provider: name }} (unavailable)`,
+    });
+  };
+  const reviewerModelItems = (instanceId: string, current: string) => {
+    const models = instance(instanceId)?.models ?? [];
+    return withCurrent(
+      models.map((model) => ({ value: model.slug, label: model.name })),
+      { value: current, label: current },
+    );
+  };
 
   return (
     <SettingsSection
@@ -120,7 +154,7 @@ export function ImplementSettings() {
                 <ChoiceSelect
                   items={[
                     { value: AUTOMATIC, label: automatic },
-                    ...choices.providerItems(reviewer),
+                    ...reviewerProviderItems(reviewer),
                   ]}
                   value={reviewer.provider ?? AUTOMATIC}
                   label={gt`Reviewer ${{ position }} provider`}
@@ -130,20 +164,18 @@ export function ImplementSettings() {
                       updateReviewer(index, AUTOMATIC_PLAYBOOK_REVIEWER);
                       return;
                     }
-                    const provider = providerFor(providers, value);
+                    const provider = instance(value);
                     const model =
                       provider?.models.find((entry) => entry.slug === reviewer.model)?.slug ??
                       provider?.models[0]?.slug;
-                    if (provider && model) {
+                    if (provider && pinnable(provider) && model) {
                       updateReviewer(index, { provider: provider.instanceId, model });
                     }
                   }}
                 />
                 {reviewer.provider === null ? null : (
                   <ChoiceSelect
-                    items={choices
-                      .modelItems(reviewer)
-                      .filter((item) => item.value !== CALLER_MODEL)}
+                    items={reviewerModelItems(reviewer.provider, reviewer.model)}
                     value={reviewer.model}
                     label={gt`Reviewer ${{ position }} model`}
                     disabled={!writable}
@@ -161,7 +193,12 @@ export function ImplementSettings() {
         key={targets.map((target) => target.environmentId).join(",")}
         saved={playbooks.implement.instructions}
         writable={writable}
-        onSave={(instructions) => updateSettings({ playbooks: { implement: { instructions } } })}
+        onSave={(instructions, onFailed) =>
+          updateSettings(
+            { playbooks: { implement: { instructions } } },
+            onFailed === undefined ? undefined : { onFailed },
+          )
+        }
       />
     </SettingsSection>
   );
@@ -174,12 +211,17 @@ function PlaybookInstructionsRow({
 }: {
   readonly saved: string | null;
   readonly writable: boolean;
-  readonly onSave: (instructions: string | null) => void;
+  readonly onSave: (instructions: string | null, onFailed?: () => void) => void;
 }) {
   const gt = useGT();
-  // An edit belongs to the saved text it started from; a save or remote change discards it.
-  const [edit, setEdit] = useState<{ readonly from: string | null; readonly text: string }>();
-  const text = edit?.from === saved ? edit.text : (saved ?? BUILT_IN_INSTRUCTIONS);
+  const { connectedEnvironments } = useSettingsScope();
+  const operators = useEnvironmentsWithScope(connectedEnvironments, AuthOrchestrationOperateScope);
+  // Custom text tells agents what to run, so the server also asks for operate scope to save it.
+  const editable =
+    writable && connectedEnvironments.every((target) => operators.has(target.environmentId));
+  // Null while the editor shows the saved text.
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? saved ?? BUILT_IN_INSTRUCTIONS;
   const next = text.trim() === BUILT_IN_INSTRUCTIONS.trim() ? null : text;
   return (
     <SettingsRow
@@ -192,8 +234,9 @@ function PlaybookInstructionsRow({
           <SettingResetButton
             ariaLabel={gt`Reset the Implement playbook to the built-in text`}
             tooltip={gt`Reset to the built-in playbook`}
+            disabled={!writable}
             onClick={() => {
-              setEdit(undefined);
+              setDraft(null);
               if (saved !== null) onSave(null);
             }}
           />
@@ -202,8 +245,11 @@ function PlaybookInstructionsRow({
       control={
         <Button
           size="xs"
-          disabled={!writable || next === saved || text.trim() === ""}
-          onClick={() => onSave(next)}
+          disabled={!editable || next === saved || text.trim() === ""}
+          onClick={() => {
+            setDraft(null);
+            onSave(next, () => setDraft(text));
+          }}
         >
           {gt`Save`}
         </Button>
@@ -214,9 +260,9 @@ function PlaybookInstructionsRow({
           aria-label={gt`Implement playbook`}
           value={text}
           maxLength={MAX_PLAYBOOK_INSTRUCTIONS_LENGTH}
-          disabled={!writable}
+          disabled={!editable}
           spellCheck={false}
-          onChange={(event) => setEdit({ from: saved, text: event.target.value })}
+          onChange={(event) => setDraft(event.target.value)}
         />
       </div>
     </SettingsRow>

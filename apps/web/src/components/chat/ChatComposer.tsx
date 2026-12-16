@@ -2217,51 +2217,78 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const preparePlaybook = useAtomCommand(serverEnvironment.preparePlaybook, {
     reportFailure: false,
   });
-  // The link lands only where the user asked for it: same draft, machine, and trigger text.
+  const playbookRequestTargetsRef = useRef(new Set<string>());
+  const sameDraftMounted = (targetKey: string) =>
+    composerMountedRef.current && attachmentTargetKeyRef.current === targetKey;
+  // Replaces the trigger the user picked from, even after they typed on past it.
   const applyPreparedPlaybook = (
     request: {
       readonly environmentId: EnvironmentId;
       readonly targetKey: string;
+      readonly rangeStart: number;
       readonly triggerText: string;
     },
     prompt: string,
   ) => {
+    if (!sameDraftMounted(request.targetKey) || environmentId !== request.environmentId) return;
+    const snapshot = readComposerSnapshot();
+    const rangeEnd = request.rangeStart + request.triggerText.length;
+    const following = snapshot.value.charAt(rangeEnd);
     if (
-      !composerMountedRef.current ||
-      attachmentTargetKeyRef.current !== request.targetKey ||
-      environmentId !== request.environmentId
+      snapshot.value.slice(request.rangeStart, rangeEnd) !== request.triggerText ||
+      (following !== "" && !/\s/u.test(following))
     ) {
-      return;
-    }
-    const { snapshot, trigger } = resolveActiveComposerTrigger();
-    if (
-      !trigger ||
-      snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd) !== request.triggerText
-    ) {
+      toastManager.add({
+        id: "playbook-trigger-changed",
+        type: "info",
+        title: gt`Implement wasn't added`,
+        description: gt`The text you picked it from changed. Pick Implement again.`,
+      });
       return;
     }
     const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
       snapshot.value,
-      trigger.rangeEnd,
+      rangeEnd,
       prompt,
     );
-    const applied = applyPromptReplacement(trigger.rangeStart, replacementRangeEnd, prompt, {
-      expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
+    const cursor = snapshot.expandedCursor;
+    const applied = applyPromptReplacement(request.rangeStart, replacementRangeEnd, prompt, {
+      expectedText: snapshot.value.slice(request.rangeStart, replacementRangeEnd),
+      expandedCursorAfterReplace:
+        cursor <= request.rangeStart
+          ? cursor
+          : cursor < replacementRangeEnd
+            ? request.rangeStart + prompt.length
+            : cursor + prompt.length - (replacementRangeEnd - request.rangeStart),
     });
     if (applied) setComposerHighlightedItemId(null);
   };
   const applyPreparedPlaybookLatest = useStableCallback(applyPreparedPlaybook);
-  const insertPlaybook = async (playbook: PlaybookId, label: string, triggerText: string) => {
-    const request = { environmentId, targetKey: attachmentTargetKeyRef.current, triggerText };
-    const prepared = await preparePlaybook({ environmentId, input: { playbook } });
+  const insertPlaybook = async (
+    playbook: PlaybookId,
+    trigger: { readonly rangeStart: number; readonly text: string },
+  ) => {
+    const targetKey = attachmentTargetKeyRef.current;
+    if (playbookRequestTargetsRef.current.has(targetKey)) return;
+    playbookRequestTargetsRef.current.add(targetKey);
+    const request = {
+      environmentId,
+      targetKey,
+      rangeStart: trigger.rangeStart,
+      triggerText: trigger.text,
+    };
+    const prepared = await preparePlaybook({ environmentId, input: { playbook } }).finally(() =>
+      playbookRequestTargetsRef.current.delete(targetKey),
+    );
     if (prepared._tag === "Success") {
       applyPreparedPlaybookLatest(request, prepared.value.prompt);
       return;
     }
-    if (isAtomCommandInterrupted(prepared)) return;
+    if (isAtomCommandInterrupted(prepared) || !sameDraftMounted(targetKey)) return;
     toastManager.add({
+      id: "playbook-prepare-failed",
       type: "error",
-      title: gt`Could not add ${{ command: label }}`,
+      title: gt`Could not add ${{ command: "Implement" }}`,
       description:
         thrownErrorMessage(squashAtomCommandFailure(prepared), m) ?? gt`An error occurred.`,
     });
@@ -2354,11 +2381,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return;
     }
     if (item.type === "playbook") {
-      void insertPlaybook(
-        item.playbook,
-        item.label,
-        snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
-      );
+      void insertPlaybook(item.playbook, {
+        rangeStart: trigger.rangeStart,
+        text: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+      });
       return;
     }
     if (item.type === "skill") {

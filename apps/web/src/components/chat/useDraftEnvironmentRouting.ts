@@ -7,6 +7,7 @@ import { useScratchProject } from "../../hooks/useScratchProject";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   type EnvironmentId,
+  type PlaybookId,
   type ProviderDriverKind,
   ProviderInstanceId,
   resolveProjectProviderInstanceEnabled,
@@ -403,6 +404,19 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
       });
       return;
     }
+    if (linkedPlaybook(getComposerDraft(draftId)?.prompt ?? "") !== null) {
+      toastManager.add({
+        type: "warning",
+        id: "load-balancing-playbook",
+        title: m(msg("Keep Implement on this machine")),
+        description: m(
+          msg(
+            "Remove the Implement link before choosing automatic routing, then add Implement on the selected machine.",
+          ),
+        ),
+      });
+      return;
+    }
     environmentChangeRef.current?.controller.abort();
     environmentChangeRef.current = null;
     setBusyEnvironmentChange(null);
@@ -457,11 +471,11 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         return null;
       return currentDraft;
     };
-    // `triagePrompt` and `playbookPrompt` are the prompts the target machine prepared.
+    // `triagePrompt` and `playbook.prompt` are the prompts the target machine prepared.
     const retarget = async (
       project: (typeof allProjects)[number],
       triagePrompt?: string,
-      playbookPrompt?: string,
+      playbook?: { readonly id: PlaybookId; readonly prompt: string },
     ): Promise<void> => {
       const draft = readSwitchingDraft();
       if (!draft) return;
@@ -501,7 +515,14 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         return;
       }
       if (controller.signal.aborted || destination.workspaceRoot !== workspaceRoot) {
-        return retarget(destination, triagePrompt, playbookPrompt);
+        return retarget(destination, triagePrompt, playbook);
+      }
+      // Implement may have been added while the switch was in flight.
+      const playbookNow = linkedPlaybook(getComposerDraft(draftId)?.prompt ?? "");
+      if (playbookNow !== null && playbook?.id !== playbookNow) {
+        const prompt = await preparePlaybookPrompt(playbookNow);
+        if (prompt === null) return;
+        return retarget(destination, triagePrompt, { id: playbookNow, prompt });
       }
       const workspace =
         currentDraft.workspaceExplicit || currentDraft.worktreePath !== null
@@ -513,9 +534,9 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         const nextPrompt = replaceTriagePlaybookLink(prompt, triagePrompt);
         if (nextPrompt !== prompt) setPrompt(draftId, nextPrompt);
       }
-      if (playbookPrompt !== undefined && followedPlaybook !== null) {
+      if (playbook !== undefined) {
         const prompt = getComposerDraft(draftId)?.prompt ?? "";
-        const nextPrompt = replacePlaybookLink(prompt, playbookPrompt, followedPlaybook);
+        const nextPrompt = replacePlaybookLink(prompt, playbook.prompt, playbook.id);
         if (nextPrompt !== prompt) setPrompt(draftId, nextPrompt);
       }
       const moved = changesProject(currentDraft, projectRef);
@@ -556,7 +577,9 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
       prepared: Awaited<ReturnType<typeof prepareTriage | typeof preparePlaybook>>,
     ) => {
       if (prepared._tag === "Success") return prepared.value.prompt;
-      if (!isAtomCommandInterrupted(prepared)) {
+      const superseded =
+        request.controller.signal.aborted || environmentChangeRef.current !== request;
+      if (!superseded && !isAtomCommandInterrupted(prepared)) {
         const error = squashAtomCommandFailure(prepared);
         toastManager.add(
           stackedThreadToast({
@@ -568,6 +591,13 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
       }
       return null;
     };
+    const preparePlaybookPrompt = async (playbook: PlaybookId) =>
+      preparedPrompt(
+        await preparePlaybook(
+          { environmentId: target.environmentId, input: { playbook } },
+          { signal: request.controller.signal },
+        ),
+      );
     const switchMachine = async () => {
       const triagePrompt = followsTriage
         ? preparedPrompt(
@@ -579,19 +609,20 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         : undefined;
       if (triagePrompt === null) return;
       const playbookPrompt =
-        followedPlaybook === null
-          ? undefined
-          : preparedPrompt(
-              await preparePlaybook({
-                environmentId: target.environmentId,
-                input: { playbook: followedPlaybook },
-              }),
-            );
+        followedPlaybook === null ? undefined : await preparePlaybookPrompt(followedPlaybook);
       if (playbookPrompt === null) return;
       const project =
         knownProject ??
         (await openScratchProject(target.environmentId, m(msg("Could not switch machine"))));
-      if (project) await retarget(project, triagePrompt, playbookPrompt);
+      if (project) {
+        await retarget(
+          project,
+          triagePrompt,
+          followedPlaybook === null || playbookPrompt === undefined
+            ? undefined
+            : { id: followedPlaybook, prompt: playbookPrompt },
+        );
+      }
     };
     setBusyEnvironmentChange(request);
     void switchMachine().finally(finish);

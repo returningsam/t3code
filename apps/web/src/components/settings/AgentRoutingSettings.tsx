@@ -88,7 +88,7 @@ const FLOORS: ReadonlyArray<{
 const NO_EFFORT = "";
 const MAX_CANDIDATES = 20;
 
-export function providerFor(providers: ReadonlyArray<ServerProvider>, name: string) {
+function providerFor(providers: ReadonlyArray<ServerProvider>, name: string) {
   return (
     providers.find((provider) => provider.instanceId === name) ??
     providers.find((provider) => provider.driver === name)
@@ -110,24 +110,23 @@ function withEffort({ provider, model }: AgentRoutingCandidate, effort: string |
     : { provider, model, effort };
 }
 
-export function useCandidateChoices(providers: ReadonlyArray<ServerProvider>) {
+function useCandidateChoices(providers: ReadonlyArray<ServerProvider>) {
   const gt = useGT();
   const m = useMessages();
   const callerModel = gt`Caller's model`;
-  const providerItems = ({ provider: current }: { readonly provider: string | null }) => {
-    const enabled = providers
-      .filter((provider) => provider.enabled)
-      .map((provider) => ({
-        value: provider.instanceId,
-        label: provider.displayName ?? provider.instanceId,
-      }));
-    return current === null
-      ? enabled
-      : withCurrent(enabled, {
-          value: current,
-          label: providerFor(providers, current)?.displayName ?? current,
-        });
-  };
+  const providerItems = (candidate: AgentRoutingCandidate) =>
+    withCurrent(
+      providers
+        .filter((provider) => provider.enabled)
+        .map((provider) => ({
+          value: provider.instanceId,
+          label: provider.displayName ?? provider.instanceId,
+        })),
+      {
+        value: candidate.provider,
+        label: providerFor(providers, candidate.provider)?.displayName ?? candidate.provider,
+      },
+    );
   const modelItems = (candidate: AgentRoutingCandidate) => {
     const advertised = providerFor(providers, candidate.provider)?.models ?? [];
     const current = advertised.find((model) => model.slug === candidate.model);

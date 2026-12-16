@@ -7,8 +7,8 @@ Nothing leaves the machine until independent reviews are triaged and the confirm
 are applied.
 
 Following this playbook authorizes commits on this thread's branch, one push of it, and one
-pull request. Nothing else: no other branch, no force-push once the PR exists, no merge, and
-never amend, rebase, or reset. The issue gets no edit beyond linking it to this thread.
+pull request. Nothing else: no other branch, no merge, never force-push, and never amend,
+rebase, or reset. The issue gets no edit beyond linking it to this thread.
 
 This file, \`.t3/\`, and other T3 Code state stay out of every commit. Never copy this playbook
 into the repo or add T3 Code config to it, and leave such files unstaged when \`git status\`
@@ -30,9 +30,10 @@ When \`wt\` isn't installed, run the same commands directly.
 ## 1. Understand the task
 
 For an issue, read it with T3 Code's \`read_issue\` tool, comments included, since the scope
-often lives in the comments. Fall back to \`gh issue view <n> --comments\` when the tool is
-missing. Link the issue to this thread with \`link_issue\`. If linking fails, note it for the
-report and carry on.
+often lives in the comments. When the tool is missing, fall back to
+\`gh issue view <n> --comments -R <owner>/<repo>\`, with \`<owner>/<repo>\` from
+\`git remote get-url origin\`. Link the issue to this thread with \`link_issue\`. If linking
+fails, note it for the report and carry on.
 
 Restate the work in one sentence. For a bug, say what happens, what should happen, and where
 the cause likely lives. For anything else, say what changes and where.
@@ -54,9 +55,11 @@ print the same path, this is the project's main checkout, not a worktree. Stop a
 editing.
 
 The base branch is the one the task names, else the integration branch the repo's agent rules
-files (\`AGENTS.md\`, \`CLAUDE.md\`, \`GEMINI.md\`) name, else the repo's default branch
-(\`git symbolic-ref --short refs/remotes/origin/HEAD\`). Run \`git fetch origin <base>\` and
-compare against \`origin/<base>\` from here on.
+files (\`AGENTS.md\`, \`CLAUDE.md\`, \`GEMINI.md\`) name, else the repo's default branch.
+\`git symbolic-ref --short refs/remotes/origin/HEAD\` prints it as \`origin/<branch>\`, so strip
+the \`origin/\` prefix. When \`origin/HEAD\` is unset, ask the forge instead, on GitHub with
+\`gh repo view -R <owner>/<repo> --json defaultBranchRef -q .defaultBranchRef.name\`. Run
+\`git fetch origin <base>\` and compare against \`origin/<base>\` from here on.
 
 Follow the repo's rules for setting up a worktree. When they say nothing and dependencies are
 missing, install them with the package manager the committed lockfile implies.
@@ -205,6 +208,11 @@ or cost, the specific fix, and a label (blocking if it's wrong or breaks somethi
 fixing, or nit). If your lens turns up nothing, say so. Don't manufacture findings.
 \`\`\`
 
+If \`delegate_task\` rejects an automatic slot's \`routingRole\`, call it once more without
+\`routingRole\`. If a pinned slot's \`target\` is unavailable or rejected, run that reviewer as
+an automatic slot, with \`routingRole\` by lens. If \`delegate_task\` is missing, review each
+lens yourself. Say so in the report in every case.
+
 End your turn while they run. Each completion wakes this thread. Go on once every reviewer
 has reported.
 
@@ -235,10 +243,13 @@ If the branch still has a temporary name from T3 Code, such as \`wt/1a2b3c4d\` o
 (\`git branch -r --sort=-committerdate | head -20\`). That's usually \`<type>/<slug>\` or
 \`<type>/i<issue>-<slug>\`, where the type (\`fix\`, \`feat\`, \`chore\`, ...) matches the work.
 
-Push with \`git push -u origin HEAD\`, through \`wt heavy --\` when \`wt\` is installed. Then open
-the PR with T3 Code's \`pull_request_create\` tool, passing the base, which also links the PR to
-this thread. When the tool is missing, use \`gh pr create --head <branch> --base <base>\` or the
-forge's equivalent, then link the PR with \`link_pull_request\`. On GitHub, assign the PR to the
+When \`wt\` is installed, push first with \`wt heavy -- git push -u origin HEAD\`, so tests that
+push hooks run queue with other heavy jobs. When it isn't, don't run \`git push\`, and let
+\`pull_request_create\` push, since it runs T3 Code's push approval. Then open the PR with T3
+Code's \`pull_request_create\` tool, passing the base, which also links the PR to this thread.
+When the tool is missing, push with \`git push -u origin HEAD\` (through \`wt heavy --\` when
+\`wt\` is installed), use \`gh pr create --head <branch> --base <base>\` or the forge's
+equivalent, then link the PR with \`link_pull_request\`. On GitHub, assign the PR to the
 user with \`gh pr edit <url> --add-assignee @me\`. On another forge, assign it when its CLI can.
 
 The repo's own PR rules (its agent rules files, contributing guide, and PR template) win.

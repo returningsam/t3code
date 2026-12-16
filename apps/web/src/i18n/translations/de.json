@@ -23219,5 +23219,10 @@
   "82ecbc78a9a22717": "Auf das integrierte Playbook zurücksetzen",
   "b4753c86f3e11af9": "Implement-Playbook",
   "d78c25db3cb329d1": "Implement",
-  "acbf1bb672306300": "playbook skill pull request review reviewer worktree anweisungen"
+  "acbf1bb672306300": "playbook skill pull request review reviewer worktree anweisungen",
+  "7039df1c62ec5a9f": "Implement wurde nicht hinzugefügt",
+  "4c767b28558bc49f": "Der Text, aus dem du es ausgewählt hast, hat sich geändert. Wähle Implement erneut aus.",
+  "ab11bd10f0a8483d": "Implement auf diesem Rechner lassen",
+  "6974ed580c8ad504": "Entferne den Implement-Link, bevor du automatisches Routing wählst, und füge Implement dann auf dem ausgewählten Rechner hinzu.",
+  "544ddd6425cac3af": [["provider"], " (nicht verfügbar)"]
 }

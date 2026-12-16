@@ -24785,5 +24785,10 @@
   "82ecbc78a9a22717": "Przywróć wbudowany playbook",
   "b4753c86f3e11af9": "Playbook Implement",
   "d78c25db3cb329d1": "Implement",
-  "acbf1bb672306300": "playbook umiejętność pull request recenzja recenzenci worktree instrukcje"
+  "acbf1bb672306300": "playbook umiejętność pull request recenzja recenzenci worktree instrukcje",
+  "7039df1c62ec5a9f": "Nie dodano Implement",
+  "4c767b28558bc49f": "Tekst, z którego wybrano tę opcję, zmienił się. Wybierz Implement ponownie.",
+  "ab11bd10f0a8483d": "Zachowaj Implement na tym komputerze",
+  "6974ed580c8ad504": "Usuń link Implement przed wyborem automatycznego routingu, a potem dodaj Implement na wybranym komputerze.",
+  "544ddd6425cac3af": [["provider"], " (niedostępny)"]
 }

@@ -22993,5 +22993,10 @@
   "82ecbc78a9a22717": "Återställ till den inbyggda playbooken",
   "b4753c86f3e11af9": "Implement-playbook",
   "d78c25db3cb329d1": "Implement",
-  "acbf1bb672306300": "playbook färdighet pull request granskning granskare worktree instruktioner"
+  "acbf1bb672306300": "playbook färdighet pull request granskning granskare worktree instruktioner",
+  "7039df1c62ec5a9f": "Implement lades inte till",
+  "4c767b28558bc49f": "Texten du valde den från har ändrats. Välj Implement igen.",
+  "ab11bd10f0a8483d": "Behåll Implement på den här datorn",
+  "6974ed580c8ad504": "Ta bort Implement-länken innan du väljer automatisk routning och lägg sedan till Implement på den valda datorn.",
+  "544ddd6425cac3af": [["provider"], " (inte tillgänglig)"]
 }

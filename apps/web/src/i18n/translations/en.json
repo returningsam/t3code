@@ -22858,5 +22858,10 @@
   "82ecbc78a9a22717": "Reset to the built-in playbook",
   "b4753c86f3e11af9": "Implement playbook",
   "d78c25db3cb329d1": "Implement",
-  "acbf1bb672306300": "playbook skill pull request review reviewers worktree instructions"
+  "acbf1bb672306300": "playbook skill pull request review reviewers worktree instructions",
+  "7039df1c62ec5a9f": "Implement wasn't added",
+  "4c767b28558bc49f": "The text you picked it from changed. Pick Implement again.",
+  "ab11bd10f0a8483d": "Keep Implement on this machine",
+  "6974ed580c8ad504": "Remove the Implement link before choosing automatic routing, then add Implement on the selected machine.",
+  "544ddd6425cac3af": [["provider"], " (unavailable)"]
 }

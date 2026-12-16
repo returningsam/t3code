@@ -34,8 +34,6 @@ import { Badge } from "../ui/badge";
 import { Command, CommandGroup, CommandItem, CommandList } from "../ui/command";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { T3Wordmark } from "../T3Wordmark";
-import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
@@ -348,12 +346,6 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           theme={props.resolvedTheme}
         />
       ) : null}
-      {props.item.type === "playbook" ? (
-        <PullRequestGlyph.pullRequest
-          aria-hidden="true"
-          className="size-4 shrink-0 text-secondary-label"
-        />
-      ) : null}
       {props.item.type === "thread" ? (
         <MessagesSquareIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
       ) : null}
@@ -472,7 +464,6 @@ const SKILL_SOURCE_LABEL_BY_KIND: Record<
 function BuiltInBadge() {
   return (
     <Badge className="ms-auto" variant="secondary">
-      <T3Wordmark aria-hidden="true" className="text-current" />
       T3 Code
     </Badge>
   );

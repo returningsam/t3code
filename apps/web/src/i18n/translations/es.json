@@ -23150,5 +23150,10 @@
   "82ecbc78a9a22717": "Restablecer la guía integrada",
   "b4753c86f3e11af9": "Guía de Implement",
   "d78c25db3cb329d1": "Implement",
-  "acbf1bb672306300": "guía playbook skill pull request revisión revisores worktree instrucciones"
+  "acbf1bb672306300": "guía playbook skill pull request revisión revisores worktree instrucciones",
+  "7039df1c62ec5a9f": "No se añadió Implement",
+  "4c767b28558bc49f": "El texto desde el que lo elegiste cambió. Vuelve a elegir Implement.",
+  "ab11bd10f0a8483d": "Mantener Implement en esta máquina",
+  "6974ed580c8ad504": "Quita el enlace de Implement antes de elegir el enrutamiento automático y luego añade Implement en la máquina seleccionada.",
+  "544ddd6425cac3af": [["provider"], " (no disponible)"]
 }

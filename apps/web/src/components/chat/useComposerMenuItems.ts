@@ -26,6 +26,7 @@ import {
   withLinkedComposerPullRequestsFirst,
 } from "@t3tools/shared/composerPullRequestMatches";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
+import { normalizeSearchQuery } from "@t3tools/shared/searchRanking";
 
 import type { ComposerTrigger } from "../../composer-logic";
 import type { DraftId } from "../../composerDraftStore";
@@ -363,8 +364,10 @@ export function useComposerMenuItems({
       return searchSlashCommandItems(slashCommandItems, query);
     }
     if (composerTrigger.kind === "skill") {
+      const skillQuery = normalizeSearchQuery(composerTrigger.query, {
+        trimLeadingPattern: /^\p{Sc}+/u,
+      });
       return [
-        ...searchSlashCommandItems(implementItems("$implement"), composerTrigger.query),
         ...searchProviderSkills(selectedProviderSkills, composerTrigger.query).map((skill) => ({
           id: `skill:${selectedProvider}:${skill.name}`,
           type: "skill" as const,
@@ -376,6 +379,9 @@ export function useComposerMenuItems({
             skill.description ??
             (skill.scope ? gt`${{ scope: skill.scope }} skill` : gt`Run provider skill`),
         })),
+        ...(skillQuery !== "" && "implement".startsWith(skillQuery)
+          ? implementItems("implement")
+          : []),
       ];
     }
     if (

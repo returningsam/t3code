@@ -49,6 +49,9 @@ it.effect("writes the playbook and its review settings once per content", () =>
     assert.isTrue(first.text.startsWith(PLAYBOOKS.implement.text.trimEnd()));
     assert.include(first.text, "Run 3 reviewers, one per slot:");
 
+    yield* fs.writeFileString(first.filePath, first.text.slice(0, 10));
+    assert.equal((yield* prepareAndRead).text, first.text);
+
     yield* settings.updateSettings({
       playbooks: {
         reviewers: [

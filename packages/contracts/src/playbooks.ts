@@ -3,7 +3,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import { isNonBlank, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { isNonBlank } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 import type { ServerSettings } from "./settings.ts";
 
@@ -13,10 +13,16 @@ export type PlaybookId = typeof PlaybookId.Type;
 export const MAX_PLAYBOOK_REVIEWERS = 5;
 export const MAX_PLAYBOOK_INSTRUCTIONS_LENGTH = 50_000;
 
+// The playbook file quotes it inside inline code, so no backticks, quotes, or newlines.
+const PlaybookReviewerModel = Schema.String.check(
+  Schema.isMaxLength(200),
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:/@+=[\]-]*$/),
+);
+
 /** One independent review. Null for both routes it by `routingRole`; both set pins it. */
 export const PlaybookReviewer = Schema.Union([
   Schema.Struct({ provider: Schema.Null, model: Schema.Null }),
-  Schema.Struct({ provider: ProviderInstanceId, model: TrimmedNonEmptyString }),
+  Schema.Struct({ provider: ProviderInstanceId, model: PlaybookReviewerModel }),
 ]);
 export type PlaybookReviewer = typeof PlaybookReviewer.Type;
 

@@ -23160,5 +23160,10 @@
   "82ecbc78a9a22717": "Redefinir para o playbook integrado",
   "b4753c86f3e11af9": "Playbook do Implement",
   "d78c25db3cb329d1": "Implement",
-  "acbf1bb672306300": "playbook skill pull request revisão revisores worktree instruções"
+  "acbf1bb672306300": "playbook skill pull request revisão revisores worktree instruções",
+  "7039df1c62ec5a9f": "Implement não foi adicionado",
+  "4c767b28558bc49f": "O texto de onde você o escolheu mudou. Escolha Implement novamente.",
+  "ab11bd10f0a8483d": "Manter o Implement nesta máquina",
+  "6974ed580c8ad504": "Remova o link do Implement antes de escolher o roteamento automático e depois adicione o Implement na máquina selecionada.",
+  "544ddd6425cac3af": [["provider"], " (indisponível)"]
 }

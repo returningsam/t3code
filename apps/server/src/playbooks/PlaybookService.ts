@@ -6,6 +6,7 @@ import {
 } from "@t3tools/contracts";
 import { PLAYBOOKS } from "@t3tools/playbooks/registry";
 import { reviewSettingsSection } from "@t3tools/playbooks/reviewSettings";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -49,17 +50,20 @@ const make = Effect.gen(function* () {
       const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text));
       // In the state dir, never the project: nothing T3-specific may land in the agent's repo.
       // Named by content, so a thread that linked an older version keeps its file.
-      const directory = path.join(playbooksDir, hash.slice(0, 12));
-      const filePath = path.join(directory, playbook.fileName);
+      const filePath = path.join(playbooksDir, hash, playbook.fileName);
       yield* Effect.gen(function* () {
-        if (yield* fs.exists(filePath)) return;
-        yield* fs.makeDirectory(directory, { recursive: true });
-        // An existing file is never rewritten, so it must appear whole.
-        const staging = yield* fs.makeTempDirectoryScoped({ directory: playbooksDir });
-        const stagedPath = path.join(staging, playbook.fileName);
-        yield* fs.writeFileString(stagedPath, text);
-        yield* fs.rename(stagedPath, filePath);
-      }).pipe(Effect.scoped, Effect.mapError(fail));
+        const existing = yield* fs.readFileString(filePath).pipe(
+          Effect.catchIf(
+            (error) => error.reason._tag === "NotFound",
+            () => Effect.succeed(null),
+          ),
+        );
+        if (existing === text) return;
+        yield* writeFileStringAtomically({ filePath, contents: text }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, path),
+        );
+      }).pipe(Effect.mapError(fail));
       return { prompt: `Read ${serializeComposerFileLink(filePath)} and follow it. ` };
     },
   );
