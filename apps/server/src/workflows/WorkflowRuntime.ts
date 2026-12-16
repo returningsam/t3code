@@ -1167,13 +1167,16 @@ export const layer = Layer.effectContext(
     const sql = yield* SqlClient.SqlClient;
     const settings = yield* ServerSettings.ServerSettingsService;
     const where = Option.getOrElse(override, () => config.workflowsDir);
-    const builtInsDir = Option.match(builtInOverride, {
-      onSome: (dir) => (dir.trim() === "" ? undefined : dir),
-      onNone: () =>
-        config.builtInWorkflowsDir === undefined
-          ? builtInWorkflowsDirectory
-          : (config.builtInWorkflowsDir ?? undefined),
-    });
+    const builtInsDir =
+      config.builtInWorkflowsDir !== undefined
+        ? (config.builtInWorkflowsDir ?? undefined)
+        : Option.match(builtInOverride, {
+            onSome: (dir) => {
+              const trimmed = dir.trim();
+              return trimmed === "" ? undefined : trimmed;
+            },
+            onNone: () => builtInWorkflowsDirectory,
+          });
     const changes = yield* settings.subscribeChanges;
     const gated = yield* gate(
       make(

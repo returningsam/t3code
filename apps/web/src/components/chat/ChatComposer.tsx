@@ -431,6 +431,8 @@ export interface ChatComposerHandle {
     selectedModel: string;
     selectedProviderModels: ReadonlyArray<ServerProvider["models"][number]>;
     shownPendingApprovalIds: ReadonlyArray<RuntimeRequestId>;
+    providerHasCoordinateSlashCommand?: boolean;
+    providerHasCoordinateSkill?: boolean;
   };
   validateProviderInput: (providerInput: string) => boolean;
   setMultipleModelSelections: (selections: ReadonlyArray<ModelSelection>) => void;
@@ -1159,6 +1161,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const selectedProviderSlashCommands = selectedProviderStatus
     ? resolveProviderSlashCommandsForCwd(selectedProviderStatus, gitCwd)
     : NO_PROVIDER_SLASH_COMMANDS;
+  const providerHasCoordinateSlashCommand = selectedProviderSlashCommands.some(
+    (command) => command.name.toLowerCase() === "coordinate",
+  );
+  const providerHasCoordinateSkill = selectedProviderSkills.some(
+    (skill) => skill.name.toLowerCase() === "coordinate",
+  );
+  const coordinateSlashAvailable =
+    props.coordinateAvailable === true && !providerHasCoordinateSlashCommand;
+  const coordinateSkillAvailable =
+    props.coordinateAvailable === true && !providerHasCoordinateSkill;
   const { refresh: refreshWorkspaceSnapshotOnTyping, scanning: workspaceSkillsScanning } =
     useProviderWorkspaceSnapshotRefresh({
       environmentId,
@@ -1348,7 +1360,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     sideChatAvailable: props.sideChatAvailable === true,
     sideChatDisabledReason: props.sideChatDisabledReason ?? null,
     freshSessionAvailable: props.onFreshSession !== undefined,
-    coordinateAvailable: props.coordinateAvailable === true,
+    coordinateSlashAvailable,
+    coordinateSkillAvailable,
     compactSlashCommandAvailable,
     selectedProvider,
     selectedProviderSkills,
@@ -3083,7 +3096,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     commandText: composerSendState.trimmedPrompt,
     holdsOnlyText: holdsNoAttachedContext && replyTo === null,
     sideChat: props.sideChatAvailable === true || (props.sideChatDisabledReason ?? null) !== null,
-    coordinate: props.coordinateAvailable === true,
+    coordinate: { slash: coordinateSlashAvailable, skill: coordinateSkillAvailable },
     usageLimits: props.onUsageLimitsCommand !== undefined,
     codexFeedback: codexFeedbackOffered,
     freshSession: props.onFreshSession !== undefined,
@@ -4133,6 +4146,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         selectedProvider,
         selectedModel,
         selectedProviderModels,
+        providerHasCoordinateSlashCommand,
+        providerHasCoordinateSkill,
       }),
       setMultipleModelSelections,
       validateProviderInput: (providerInput: string) => {
@@ -4217,6 +4232,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       selectedPromptEffort,
       selectedProvider,
       selectedProviderModels,
+      providerHasCoordinateSlashCommand,
+      providerHasCoordinateSkill,
       compactThreadContextStable,
     ],
   );

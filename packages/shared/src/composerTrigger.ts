@@ -186,7 +186,14 @@ export function parseSideChatCommand(text: string): { prompt: string } | null {
 }
 
 /** `/coordinate [request]` or `$coordinate [request]` as the whole message. */
-export function parseCoordinateCommand(text: string): { request: string } | null {
-  const match = /^[/$]coordinate(?=\s|$)[^\S\n]*([\s\S]*)$/i.exec(text.trim());
-  return match ? { request: trimMessageText(match[1] ?? "") } : null;
+export function parseCoordinateCommand(
+  text: string,
+  options?: { readonly slash?: boolean; readonly skill?: boolean },
+): { sigil: "/" | "$"; request: string } | null {
+  const match = /^([/$])coordinate(?=\s|$)[^\S\n]*([\s\S]*)$/i.exec(text.trim());
+  if (!match) return null;
+  const sigil = match[1] as "/" | "$";
+  if (sigil === "/" && options?.slash === false) return null;
+  if (sigil === "$" && options?.skill === false) return null;
+  return { sigil, request: trimMessageText(match[2] ?? "") };
 }

@@ -156,13 +156,28 @@ describe("parseSideChatCommand", () => {
 
 describe("parseCoordinateCommand", () => {
   it("matches /coordinate and $coordinate at the start with optional multiline requests", () => {
-    expect(parseCoordinateCommand("/coordinate")).toEqual({ request: "" });
-    expect(parseCoordinateCommand("$coordinate")).toEqual({ request: "" });
+    expect(parseCoordinateCommand("/coordinate")).toEqual({ sigil: "/", request: "" });
+    expect(parseCoordinateCommand("$coordinate")).toEqual({ sigil: "$", request: "" });
     expect(parseCoordinateCommand("  /COORDINATE  fix #12 and #13\nsecond line ")).toEqual({
+      sigil: "/",
       request: "fix #12 and #13\nsecond line",
     });
     expect(parseCoordinateCommand("$coordinate\n  - item one\n  - item two\n")).toEqual({
+      sigil: "$",
       request: "  - item one\n  - item two",
+    });
+  });
+
+  it("respects per-sigil availability flags", () => {
+    expect(parseCoordinateCommand("/coordinate fix #12", { slash: false, skill: true })).toBeNull();
+    expect(parseCoordinateCommand("$coordinate fix #12", { slash: false, skill: true })).toEqual({
+      sigil: "$",
+      request: "fix #12",
+    });
+    expect(parseCoordinateCommand("$coordinate fix #12", { slash: true, skill: false })).toBeNull();
+    expect(parseCoordinateCommand("/coordinate fix #12", { slash: true, skill: false })).toEqual({
+      sigil: "/",
+      request: "fix #12",
     });
   });
 

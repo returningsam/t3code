@@ -12,9 +12,11 @@ import {
   type PullRequestDetail,
   RunId,
   type ServerProvider,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -135,6 +137,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         Effect.gen(function* () {
           const projectId = ProjectId.make("proj-route");
           const launchedSelections: Array<ModelSelection> = [];
+          const launchedThreads = new Map<
+            string,
+            {
+              readonly modelSelection: ModelSelection;
+              readonly runId: RunId;
+              readonly messageId: string;
+            }
+          >();
           const providersRef = yield* Ref.make<ReadonlyArray<ServerProvider>>([
             makeProvider({
               instanceId: "claudeAgent",
@@ -159,21 +169,60 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
             Layer.provideMerge(settingsLayer),
             Layer.provide(
               Layer.mock(ThreadManagement.ThreadManagementService)({
-                getThreadShell: () => Effect.succeed(null),
+                getThreadShell: (threadId) =>
+                  Effect.sync(() => {
+                    const existing = launchedThreads.get(threadId);
+                    return existing === undefined
+                      ? null
+                      : ({
+                          id: threadId,
+                          modelSelection: existing.modelSelection,
+                          deletedAt: null,
+                        } as never);
+                  }),
+                hasReceipt: (commandId) => Effect.succeed(launchedThreads.has(commandId)),
               }),
             ),
             Layer.provide(
               Layer.mock(ThreadLaunch.ThreadLaunchService)({
                 launch: (launchInput) =>
                   Effect.sync(() => {
+                    const threadId =
+                      launchInput.threadId ??
+                      ThreadId.make(`thread-${launchedSelections.length + 1}`);
+                    const existing = launchedThreads.get(threadId);
+                    if (existing !== undefined) {
+                      return {
+                        threadId,
+                        resumed: true,
+                        projection: {
+                          thread: { modelSelection: existing.modelSelection },
+                          runs: [
+                            {
+                              id: existing.runId,
+                              userMessageId: existing.messageId,
+                            },
+                          ],
+                        },
+                      } as never;
+                    }
                     launchedSelections.push(launchInput.modelSelection);
+                    const runId = RunId.make(`run-${launchedSelections.length}`);
+                    const messageId = launchInput.initialMessage?.messageId ?? "";
+                    launchedThreads.set(threadId, {
+                      modelSelection: launchInput.modelSelection,
+                      runId,
+                      messageId,
+                    });
                     return {
-                      threadId: launchInput.threadId,
+                      threadId,
+                      resumed: false,
                       projection: {
+                        thread: { modelSelection: launchInput.modelSelection },
                         runs: [
                           {
-                            id: RunId.make(`run-${launchedSelections.length}`),
-                            userMessageId: launchInput.initialMessage?.messageId ?? null,
+                            id: runId,
+                            userMessageId: messageId || null,
                           },
                         ],
                       },
@@ -321,6 +370,71 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
               })
               .pipe(Effect.flip);
             assert.include(floorError.reason.toLowerCase(), "floor");
+
+            // Replaying an already-accepted start recovers the original thread without re-routing
+            // even when providers are now below the usage floor.
+            const replayed = yield* agents.start({
+              ...baseInput,
+              key: "k-routed",
+              routingRole: "implementer-high",
+            });
+            assert.equal(replayed.threadId, routed.threadId);
+            assert.equal(replayed.model?.providerInstanceId, "codex");
+            assert.equal(replayed.model?.model, "gpt-5.4");
+            assert.isUndefined(replayed.model?.routingRole);
+            assert.isUndefined(replayed.model?.headroom);
+
+            // Workspace-scoped models and custom reasoning option descriptors (including aliases) work.
+            yield* Ref.set(providersRef, [
+              {
+                ...makeProvider({
+                  instanceId: "codex",
+                  driver: "codex",
+                  model: "gpt-5.4",
+                  effortOptionId: "reasoningEffort",
+                  usedPercent: 10,
+                  resetsAt: "2099-01-01T00:00:00.000Z",
+                }),
+                models: [],
+                workspaceSnapshots: [
+                  {
+                    cwd: "/work/app",
+                    checkedAt: "2026-12-01T00:00:00.000Z",
+                    slashCommands: [],
+                    skills: [],
+                    models: [
+                      {
+                        slug: "workspace-pro",
+                        aliases: ["ws-alias"],
+                        name: "Workspace Pro",
+                        isCustom: true,
+                        capabilities: {
+                          optionDescriptors: [
+                            {
+                              id: "thought_level",
+                              label: "Thinking",
+                              type: "select",
+                              role: "reasoning",
+                              options: [{ id: "high", label: "High", isDefault: true }],
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ]);
+            const wsAliasTurn = yield* agents.start({
+              ...baseInput,
+              key: "k-ws-alias",
+              model: {
+                instanceId: "codex",
+                model: "ws-alias",
+                options: [{ id: "thought_level", value: "high" }],
+              },
+            });
+            assert.equal(wsAliasTurn.model?.effort, "high");
           }).pipe(Effect.provide(testLayer));
         }),
     );
@@ -493,6 +607,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           const preparedPlaybooks: Array<string> = [];
           const recordedOutcomes: Array<PrOutcomeRecordInput> = [];
           const prActions: Array<string> = [];
+          const resultQuietMillis = new Map<string, number | undefined>();
 
           let turnCounter = 0;
           const turnOutputs = new Map<string, AgentResult>();
@@ -803,15 +918,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
 
                 return { threadId: input.thread ?? "thread-unknown", turnId } satisfies AgentTurn;
               }),
-            result: (turn) =>
-              Effect.sync(
-                () =>
+            result: (turn, options) =>
+              Effect.sync(() => {
+                resultQuietMillis.set(
+                  turn.turnId,
+                  options?.quiet === undefined ? undefined : Duration.toMillis(options.quiet),
+                );
+                return (
                   turnOutputs.get(turn.turnId) ?? {
                     ending: "failed",
                     detail: `unexpected turn ${turn.turnId}`,
                     reply: "",
-                  },
-              ),
+                  }
+                );
+              }),
             interrupt: () => Effect.succeed("stopped" as const),
           });
 
@@ -981,7 +1101,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
               prRunId,
               (q) => q.runId === prRunId && q.kind === "ready",
             );
+            assert.include(questionBodyOf(readyQuestion), "sha-2");
             assert.deepStrictEqual(prActions, []);
+            // PR-thread agent turns pass a 45-minute quiet window so Implement playbook waits survive.
+            assert.isTrue([...resultQuietMillis.values()].some((ms) => ms === 45 * 60 * 1000));
 
             // Approve marking ready -> calls pullRequests.act(..., "ready") -> transitions to merged -> sweep finishes run!
             yield* workflows.answer(prRunId, readyQuestion.name, { choice: "ready" });
@@ -994,6 +1117,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
             // Verify recorded dispatch, review, and pr_outcome events.
             const dispatch = recordedOutcomes.find((e) => e.type === "dispatch");
             assert.isDefined(dispatch);
+            assert.equal(
+              dispatch!.type === "dispatch" && dispatch!.pr_key,
+              `${runId.slice(0, 8)}:P1`,
+            );
             assert.equal(dispatch!.type === "dispatch" && dispatch!.chosen_provider, "codex");
             assert.equal(dispatch!.type === "dispatch" && dispatch!.chosen_model, "gpt-5.4");
             assert.equal(dispatch!.type === "dispatch" && dispatch!.effort, "high");
@@ -1020,6 +1147,543 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
             const leftover = yield* workflows.stored(`coordinate/${runId}/`);
             assert.deepStrictEqual(leftover, []);
           }).pipe(Effect.provide(Layer.succeedContext(onRuntime)));
+        }),
+    );
+
+    it.effect(
+      "stacks dependent PRs on forge-verified headBranch, forces non-draft PRs back to draft, retargets after parent merge, and handles dropped parents and missing headSha",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-coord-stacked-" });
+          const userDir = path.join(home, "workflows");
+          yield* fs.makeDirectory(userDir);
+          const database = NodeSqliteClient.layer({ filename: path.join(home, "state.sqlite") });
+          yield* Effect.provide(runWorkflowMigrations, database);
+
+          const storeDeferred = yield* Deferred.make<WorkflowStore.WorkflowStore["Service"]>();
+          const storeLayer = Layer.effect(
+            WorkflowStore.WorkflowStore,
+            WorkflowStore.make.pipe(Effect.tap((store) => Deferred.succeed(storeDeferred, store))),
+          );
+
+          const waitForAnyQuestion = (
+            workflows: Workflows.Workflows["Service"],
+            predicate: (q: Workflows.WorkflowQuestion) => boolean,
+          ) =>
+            Effect.scoped(
+              Effect.gen(function* () {
+                const storeInstance = yield* Deferred.await(storeDeferred);
+                const changes = yield* PubSub.subscribe(storeInstance.changes);
+                while (true) {
+                  const found = (yield* workflows.questions).find(predicate);
+                  if (found !== undefined) return found;
+                  yield* PubSub.take(changes);
+                }
+              }),
+            );
+
+          const waitForRunStep = (
+            workflows: Workflows.Workflows["Service"],
+            targetRunId: string,
+            stepName: string,
+          ) =>
+            Effect.scoped(
+              Effect.gen(function* () {
+                const storeInstance = yield* Deferred.await(storeDeferred);
+                const changes = yield* PubSub.subscribe(storeInstance.changes);
+                while (true) {
+                  const detail = yield* workflows.get(targetRunId);
+                  if (
+                    detail.run.status === "waiting" &&
+                    detail.steps.some((s) => s.name === stepName && s.status === "running")
+                  ) {
+                    return;
+                  }
+                  if (
+                    detail.run.status === "paused" ||
+                    detail.run.status === "stopped" ||
+                    detail.run.status === "completed" ||
+                    detail.run.status === "cancelled"
+                  ) {
+                    return yield* Effect.die(
+                      `Run ${targetRunId} ended as ${detail.run.status} waiting for ${stepName}: ${detail.run.detail ?? ""}`,
+                    );
+                  }
+                  yield* Effect.repeat(PubSub.take(changes), {
+                    until: (changed) => changed === targetRunId,
+                  });
+                }
+              }),
+            );
+
+          type MockPr = {
+            number: number;
+            title: string;
+            url: string;
+            state: "open" | "closed" | "merged";
+            isDraft: boolean;
+            headBranch: string;
+            baseBranch: string;
+            headSha: string | undefined;
+          };
+
+          const p1Url = "https://github.com/acme/app/pull/201";
+          const p2Url = "https://github.com/acme/app/pull/202";
+          const p3Url = "https://github.com/acme/app/pull/203";
+          const prs = new Map<string, MockPr>([
+            [
+              p1Url,
+              {
+                number: 201,
+                title: "Base refactor",
+                url: p1Url,
+                state: "open",
+                // Opened ready accidentally: workflow must force it back to draft before ready gate.
+                isDraft: false,
+                headBranch: "feat/base-refactor",
+                baseBranch: "main",
+                headSha: "aaa1111",
+              },
+            ],
+            [
+              p2Url,
+              {
+                number: 202,
+                title: "Stacked feature",
+                url: p2Url,
+                state: "open",
+                isDraft: true,
+                headBranch: "feat/stacked-feature",
+                baseBranch: "feat/base-refactor",
+                headSha: "bbb2222",
+              },
+            ],
+            [
+              p3Url,
+              {
+                number: 203,
+                title: "Rebased after drop",
+                url: p3Url,
+                state: "open",
+                isDraft: true,
+                headBranch: "feat/rebased",
+                baseBranch: "main",
+                headSha: undefined,
+              },
+            ],
+          ]);
+
+          const prActions: Array<{ readonly url: string; readonly action: string }> = [];
+          const workspacesByTitle = new Map<string, unknown>();
+          const retargetPrompts: Array<string> = [];
+          const stackP1RunIdDeferred = yield* Deferred.make<string>();
+          const stackP2RunIdDeferred = yield* Deferred.make<string>();
+          let turnCounter = 0;
+          const turnOutputs = new Map<string, AgentResult>();
+
+          const fakeAgents = WorkflowAgents.of({
+            start: (input) =>
+              Effect.gen(function* () {
+                turnCounter += 1;
+                const turnId = `t-${turnCounter}`;
+                if (input.origin.step === "plan-0") {
+                  const isDroppedScenario = input.prompt.includes("SCENARIO_DROPPED");
+                  turnOutputs.set(turnId, {
+                    ending: "completed",
+                    detail: "",
+                    reply: "Plan ready.",
+                    output: isDroppedScenario
+                      ? {
+                          repo: "acme/app",
+                          defaultBaseBranch: "origin/main",
+                          summary: "Dropped parent scenario",
+                          nonPrItems: [],
+                          prs: [
+                            {
+                              key: "P1",
+                              title: "Will drop",
+                              summary: "Stops",
+                              issues: [],
+                              trailer: "",
+                              touches: "a.ts",
+                              baseBranch: "",
+                              dependsOn: [],
+                              effort: "medium",
+                              inScope: "",
+                              outOfScope: "",
+                              settled: "",
+                              verificationCommand: "",
+                              notes: "",
+                            },
+                            {
+                              key: "P2",
+                              title: "Depends on dropped",
+                              summary: "Rebases onto main",
+                              issues: [],
+                              trailer: "",
+                              touches: "b.ts",
+                              baseBranch: "",
+                              dependsOn: ["P1", "P1"],
+                              effort: "medium",
+                              inScope: "",
+                              outOfScope: "",
+                              settled: "",
+                              verificationCommand: "",
+                              notes: "",
+                            },
+                          ],
+                        }
+                      : {
+                          repo: "acme/app",
+                          defaultBaseBranch: "main",
+                          summary: "Stacked run",
+                          nonPrItems: [],
+                          prs: [
+                            {
+                              key: "P1",
+                              title: "Base refactor",
+                              summary: "Base change",
+                              issues: [],
+                              trailer: "",
+                              touches: "a.ts",
+                              baseBranch: "main",
+                              dependsOn: [],
+                              effort: "high",
+                              inScope: "",
+                              outOfScope: "",
+                              settled: "",
+                              verificationCommand: "",
+                              notes: "",
+                            },
+                            {
+                              key: "P2",
+                              title: "Stacked feature",
+                              summary: "Builds on P1",
+                              issues: [],
+                              trailer: "",
+                              touches: "b.ts",
+                              baseBranch: "",
+                              dependsOn: ["P1"],
+                              effort: "high",
+                              inScope: "",
+                              outOfScope: "",
+                              settled: "",
+                              verificationCommand: "",
+                              notes: "",
+                            },
+                          ],
+                        },
+                  });
+                  return { threadId: `planner-${turnCounter}`, turnId } satisfies AgentTurn;
+                }
+
+                if (input.title.startsWith("P1: Base refactor")) {
+                  yield* Deferred.succeed(stackP1RunIdDeferred, input.origin.runId);
+                  workspacesByTitle.set(input.title, input.launch?.workspace);
+                  turnOutputs.set(turnId, {
+                    ending: "completed",
+                    detail: "",
+                    reply: "Opened P1",
+                    output: {
+                      status: "opened",
+                      prUrl: p1Url,
+                      // Intentionally wrong agent headBranch: workflow must publish forge's headBranch.
+                      headBranch: "wrong-agent-branch",
+                      baseBranch: "main",
+                      summary: "Opened P1",
+                    },
+                  });
+                  return { threadId: "thread-stack-p1", turnId } satisfies AgentTurn;
+                }
+
+                if (input.title.startsWith("P2: Stacked feature")) {
+                  yield* Deferred.succeed(stackP2RunIdDeferred, input.origin.runId);
+                  workspacesByTitle.set(input.title, input.launch?.workspace);
+                  turnOutputs.set(turnId, {
+                    ending: "completed",
+                    detail: "",
+                    reply: "Opened P2",
+                    output: {
+                      status: "opened",
+                      prUrl: p2Url,
+                      headBranch: "feat/stacked-feature",
+                      baseBranch: "feat/base-refactor",
+                      summary: "Opened P2",
+                    },
+                  });
+                  return { threadId: "thread-stack-p2", turnId } satisfies AgentTurn;
+                }
+
+                if (input.origin.step.startsWith("retarget-")) {
+                  retargetPrompts.push(input.prompt);
+                  const p2 = prs.get(p2Url)!;
+                  p2.baseBranch = "main";
+                  p2.headSha = "bbb3333";
+                  turnOutputs.set(turnId, {
+                    ending: "completed",
+                    detail: "",
+                    reply: "Retargeted P2",
+                    output: { status: "updated", summary: "Retargeted P2 to main" },
+                  });
+                  return { threadId: "thread-stack-p2", turnId } satisfies AgentTurn;
+                }
+
+                if (input.title.startsWith("P1: Will drop")) {
+                  turnOutputs.set(turnId, {
+                    ending: "completed",
+                    detail: "",
+                    reply: "Cannot do P1",
+                    output: { status: "stopped", summary: "Out of scope" },
+                  });
+                  return { threadId: "thread-drop-p1", turnId } satisfies AgentTurn;
+                }
+
+                if (input.title.startsWith("P2: Depends on dropped")) {
+                  workspacesByTitle.set(input.title, input.launch?.workspace);
+                  turnOutputs.set(turnId, {
+                    ending: "completed",
+                    detail: "",
+                    reply: "Opened P2 on main",
+                    output: {
+                      status: "opened",
+                      prUrl: p3Url,
+                      headBranch: "feat/rebased",
+                      baseBranch: "main",
+                      summary: "Opened P2",
+                    },
+                  });
+                  return { threadId: "thread-drop-p2", turnId } satisfies AgentTurn;
+                }
+
+                return { threadId: input.thread ?? "thread-x", turnId } satisfies AgentTurn;
+              }),
+            result: (turn) =>
+              Effect.sync(
+                () =>
+                  turnOutputs.get(turn.turnId) ?? {
+                    ending: "failed",
+                    detail: `unexpected ${turn.turnId}`,
+                    reply: "",
+                  },
+              ),
+            interrupt: () => Effect.succeed("stopped" as const),
+          });
+
+          const fakeForge = WorkflowForge.of({
+            ...unavailable,
+            issues: { ...unavailable.issues, list: () => Effect.succeed([]) },
+            pullRequests: {
+              ...unavailable.pullRequests,
+              list: () => Effect.succeed([]),
+              read: (ref) =>
+                Effect.sync(() => {
+                  const key = "url" in ref ? ref.url : "";
+                  const pr = prs.get(key);
+                  if (pr === undefined) throw new Error(`PR not found: ${key}`);
+                  return {
+                    projectId: ProjectId.make("proj-1"),
+                    host: "github.com",
+                    repository: "acme/app",
+                    number: pr.number,
+                    title: pr.title,
+                    url: pr.url,
+                    state: pr.state,
+                    isDraft: pr.isDraft,
+                    headBranch: pr.headBranch,
+                    baseBranch: pr.baseBranch,
+                    headSha: pr.headSha,
+                    mergeability: "mergeable",
+                    checks: [{ name: "ci", status: "success", description: null, url: null }],
+                  } as unknown as PullRequestDetail;
+                }).pipe(
+                  Effect.tap((detail) =>
+                    noteReference(
+                      pullRequestReferenceOf(
+                        {
+                          projectId: ProjectId.make("proj-1"),
+                          host: "github.com",
+                          repository: "acme/app",
+                          number: detail.number,
+                        },
+                        { url: detail.url, state: detail.state },
+                      ),
+                    ),
+                  ),
+                ),
+              act: (ref, action) =>
+                Effect.sync(() => {
+                  const key = "url" in ref ? ref.url : "";
+                  prActions.push({ url: key, action });
+                  const pr = prs.get(key);
+                  if (!pr) return;
+                  if (action === "draft") pr.isDraft = true;
+                  if (action === "ready") {
+                    pr.isDraft = false;
+                    pr.state = "merged";
+                  }
+                }),
+            },
+          });
+
+          const runtime = yield* WorkflowRuntime.make(
+            Effect.succeed((definitions: ReadonlyArray<WorkflowDefinition>) =>
+              WorkflowEngine.layer(definitions, storeLayer).pipe(
+                Layer.provide(Layer.succeed(WorkflowAgents, fakeAgents)),
+                Layer.provide(Layer.succeed(WorkflowForge, fakeForge)),
+                Layer.provide(
+                  Layer.succeed(
+                    PlaybookService.PlaybookService,
+                    PlaybookService.PlaybookService.of({
+                      prepare: () => Effect.succeed({ prompt: "Follow implement playbook." }),
+                    }),
+                  ),
+                ),
+                Layer.provide(
+                  Layer.succeed(
+                    PrOutcomes.PrOutcomes,
+                    PrOutcomes.PrOutcomes.of({
+                      record: () => Effect.succeed({ ts: "2026-12-01T00:00:00.000Z" }),
+                      readReport: () => Effect.die("unused"),
+                    }),
+                  ),
+                ),
+                Layer.provide(database),
+                Layer.provide(NodeCrypto.layer),
+              ),
+            ),
+            userDir,
+            Effect.succeed(true),
+            BUILT_IN_WORKFLOWS_DIR,
+            { enabled: Effect.succeed(true), changes: Stream.empty },
+          );
+
+          yield* Effect.gen(function* () {
+            const workflows = yield* Workflows.Workflows;
+
+            // Scenario 1: Stacked PRs (P1 -> P2) + force-draft + retarget on P1 merge.
+            const { runId: stackRunId } = yield* workflows.start(
+              "coordinate",
+              { project: "proj-1", request: "SCENARIO_STACKED", concurrency: 2, maxFixRounds: 1 },
+              { idempotencyKey: "coord-stack-1" },
+            );
+            const planQ = yield* waitForAnyQuestion(
+              workflows,
+              (q) => q.runId === stackRunId && q.name === "approve-plan-0",
+            );
+            yield* workflows.answer(stackRunId, planQ.name, { choice: "approve" });
+
+            // Wait until P2 has started (proves P1 verified & published forge headBranch and P2 stacked on it).
+            const p1RunId = yield* Deferred.await(stackP1RunIdDeferred);
+            const p2RunId = yield* Deferred.await(stackP2RunIdDeferred);
+            yield* waitForRunStep(workflows, p1RunId, "wait-checks-0");
+            yield* waitForRunStep(workflows, p2RunId, "wait-checks-0");
+
+            // P1 opened non-draft -> forced back to draft; P2 stacked on forge's feat/base-refactor (not wrong-agent-branch).
+            assert.deepStrictEqual(prActions, [{ url: p1Url, action: "draft" }]);
+            assert.deepStrictEqual(workspacesByTitle.get("P2: Stacked feature"), {
+              type: "worktree",
+              baseRef: "origin/feat/base-refactor",
+              startFromOrigin: true,
+            });
+
+            // Sweep checks -> both reach ready gate; approve P1 first so P1 merges, then sweep P2 so P2 retargets.
+            yield* workflows.sweep;
+            const p1Ready = yield* waitForAnyQuestion(
+              workflows,
+              (q) => q.runId === p1RunId && q.kind === "ready",
+            );
+            yield* workflows.answer(p1RunId, p1Ready.name, { choice: "ready" });
+            yield* waitForRunStep(workflows, p1RunId, "wait-merge-0");
+            yield* workflows.sweep;
+            yield* workflows.waitFor(p1RunId, (r) => r.status === "completed");
+
+            // Now answer P2's initial ready prompt with keep-draft, sweep wait-merge-0 -> next round sees P1 merged and retargets P2 to main!
+            const p2Ready0 = yield* waitForAnyQuestion(
+              workflows,
+              (q) => q.runId === p2RunId && q.kind === "ready",
+            );
+            yield* workflows.answer(p2RunId, p2Ready0.name, { choice: "keep-draft" });
+            yield* waitForRunStep(workflows, p2RunId, "wait-merge-0");
+            // Simulate P2 moving forward so wait-merge-0/wait-checks-1 wakes on sweep after P1 merged.
+            prs.get(p2Url)!.headSha = "bbb2223";
+            yield* workflows.signal(
+              { runId: p2RunId, wait: "wait-merge-0" },
+              { state: "open", checks: "passing", mergeability: "mergeable", url: p2Url },
+              { id: "sig-p2-wake" },
+            );
+            yield* waitForRunStep(workflows, p2RunId, "wait-checks-1");
+            yield* workflows.sweep;
+            yield* waitForRunStep(workflows, p2RunId, "wait-checks-2");
+            assert.equal(retargetPrompts.length, 1);
+            assert.include(retargetPrompts[0]!, "retarget its base branch to main");
+            yield* workflows.sweep;
+
+            const p2Ready2 = yield* waitForAnyQuestion(
+              workflows,
+              (q) => q.runId === p2RunId && q.kind === "ready",
+            );
+            yield* workflows.answer(p2RunId, p2Ready2.name, { choice: "ready" });
+            yield* waitForRunStep(workflows, p2RunId, "wait-merge-2");
+            yield* workflows.sweep;
+            const stackDone = yield* workflows.waitFor(stackRunId, (r) => r.status === "completed");
+            assert.equal(stackDone.status, "completed");
+
+            // Scenario 2: Dropped parent escalation + duplicate dependsOn normalization + missing headSha keep-draft stability.
+            const { runId: dropRunId } = yield* workflows.start(
+              "coordinate",
+              { project: "proj-1", request: "SCENARIO_DROPPED", concurrency: 2, maxFixRounds: 1 },
+              { idempotencyKey: "coord-drop-1" },
+            );
+            const dropPlanQ = yield* waitForAnyQuestion(
+              workflows,
+              (q) => q.runId === dropRunId && q.name === "approve-plan-0",
+            );
+            yield* workflows.answer(dropRunId, dropPlanQ.name, { choice: "approve" });
+
+            const p1Stopped = yield* waitForAnyQuestion(
+              workflows,
+              (q) => q.name === "impl-stopped-0",
+            );
+            yield* workflows.answer(p1Stopped.runId, p1Stopped.name, { choice: "drop" });
+
+            const depDroppedQ = yield* waitForAnyQuestion(
+              workflows,
+              (q) => q.name === "dep-dropped-P1",
+            );
+            yield* workflows.answer(depDroppedQ.runId, depDroppedQ.name, { choice: "rebase" });
+
+            const dropP2RunId = depDroppedQ.runId;
+            yield* waitForRunStep(workflows, dropP2RunId, "wait-checks-0");
+            assert.deepStrictEqual(workspacesByTitle.get("P2: Depends on dropped"), {
+              type: "worktree",
+              baseRef: "origin/main",
+              startFromOrigin: true,
+            });
+            yield* workflows.sweep;
+            const p3Ready = yield* waitForAnyQuestion(
+              workflows,
+              (q) => q.runId === dropP2RunId && q.kind === "ready",
+            );
+            // User picks keep-draft when headSha is undefined -> waking wait-merge-0 must NOT ask ready again!
+            yield* workflows.answer(dropP2RunId, p3Ready.name, { choice: "keep-draft" });
+            yield* waitForRunStep(workflows, dropP2RunId, "wait-merge-0");
+            yield* workflows.signal(
+              { runId: dropP2RunId, wait: "wait-merge-0" },
+              { state: "open", checks: "passing", mergeability: "mergeable", url: p3Url },
+              { id: "sig-p3-wake" },
+            );
+            yield* waitForRunStep(workflows, dropP2RunId, "wait-checks-1");
+            yield* workflows.sweep;
+            yield* waitForRunStep(workflows, dropP2RunId, "wait-merge-1");
+
+            // Merging externally finishes the run.
+            prs.get(p3Url)!.state = "merged";
+            yield* workflows.sweep;
+            const dropDone = yield* workflows.waitFor(dropRunId, (r) => r.status === "completed");
+            assert.equal(dropDone.status, "completed");
+          }).pipe(Effect.provide(Layer.succeedContext(runtime)));
         }),
     );
   },

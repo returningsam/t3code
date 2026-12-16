@@ -103,7 +103,7 @@ const watchSrc = (src: string, nested = false): { close(): void } | undefined =>
 
 const watchedSubdirs = ["src", "workflows"] as const;
 
-// Watch only each workspace package's src, workflows, and package.json, never its node_modules.
+// Watch only each workspace package's src, workflows, package.json, and root index.ts, never its node_modules.
 // A renamed directory root keeps its watch on the old tree: reattach, or wait for the next rename if gone.
 const watchers = packageDirs.flatMap((dir) => {
   const dirWatchers = new Map<string, { close(): void } | undefined>(
@@ -111,7 +111,7 @@ const watchers = packageDirs.flatMap((dir) => {
   );
   return [
     NodeFS.watch(dir, (event, name) => {
-      if (name === "package.json") onChange(NodePath.join(dir, name), event);
+      if (name === "package.json" || name === "index.ts") onChange(NodePath.join(dir, name), event);
       if (name === null || !dirWatchers.has(name) || event !== "rename") return;
       dirWatchers.get(name)?.close();
       const target = NodePath.join(dir, name);

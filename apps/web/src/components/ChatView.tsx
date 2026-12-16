@@ -1,6 +1,6 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { useGT, useMessages, plural, part as gtPart } from "gt-react";
+import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
@@ -3278,7 +3278,12 @@ export default function ChatView(props: ChatViewProps) {
   const openSurfaceInMainView = useOpenSurfaceInMainView(activeThreadRef);
   const sendSideChatStable = useStableCallback(sideChat.open);
   const coordinateOffered = useAtomValue(coordinateOfferedAtom(environmentId));
-  const coordinateAvailable = coordinateOffered && activeProject !== null;
+  const coordinateAvailable =
+    coordinateOffered &&
+    activeProject !== null &&
+    activePendingApproval === null &&
+    pendingUserInputs.length === 0 &&
+    !queuedRunEdit.isEditing;
   const startCoordinate = async (request: string): Promise<string | null> => {
     if (!activeProject) return null;
     const coordinateSettings =
@@ -3309,11 +3314,11 @@ export default function ChatView(props: ChatViewProps) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Could not start Coordinate`,
+          title: m(msg("Could not start Coordinate")),
           description:
             error instanceof Error
               ? error.message
-              : gt`Check that Workflows and Worktree workflow are enabled in Labs settings.`,
+              : m(msg("Check that Workflows and Worktree workflow are enabled in Labs settings.")),
         }),
       );
     }
@@ -3467,6 +3472,7 @@ export default function ChatView(props: ChatViewProps) {
     acknowledgeActiveThreadWoke,
     onSideChat: sideChat.available ? sendSideChatStable : undefined,
     sideChatDisabledReason,
+    coordinateOffered,
     onCoordinate: coordinateAvailable ? startCoordinateStable : undefined,
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,

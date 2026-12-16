@@ -9,11 +9,13 @@ type CoordinateServerConfig = Pick<ServerConfig, "environment" | "settings">;
 /** Whether a machine shows Coordinate settings under Labs -> Worktree workflow. */
 export const coordinateSettingsAvailable = (
   config: CoordinateServerConfig | null | undefined,
-): config is CoordinateServerConfig => config?.settings.worktreeWorkflowEnabled === true;
+): config is CoordinateServerConfig =>
+  config?.environment.capabilities.workflowsStart === true &&
+  config.settings.worktreeWorkflowEnabled === true;
 
 /** Whether the composer offers Coordinate on a machine. */
 const coordinateOffered = (config: CoordinateServerConfig | null | undefined): boolean =>
-  config?.environment.capabilities.workflowsStart === true && coordinateAvailable(config.settings);
+  coordinateSettingsAvailable(config) && coordinateAvailable(config.settings);
 
 /** Whether `environmentId` offers Coordinate and this client may start it there. */
 export const coordinateOfferedAtom = Atom.family((environmentId: EnvironmentId) =>

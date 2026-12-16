@@ -63,11 +63,13 @@ function makeConfig(overrides?: {
 }
 
 describe("coordinate state", () => {
-  it("shows settings whenever worktreeWorkflowEnabled is on and hides them when off", () => {
+  it("shows settings only when worktreeWorkflowEnabled and workflowsStart capability are present", () => {
     expect(coordinateSettingsAvailable(null)).toBe(false);
     expect(coordinateSettingsAvailable(makeConfig({ worktreeWorkflowEnabled: false }))).toBe(false);
     expect(coordinateSettingsAvailable(makeConfig({ workflowsEnabled: false }))).toBe(true);
-    expect(coordinateSettingsAvailable(makeConfig({ workflowsStartCapability: false }))).toBe(true);
+    expect(coordinateSettingsAvailable(makeConfig({ workflowsStartCapability: false }))).toBe(
+      false,
+    );
     expect(coordinateSettingsAvailable(makeConfig())).toBe(true);
   });
 

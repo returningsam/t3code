@@ -31,6 +31,7 @@ import {
   activeCapabilityUsage,
   providerConstraints,
   routedDelegationTarget,
+  withWorkspaceModels,
 } from "../mcp/agentRouting.ts";
 import { OrchestratorCommandRejectedError } from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -83,7 +84,12 @@ function effortOfSelection(
   const options = selection.options;
   if (options === undefined || options.length === 0) return undefined;
   const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
-  const model = provider?.models.find((candidate) => candidate.slug === selection.model);
+  const needle = selection.model.toLowerCase();
+  const model = provider?.models.find(
+    (candidate) =>
+      candidate.slug.toLowerCase() === needle ||
+      candidate.aliases?.some((alias) => alias.toLowerCase() === needle) === true,
+  );
   const reasoningId = effortControl(
     routingModelOptions(model?.capabilities?.optionDescriptors),
   )?.id;
@@ -209,6 +215,7 @@ const make = Effect.gen(function* () {
     return {
       current,
       resolved: resolveProjectSettings(current, projectId, project.value).settings,
+      workspaceRoot: project.value.workspaceRoot,
     };
   });
 
@@ -272,30 +279,53 @@ const make = Effect.gen(function* () {
         });
       }
       const projectId = yield* projectIdOf(input.project);
-      const { current: currentSettings, resolved: defaults } = yield* projectDefaults(projectId);
-      const liveProviders =
-        input.model === undefined || input.routingRole !== undefined
-          ? yield* providers.getProviders
-          : [];
+      const {
+        current: currentSettings,
+        resolved: defaults,
+        workspaceRoot,
+      } = yield* projectDefaults(projectId);
+      const threadId = ThreadId.make(id);
+      const existingShell = yield* threads
+        .getThreadShell(threadId)
+        .pipe(Effect.mapError(failed("Could not read the thread")));
+      const alreadyAccepted = existingShell !== null || (yield* threads.hasReceipt(commandId));
+      const needProviders =
+        existingShell !== null ||
+        input.model === undefined ||
+        input.routingRole !== undefined ||
+        (input.model.options?.length ?? 0) > 0;
+      const scopedProviders = needProviders
+        ? withWorkspaceModels(yield* providers.getProviders, workspaceRoot)
+        : [];
       const now = DateTime.toEpochMillis(yield* DateTime.now);
       let modelSelection: ModelSelection | undefined;
       let routingReport: AgentRoutingReport | undefined;
-      if (input.model !== undefined) {
+      if (existingShell !== null) {
+        modelSelection = existingShell.modelSelection;
+      } else if (input.model !== undefined) {
         modelSelection = {
           instanceId: ProviderInstanceId.make(input.model.instanceId),
           model: input.model.model,
           ...(input.model.options === undefined ? {} : { options: input.model.options }),
         };
-        if (input.routingRole !== undefined && currentSettings.worktreeWorkflowEnabled) {
+        if (
+          !alreadyAccepted &&
+          input.routingRole !== undefined &&
+          currentSettings.worktreeWorkflowEnabled
+        ) {
           routingReport = { role: input.routingRole, reason: "explicit_target" };
         }
-      } else if (input.routingRole !== undefined && currentSettings.worktreeWorkflowEnabled) {
+      } else if (
+        !alreadyAccepted &&
+        input.routingRole !== undefined &&
+        currentSettings.worktreeWorkflowEnabled
+      ) {
         const capable = Option.isSome(providerAdapters)
           ? new Set(yield* providerAdapters.value.list())
           : undefined;
         const routed = routedDelegationTarget(input.routingRole, undefined, {
           settings: currentSettings,
-          providers: liveProviders,
+          providers: scopedProviders,
           parent: undefined,
           projectId,
           now,
@@ -324,7 +354,7 @@ const make = Effect.gen(function* () {
           resolveNewThreadModelSelection({
             defaultSelection: defaults.defaultModelSelection,
             fallbackSelection: defaults.fallbackModelSelection,
-            providers: liveProviders,
+            providers: scopedProviders,
             settings: defaults,
             projectId,
             now,
@@ -335,21 +365,10 @@ const make = Effect.gen(function* () {
           reason: `Project ${input.project} has no default model. Give the agent step a \`model\`.`,
         });
       }
-      const effort = effortOfSelection(modelSelection, liveProviders);
-      const headroom = headroomOfReport(modelSelection, routingReport);
-      const modelUsed: AgentModelUsed = {
-        providerInstanceId: modelSelection.instanceId,
-        model: modelSelection.model,
-        ...(effort === undefined ? {} : { effort }),
-        ...(routingReport === undefined
-          ? {}
-          : { routingRole: routingReport.role, routingReason: routingReport.reason }),
-        ...(headroom === undefined ? {} : { headroom }),
-      };
       const launched = yield* launches
         .launch({
           commandId,
-          threadId: ThreadId.make(id),
+          threadId,
           projectId,
           title: input.title,
           titleRenamed: true,
@@ -371,6 +390,21 @@ const make = Effect.gen(function* () {
           reason: `Thread ${launched.threadId} started without a turn for its first message.`,
         });
       }
+      const replayed = launched.resumed || alreadyAccepted;
+      const effectiveSelection = replayed
+        ? launched.projection.thread.modelSelection
+        : modelSelection;
+      const effort = effortOfSelection(effectiveSelection, scopedProviders);
+      const headroom = replayed ? undefined : headroomOfReport(effectiveSelection, routingReport);
+      const modelUsed: AgentModelUsed = {
+        providerInstanceId: effectiveSelection.instanceId,
+        model: effectiveSelection.model,
+        ...(effort === undefined ? {} : { effort }),
+        ...(replayed || routingReport === undefined
+          ? {}
+          : { routingRole: routingReport.role, routingReason: routingReport.reason }),
+        ...(headroom === undefined ? {} : { headroom }),
+      };
       yield* showIssue(input.issue, launched.threadId);
       return { threadId: launched.threadId, turnId: run.id, model: modelUsed };
     }),

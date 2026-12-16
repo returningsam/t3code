@@ -102,7 +102,7 @@ describe("searchSettings", () => {
     }
   });
 
-  it("finds Agent routing and Coordinate only when an environment has the Labs worktree workflow on", () => {
+  it("finds Agent routing only when an environment has the Labs worktree workflow on", () => {
     for (const enabled of [false, true]) {
       const available = filterAvailableSettingsSearchItems({
         hasCloudPublicConfig: false,
@@ -116,9 +116,28 @@ describe("searchSettings", () => {
       const ids = searchSettings("agent routing", available).map((item) => item.id);
       expect(ids.includes("agent-routing")).toBe(enabled);
       expect(ids.includes("worktree-workflow-tools")).toBe(true);
+    }
+  });
 
+  it("finds Coordinate only when an environment supports workflowsStart with worktree workflow on", () => {
+    for (const [hasCoordinateEnvironment, hasWorktreeWorkflowEnvironment, expected] of [
+      [false, false, false],
+      [true, false, false],
+      [false, true, false],
+      [true, true, true],
+    ] as const) {
+      const available = filterAvailableSettingsSearchItems({
+        hasCloudPublicConfig: false,
+        hasEnvironment: true,
+        hasProviderSettingsEnvironment: true,
+        canManageLocalBackend: false,
+        isWslSettingsRowVisible: false,
+        hasThreadAutoSettlement: false,
+        hasCoordinateEnvironment,
+        hasWorktreeWorkflowEnvironment,
+      });
       const coordinateIds = searchSettings("coordinate", available).map((item) => item.id);
-      expect(coordinateIds.includes("coordinate")).toBe(enabled);
+      expect(coordinateIds.includes("coordinate")).toBe(expected);
       expect(coordinateIds.includes("worktree-workflow-tools")).toBe(true);
     }
   });

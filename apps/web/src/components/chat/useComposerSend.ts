@@ -308,6 +308,8 @@ interface ComposerSendInput {
   readonly onSideChat?: ((message: SideChatMessage | undefined) => Promise<boolean>) | undefined;
   /** Refuses `/side` with this reason and keeps the draft. */
   readonly sideChatDisabledReason: string | null;
+  /** Whether this environment offers the built-in Coordinate workflow. */
+  readonly coordinateOffered?: boolean;
   /** Starts the built-in Coordinate workflow and resolves to its run id, or null on failure. */
   readonly onCoordinate?: ((request: string) => Promise<string | null>) | undefined;
   readonly handleNewThreadInActiveProject: () => void;
@@ -401,6 +403,7 @@ export function useComposerSend(input: ComposerSendInput) {
     acknowledgeActiveThreadWoke,
     onSideChat,
     sideChatDisabledReason,
+    coordinateOffered,
     onCoordinate,
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
@@ -490,17 +493,21 @@ export function useComposerSend(input: ComposerSendInput) {
       ? detachedOverride.sendContext
       : composerRef.current?.getSendContext();
     const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
-    // `/side` and `/coordinate` beat an open question and a plan follow-up, which would send the text to main.
+    // `/side` beats an open question and a plan follow-up, which would send the text to main.
     const sideChatCommand =
       sendCtx && !directAnnotation && !queuedRunEdit.isEditing
         ? parseSideChatCommand(promptAtSend)
         : null;
-    const coordinateCommand =
-      onCoordinate && sendCtx && !directAnnotation && !queuedRunEdit.isEditing
-        ? parseCoordinateCommand(promptAtSend)
-        : null;
     const answeringQuestion =
       Boolean(activePendingUserInput) && sendCtx?.answeringPendingUserInput !== false;
+    const coordinateSigils = {
+      slash: sendCtx?.providerHasCoordinateSlashCommand !== true,
+      skill: sendCtx?.providerHasCoordinateSkill !== true,
+    };
+    const coordinateCommand =
+      onCoordinate && sendCtx && !directAnnotation && !queuedRunEdit.isEditing && !answeringQuestion
+        ? parseCoordinateCommand(promptAtSend, coordinateSigils)
+        : null;
     const startsSideChat =
       onSideChat !== undefined && sideChatCommand !== null && sideChatDisabledReason === null;
     const startsCoordinate = coordinateCommand !== null;
@@ -593,7 +600,30 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return;
     }
-    if (onCoordinate && coordinateCommand) {
+    if (onCoordinate && coordinateCommand && sendCtx) {
+      const hasNonPromptContent =
+        (!detachedOverride &&
+          (draftHasNonPromptContent(composerDraftTarget) ||
+            countPreparingComposerImages(composerTargetKey(composerDraftTarget)) > 0)) ||
+        sendCtx.images.length > 0 ||
+        sendCtx.files.length > 0 ||
+        sendCtx.terminalContexts.length > 0 ||
+        sendCtx.previewAnnotations.length > 0 ||
+        sendCtx.reviewComments.length > 0 ||
+        sendCtx.threadContexts.length > 0 ||
+        sendCtx.environmentContexts.length > 0;
+      if (hasNonPromptContent) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: m(msg("Coordinate accepts text only")),
+            description: m(
+              msg("Remove attached images, files, or context items, then send again."),
+            ),
+          }),
+        );
+        return;
+      }
       if (coordinateCommand.request.length === 0) {
         toastManager.add(
           stackedThreadToast({
@@ -630,15 +660,26 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       const runId = started.value;
       if (runId === null) return;
-      clearComposerDraftContent(composerDraftTarget);
-      if (currentRouteThreadKeyRef.current === routeThreadKey) {
-        promptRef.current = "";
-        composerRef.current?.resetCursorState();
+      if (!detachedOverride && !sendCtx.answeringPendingUserInput) {
+        const currentDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+        const draftStillMatches =
+          currentDraft?.prompt === promptAtSend &&
+          !draftHasNonPromptContent(composerDraftTarget) &&
+          countPreparingComposerImages(composerTargetKey(composerDraftTarget)) === 0;
+        if (draftStillMatches) {
+          setComposerDraftPrompt(composerDraftTarget, "");
+          if (currentRouteThreadKeyRef.current === routeThreadKey) {
+            promptRef.current = "";
+            composerRef.current?.resetCursorState();
+          }
+        }
       }
-      void navigate({
-        to: "/workflows",
-        search: { env: environmentId, run: runId },
-      });
+      if (currentRouteThreadKeyRef.current === routeThreadKey) {
+        void navigate({
+          to: "/workflows",
+          search: { env: environmentId, run: runId },
+        });
+      }
       return;
     }
     const heldForImages = directAnnotation ? null : holdComposerSend(composerDraftTarget);
@@ -915,6 +956,24 @@ export function useComposerSend(input: ComposerSendInput) {
             title: m(msg("Queued message not updated")),
             description: m(
               msg("A queued message can't move to a side chat. Remove /side or /btw to save it."),
+            ),
+          }),
+        );
+        return;
+      }
+      if (
+        !directAnnotation &&
+        coordinateOffered &&
+        parseCoordinateCommand(promptAtSend, coordinateSigils)
+      ) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: m(msg("Queued message not updated")),
+            description: m(
+              msg(
+                "A queued message can't start Coordinate. Remove /coordinate or $coordinate to save it.",
+              ),
             ),
           }),
         );

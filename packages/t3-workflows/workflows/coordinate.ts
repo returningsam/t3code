@@ -63,6 +63,11 @@ const CoordinatePayload = Schema.Struct({
   baseBranch: Schema.optional(Schema.String),
 });
 
+const PrDependencyEdge = Schema.Struct({
+  key: Schema.String,
+  dependsOn: Schema.Array(Schema.String),
+});
+
 const CoordinatePrPayload = Schema.Struct({
   parentRunId: Schema.String,
   project: Schema.String,
@@ -71,6 +76,7 @@ const CoordinatePrPayload = Schema.Struct({
   concurrency: Schema.Number,
   maxFixRounds: Schema.Number,
   pr: PlannedPr,
+  planDependencies: Schema.optional(Schema.Array(PrDependencyEdge)),
 });
 
 const PrState = Schema.Struct({
@@ -263,8 +269,19 @@ function nonNegativeInt(value: number | undefined): number | undefined {
   return Math.max(0, Math.floor(value));
 }
 
+const DepStateEntry = Schema.Struct({
+  key: Schema.String,
+  state: Schema.NullOr(PrState),
+});
+
+const PR_KEY_PATTERN = /^[A-Za-z0-9._-]{1,32}$/;
+
+function normalizeBranchName(raw: string): string {
+  return raw.trim().replace(/^origin\//, "");
+}
+
 function isRateLimitReason(reason: string): boolean {
-  return /usage floor|rate.?limit|quota|limit/i.test(reason);
+  return /usage floor|rate[- ]?limit|quota/i.test(reason);
 }
 
 function escapeTableCell(value: string): string {
@@ -296,23 +313,65 @@ function routingRoleForEffort(
   }
 }
 
-function validatePlan(plan: CoordinatePlan): string | null {
+function normalizeAndValidatePlan(
+  plan: CoordinatePlan,
+  baseBranchOverride: string | undefined,
+):
+  | { readonly ok: true; readonly plan: CoordinatePlan }
+  | { readonly ok: false; readonly error: string } {
   if (plan.prs.length === 0) {
-    return "The plan contains zero PRs. Produce at least one PR, or explain why nothing can be changed in a PR.";
+    return {
+      ok: false,
+      error:
+        "The plan contains zero PRs. Produce at least one PR, or explain why nothing can be changed in a PR.",
+    };
   }
+  const normalizedDefaultBase = baseBranchOverride
+    ? normalizeBranchName(baseBranchOverride)
+    : normalizeBranchName(plan.defaultBaseBranch);
+  if (!normalizedDefaultBase) {
+    return { ok: false, error: "defaultBaseBranch must be a non-empty branch name." };
+  }
+  const normalizedPrs: Array<PlannedPr> = [];
   const byKey = new Map<string, PlannedPr>();
   for (const pr of plan.prs) {
     const key = pr.key.trim();
-    if (!key) return "Every planned PR must have a non-empty key such as P1 or P2.";
-    if (byKey.has(key))
-      return `Duplicate PR key "${key}". Every planned PR must have a unique key.`;
-    byKey.set(key, pr);
+    if (!PR_KEY_PATTERN.test(key)) {
+      return {
+        ok: false,
+        error: `Invalid PR key "${pr.key}". Use 1 to 32 letters, digits, dots, dashes, or underscores such as P1 or P2.`,
+      };
+    }
+    if (byKey.has(key)) {
+      return {
+        ok: false,
+        error: `Duplicate PR key "${key}". Every planned PR must have a unique key.`,
+      };
+    }
+    const seenDeps = new Set<string>();
+    const normalizedDeps: Array<string> = [];
+    for (const rawDep of pr.dependsOn) {
+      const dep = rawDep.trim();
+      if (!dep || seenDeps.has(dep)) continue;
+      seenDeps.add(dep);
+      normalizedDeps.push(dep);
+    }
+    const normalizedPr: PlannedPr = {
+      ...pr,
+      key,
+      baseBranch: normalizeBranchName(pr.baseBranch),
+      dependsOn: normalizedDeps,
+    };
+    byKey.set(key, normalizedPr);
+    normalizedPrs.push(normalizedPr);
   }
-  for (const pr of plan.prs) {
+  for (const pr of normalizedPrs) {
     for (const dep of pr.dependsOn) {
-      if (dep === pr.key) return `PR ${pr.key} cannot depend on itself.`;
+      if (dep === pr.key) {
+        return { ok: false, error: `PR ${pr.key} cannot depend on itself.` };
+      }
       if (!byKey.has(dep)) {
-        return `PR ${pr.key} depends on unknown PR key "${dep}".`;
+        return { ok: false, error: `PR ${pr.key} depends on unknown PR key "${dep}".` };
       }
     }
   }
@@ -331,11 +390,39 @@ function validatePlan(plan: CoordinatePlan): string | null {
     visited.add(key);
     return null;
   };
-  for (const pr of plan.prs) {
+  for (const pr of normalizedPrs) {
     const cycle = visit(pr.key, []);
-    if (cycle !== null) return cycle;
+    if (cycle !== null) return { ok: false, error: cycle };
   }
-  return null;
+  return {
+    ok: true,
+    plan: {
+      ...plan,
+      repo: plan.repo.trim(),
+      defaultBaseBranch: normalizedDefaultBase,
+      prs: normalizedPrs,
+    },
+  };
+}
+
+function ancestorsOf(
+  key: string,
+  edges: ReadonlyArray<typeof PrDependencyEdge.Type>,
+): ReadonlySet<string> {
+  const map = new Map<string, ReadonlyArray<string>>(
+    edges.map((edge) => [edge.key, edge.dependsOn]),
+  );
+  const visited = new Set<string>();
+  const stack = [...(map.get(key) ?? [])];
+  while (stack.length > 0) {
+    const next = stack.pop()!;
+    if (visited.has(next)) continue;
+    visited.add(next);
+    for (const parent of map.get(next) ?? []) {
+      if (!visited.has(parent)) stack.push(parent);
+    }
+  }
+  return visited;
 }
 
 function formatPlanMarkdown(
@@ -513,7 +600,8 @@ function buildPrBrief(input: {
   lines.push(
     "",
     "Coordinated workflow rules:",
-    "- Open the PR as a DRAFT (`--draft`). Never mark the PR ready for review and never merge it; Coordinate asks the user before marking ready.",
+    "- Open the PR as a DRAFT (`draft: true` on `pull_request_create`, or `--draft` on `gh pr create`). Never mark the PR ready for review and never merge it; Coordinate asks the user before marking ready.",
+    "- While waiting for delegated subagents (implementer or reviewers) to finish, end your turn without calling `t3_submit_output`, then continue when they report back.",
     "- Never commit `.t3/`, `t3.json` changes you were not asked to make, or any playbook or T3 state files.",
     "- Never post issue comments, edit or close issues, or move GitHub project boards.",
     "- Do not take screenshots; screenshots are out of scope for this workflow.",
@@ -612,6 +700,7 @@ function buildFixRoundBrief(input: {
   lines.push(
     "",
     'Run verification, commit a new commit (never amend or force-push), push to your branch, and call `t3_submit_output` with `{ status: "updated", summary }`.',
+    "While waiting on any delegated subagent, end your turn without calling `t3_submit_output` and continue when it reports.",
     'If resolving this requires a product, scope, or branching decision, or the failure is unrelated to this PR, submit `{ status: "question", question: { title, context, recommendation, choices, links }, summary }` instead.',
   );
   return lines.join("\n");
@@ -672,7 +761,7 @@ const coordinatePr = workflow(
       if (end.outcome !== "cancelled") return;
       const entry = store.entry(prStateKey(payload.parentRunId, payload.pr.key), PrState);
       const current = yield* entry.get;
-      if (Option.isNone(current) || current.value.status === "pending") {
+      if (Option.isSome(current) && current.value.status === "pending") {
         const dropped: PrState = {
           status: "dropped",
           baseBranch: payload.pr.baseBranch || payload.defaultBaseBranch,
@@ -720,6 +809,7 @@ const coordinatePr = workflow(
       | undefined;
     let prUrl: string | undefined;
     let fixRoundsUsed = 0;
+    const metricPrKey = clipName(`${payload.parentRunId.slice(0, 8)}:${pr.key}`);
 
     const recordPrOutcome = (
       stepName: string,
@@ -737,7 +827,7 @@ const coordinatePr = workflow(
           .record({
             type: "pr_outcome",
             ...opt("repo", clipName(payload.repo)),
-            ...opt("pr_key", clipName(pr.key)),
+            ...opt("pr_key", metricPrKey),
             ...opt("pr_thread_id", clipName(prThread?.threadId)),
             ...opt("pr_url", prUrl === undefined ? undefined : prUrl.slice(0, 2048)),
             ...opt("provider", clipName(prProvider)),
@@ -758,7 +848,7 @@ const coordinatePr = workflow(
           .pipe(Effect.asVoid),
       );
 
-    let startBase = pr.baseBranch.trim() || payload.defaultBaseBranch;
+    let startBase = normalizeBranchName(pr.baseBranch) || payload.defaultBaseBranch;
     let stackedOnParent:
       | {
           readonly key: string;
@@ -768,68 +858,113 @@ const coordinatePr = workflow(
         }
       | undefined;
 
-    for (const depKey of pr.dependsOn) {
-      for (let depCheck = 0; ; depCheck++) {
-        const depState = yield* step(
-          `dep-read-${depKey}-${depCheck}`,
-          { returns: Schema.NullOr(PrState) },
-          store
-            .entry(prStateKey(payload.parentRunId, depKey), PrState)
-            .get.pipe(Effect.map(Option.getOrNull)),
+    if (pr.dependsOn.length > 0) {
+      const planEdges = payload.planDependencies ?? [];
+      const ignoredDeps = new Set<string>();
+      for (let depRound = 0; ; depRound++) {
+        const activeDepKeys = pr.dependsOn.filter((depKey) => !ignoredDeps.has(depKey));
+        if (activeDepKeys.length === 0) {
+          startBase = normalizeBranchName(pr.baseBranch) || payload.defaultBaseBranch;
+          stackedOnParent = undefined;
+          break;
+        }
+        const depEntries = yield* step(
+          `dep-read-${depRound}`,
+          { returns: Schema.Array(DepStateEntry) },
+          Effect.forEach(activeDepKeys, (depKey) =>
+            store
+              .entry(prStateKey(payload.parentRunId, depKey), PrState)
+              .get.pipe(Effect.map((state) => ({ key: depKey, state: Option.getOrNull(state) }))),
+          ),
         );
-        if (depState?.status === "opened") {
-          if (depState.headBranch) {
-            startBase = depState.headBranch;
-            stackedOnParent = {
-              key: depKey,
-              headBranch: depState.headBranch,
-              baseBranch: depState.baseBranch ?? payload.defaultBaseBranch,
-              prUrl: depState.prUrl,
-            };
-          }
-          break;
-        }
-        if (depState?.status === "merged") {
-          startBase = depState.baseBranch ?? payload.defaultBaseBranch;
-          break;
-        }
-        if (depState?.status === "dropped") {
-          const decision = yield* ask(`dep-dropped-${depKey}`, {
+
+        const droppedDep = depEntries.find((entry) => entry.state?.status === "dropped");
+        if (droppedDep !== undefined) {
+          const decision = yield* ask(`dep-dropped-${droppedDep.key}`, {
             kind: "escalation",
-            title: `${pr.key}: Dependency ${depKey} was dropped`,
+            title: `${pr.key}: Dependency ${droppedDep.key} was dropped`,
             data: {
               body: [
                 `**PR:** ${pr.key}: ${pr.title}`,
-                `**Blocked dependency:** ${depKey}`,
+                `**Blocked dependency:** ${droppedDep.key}`,
                 `**Default base:** \`${payload.defaultBaseBranch}\``,
                 "",
-                `${depKey} was dropped before ${pr.key} started. Choose whether to start ${pr.key} from \`${payload.defaultBaseBranch}\` instead, or drop ${pr.key}.`,
+                `${droppedDep.key} was dropped before ${pr.key} started. Choose whether to continue ${pr.key} without ${droppedDep.key}, or drop ${pr.key}.`,
               ].join("\n"),
             },
             ...(issueLinks.length === 0 ? {} : { links: issueLinks }),
             choices: [
               {
                 value: "rebase",
-                description: `Start ${pr.key} from ${payload.defaultBaseBranch}`,
+                description: `Continue ${pr.key} without ${droppedDep.key}`,
               },
               { value: "drop", description: `Drop ${pr.key}` },
             ],
           });
           if (Option.isNone(decision) || decision.value.choice === "drop") {
-            yield* publishState(`publish-dep-dropped-${depKey}`, {
+            yield* publishState(`publish-dep-dropped-${droppedDep.key}`, {
               status: "dropped",
               baseBranch: startBase,
             });
-            yield* recordPrOutcome(`record-dep-dropped-${depKey}`, "dropped");
-            return yield* stop(`Dependency ${depKey} was dropped`);
+            yield* recordPrOutcome(`record-dep-dropped-${droppedDep.key}`, "dropped");
+            return yield* stop(`Dependency ${droppedDep.key} was dropped`);
           }
-          startBase = payload.defaultBaseBranch;
+          ignoredDeps.add(droppedDep.key);
+          continue;
+        }
+
+        const pendingDep = depEntries.find(
+          (entry) => entry.state === null || entry.state.status === "pending",
+        );
+        if (pendingDep !== undefined) {
+          yield* wait(`dep-wait-${pendingDep.key}-${depRound}`, {
+            returns: PrState,
+            channel: prChannel(payload.parentRunId, pendingDep.key),
+            timeout: "2 hours",
+          });
+          continue;
+        }
+
+        const openDeps = depEntries.filter((entry) => entry.state?.status === "opened");
+        const openTips = openDeps.filter(
+          (candidate) =>
+            !openDeps.some(
+              (other) =>
+                other.key !== candidate.key && ancestorsOf(other.key, planEdges).has(candidate.key),
+            ),
+        );
+
+        if (openTips.length === 0) {
+          startBase = normalizeBranchName(pr.baseBranch) || payload.defaultBaseBranch;
+          stackedOnParent = undefined;
           break;
         }
-        yield* wait(`dep-wait-${depKey}-${depCheck}`, {
+        if (openTips.length === 1) {
+          const tip = openTips[0]!;
+          const tipHead = tip.state?.headBranch?.trim() ?? "";
+          if (tipHead !== "") {
+            startBase = tipHead;
+            stackedOnParent = {
+              key: tip.key,
+              headBranch: tipHead,
+              baseBranch: tip.state?.baseBranch ?? payload.defaultBaseBranch,
+              prUrl: tip.state?.prUrl,
+            };
+            break;
+          }
+          yield* wait(`dep-merge-wait-${tip.key}-${depRound}`, {
+            returns: PrState,
+            channel: prChannel(payload.parentRunId, tip.key),
+            timeout: "2 hours",
+          });
+          continue;
+        }
+        // Multiple unrelated open dependencies: wait until only one open stack tip remains.
+        const waitTip = openTips[0]!;
+        yield* wait(`dep-merge-wait-${waitTip.key}-${depRound}`, {
           returns: PrState,
-          channel: prChannel(payload.parentRunId, depKey),
-          timeout: "10 minutes",
+          channel: prChannel(payload.parentRunId, waitTip.key),
+          timeout: "2 hours",
         });
       }
     }
@@ -850,6 +985,7 @@ const coordinatePr = workflow(
     });
 
     let questionRound = 0;
+    let verifyFailures = 0;
     let nextBrief = initialBrief;
     let openedHeadBranch = "";
     let openedBaseBranch = startBase;
@@ -872,13 +1008,15 @@ const coordinatePr = workflow(
               },
               brief: nextBrief,
               returns: PrTurnOutcome,
-              timeout: "2 hours",
+              quiet: "45 minutes",
+              timeout: "4 hours",
             })
           : agent.try(`implement-${attempt}`, {
               thread: prThread,
               brief: nextBrief,
               returns: PrTurnOutcome,
-              timeout: "2 hours",
+              quiet: "45 minutes",
+              timeout: "4 hours",
             }),
       );
 
@@ -899,7 +1037,7 @@ const coordinatePr = workflow(
             .record({
               type: "dispatch",
               ...opt("repo", clipName(payload.repo)),
-              ...opt("pr_key", clipName(pr.key)),
+              ...opt("pr_key", metricPrKey),
               ...opt("pr_thread_id", clipName(turn.thread?.threadId)),
               coordinator_provider: "workflow",
               ...opt("chosen_provider", clipName(prProvider)),
@@ -1030,9 +1168,106 @@ const coordinatePr = workflow(
         continue;
       }
 
-      prUrl = turn.value.prUrl.trim();
-      openedHeadBranch = turn.value.headBranch.trim();
-      openedBaseBranch = turn.value.baseBranch.trim() || startBase;
+      const candidateUrl = turn.value.prUrl.trim();
+      const verified = yield* step.try(
+        `verify-pr-${attempt}`,
+        { returns: LivePrDetail },
+        pullRequests
+          .read({ project: payload.project, url: candidateUrl })
+          .pipe(Effect.map(summarizeLivePr)),
+      );
+      const verifiedHead = verified.outcome === "done" ? verified.value.headBranch.trim() : "";
+      if (verified.outcome === "failed" || verifiedHead === "") {
+        const verifyReason =
+          verified.outcome === "failed"
+            ? verified.reason
+            : "The pull request returned by the forge has no head branch.";
+        verifyFailures += 1;
+        if (verifyFailures <= 2) {
+          nextBrief = `Could not verify pull request "${candidateUrl}" on the forge: ${verifyReason}\n\nCheck that the draft PR exists and is pushed, then call \`t3_submit_output\` with the verified \`prUrl\`, \`headBranch\`, and \`baseBranch\`.`;
+          continue;
+        }
+        const decision = yield* ask(`verify-pr-failed-${attempt}`, {
+          kind: "escalation",
+          title: `${pr.key}: Could not verify opened PR`,
+          data: {
+            body: [
+              `**PR:** ${pr.key}: ${pr.title}`,
+              `**Reported URL:** ${candidateUrl || "(empty)"}`,
+              "",
+              `**Forge error:** ${verifyReason}`,
+            ].join("\n"),
+          },
+          ...(issueLinks.length === 0 ? {} : { links: issueLinks }),
+          choices: [
+            { value: "retry", description: "Ask the PR thread to fix and re-submit the PR URL" },
+            { value: "drop", description: "Drop this PR" },
+          ],
+        });
+        if (Option.isNone(decision) || decision.value.choice === "drop") {
+          yield* publishState(`publish-verify-drop-${attempt}`, {
+            status: "dropped",
+            baseBranch: startBase,
+          });
+          yield* recordPrOutcome(`record-verify-drop-${attempt}`, "dropped");
+          return yield* stop(`Could not verify opened PR: ${verifyReason}`);
+        }
+        verifyFailures = 0;
+        const note = decision.value.reason?.trim();
+        nextBrief = [
+          `Could not verify pull request "${candidateUrl}" on the forge: ${verifyReason}`,
+          ...(note ? ["", `User guidance:\n${note}`] : []),
+          "",
+          "Verify the PR exists, push any missing commits, and call `t3_submit_output` with the correct `prUrl`, `headBranch`, and `baseBranch`.",
+        ].join("\n");
+        continue;
+      }
+
+      const verifiedDetail = verified.value;
+      const canonicalUrl = verifiedDetail.url.trim() || candidateUrl;
+      if (verifiedDetail.state === "open" && !verifiedDetail.isDraft) {
+        const converted = yield* step.try(
+          `ensure-draft-${attempt}`,
+          { returns: Schema.Void },
+          pullRequests.act({ project: payload.project, url: canonicalUrl }, "draft"),
+        );
+        if (converted.outcome === "failed") {
+          const decision = yield* ask(`ensure-draft-failed-${attempt}`, {
+            kind: "escalation",
+            title: `${pr.key}: PR #${verifiedDetail.number} opened ready and could not be converted to draft`,
+            data: {
+              body: [
+                `**PR:** ${pr.key}: ${verifiedDetail.title}`,
+                `**Pull request:** ${canonicalUrl}`,
+                "",
+                `Coordinate tried to convert PR #${verifiedDetail.number} back to draft so it stays gated on your approval, but the forge call failed: ${converted.reason}`,
+              ].join("\n"),
+            },
+            links: validLinks([
+              { label: `PR #${verifiedDetail.number}`, url: canonicalUrl },
+              ...issueLinks,
+            ]),
+            choices: [
+              { value: "continue", description: "Keep following this PR as-is" },
+              { value: "drop", description: "Stop following this PR" },
+            ],
+          });
+          if (Option.isNone(decision) || decision.value.choice === "drop") {
+            yield* publishState(`publish-draft-drop-${attempt}`, {
+              status: "dropped",
+              prUrl: canonicalUrl,
+              headBranch: verifiedHead,
+              baseBranch: verifiedDetail.baseBranch.trim() || startBase,
+            });
+            yield* recordPrOutcome(`record-draft-drop-${attempt}`, "dropped");
+            return yield* stop(`Could not convert PR to draft: ${converted.reason}`);
+          }
+        }
+      }
+
+      prUrl = canonicalUrl;
+      openedHeadBranch = verifiedHead;
+      openedBaseBranch = verifiedDetail.baseBranch.trim() || startBase;
       openedSummary = turn.value.summary.trim();
       openedReview = turn.value.review;
       break;
@@ -1073,7 +1308,9 @@ const coordinatePr = workflow(
 
     const prRef = { project: payload.project, url: activePrUrl };
     let retargeted = false;
+    let parentClosedEscalated = false;
     let lastReadyAskedSha: string | null = null;
+    let lastEscalatedRedKey: string | null = null;
     let followUpCounter = 0;
 
     const runFollowUp = Effect.fn(function* (label: string, initialFollowUpBrief: string) {
@@ -1087,7 +1324,8 @@ const coordinatePr = workflow(
             thread: activePrThread,
             brief,
             returns: PrFollowUpOutcome,
-            timeout: "2 hours",
+            quiet: "45 minutes",
+            timeout: "4 hours",
           }),
         );
         if (turn.outcome === "failed") {
@@ -1246,9 +1484,25 @@ const coordinatePr = workflow(
             .entry(prStateKey(payload.parentRunId, stackedOnParent.key), PrState)
             .get.pipe(Effect.map(Option.getOrNull)),
         );
-        if (parentState?.status === "merged") {
+        const liveParentResult =
+          parentState?.status !== "merged" && stackedOnParent.prUrl !== undefined
+            ? yield* step.try(
+                `read-parent-pr-${round}`,
+                { returns: LivePrDetail },
+                pullRequests
+                  .read({ project: payload.project, url: stackedOnParent.prUrl })
+                  .pipe(Effect.map(summarizeLivePr)),
+              )
+            : undefined;
+        const liveParent =
+          liveParentResult?.outcome === "done" ? liveParentResult.value : undefined;
+        const parentMerged = parentState?.status === "merged" || liveParent?.state === "merged";
+        const parentClosedWithoutMerge =
+          !parentMerged && (liveParent?.state === "closed" || parentState?.status === "dropped");
+        if (parentMerged) {
           retargeted = true;
-          const targetBase = parentState.baseBranch ?? stackedOnParent.baseBranch;
+          const targetBase =
+            liveParent?.baseBranch.trim() || parentState?.baseBranch || stackedOnParent.baseBranch;
           if (
             detail.baseBranch === stackedOnParent.headBranch ||
             detail.mergeability === "conflicting"
@@ -1272,11 +1526,83 @@ const coordinatePr = workflow(
               return yield* stop("Stopped following PR during parent retarget");
             }
             lastReadyAskedSha = null;
+            lastEscalatedRedKey = null;
             continue;
+          }
+        } else if (parentClosedWithoutMerge && !parentClosedEscalated) {
+          const parentLinks = validLinks([
+            { label: `PR #${detail.number}`, url: activePrUrl },
+            ...(stackedOnParent.prUrl
+              ? [{ label: `${stackedOnParent.key} PR`, url: stackedOnParent.prUrl }]
+              : []),
+            ...issueLinks,
+          ]);
+          const parentDecision = yield* ask(`parent-closed-${round}`, {
+            kind: "escalation",
+            title: `${pr.key}: Parent PR ${stackedOnParent.key} closed without merging`,
+            data: {
+              body: [
+                `**PR:** ${pr.key}: ${detail.title}`,
+                `**Pull request:** ${activePrUrl}`,
+                `**Stacked on:** ${stackedOnParent.key} (\`${stackedOnParent.headBranch}\`)`,
+                `**Default base:** \`${payload.defaultBaseBranch}\``,
+                "",
+                `Parent PR ${stackedOnParent.key} closed without merging. Choose whether to retarget ${pr.key} onto \`${payload.defaultBaseBranch}\`, keep waiting, or stop following ${pr.key}.`,
+              ].join("\n"),
+            },
+            ...(parentLinks.length === 0 ? {} : { links: parentLinks }),
+            choices: [
+              {
+                value: "retarget",
+                description: `Retarget ${pr.key} onto ${payload.defaultBaseBranch}`,
+              },
+              { value: "keep-waiting", description: "Keep watching without retargeting" },
+              { value: "drop", description: "Stop following this PR" },
+            ],
+          });
+          if (Option.isSome(parentDecision)) {
+            if (parentDecision.value.choice === "drop") {
+              yield* recordPrOutcome(`record-parent-closed-drop-${round}`, "dropped");
+              yield* publishState(`publish-parent-closed-drop-${round}`, {
+                status: "dropped",
+                prUrl: activePrUrl,
+                headBranch: detail.headBranch,
+                baseBranch: detail.baseBranch,
+              });
+              return yield* stop("Stopped following PR after parent closed without merging");
+            }
+            if (parentDecision.value.choice === "retarget") {
+              retargeted = true;
+              const targetBase = payload.defaultBaseBranch;
+              const retargetResult = yield* runFollowUp(
+                `parent-closed-retarget-${round}`,
+                [
+                  `Parent PR ${stackedOnParent.key} closed without merging.`,
+                  `Retarget PR #${detail.number} (${activePrUrl}) onto ${targetBase}, fetch origin/${targetBase}, update the branch so it cleanly applies against ${targetBase} without rewriting committed history, run verification, push, and call \`t3_submit_output\` with \`{ status: "updated", summary }\`.`,
+                ].join("\n"),
+              );
+              if (retargetResult === "dropped") {
+                yield* recordPrOutcome(`record-parent-closed-drop-${round}`, "dropped");
+                yield* publishState(`publish-parent-closed-drop-${round}`, {
+                  status: "dropped",
+                  prUrl: activePrUrl,
+                  headBranch: detail.headBranch,
+                  baseBranch: detail.baseBranch,
+                });
+                return yield* stop("Stopped following PR during parent-closed retarget");
+              }
+              lastReadyAskedSha = null;
+              lastEscalatedRedKey = null;
+              continue;
+            }
+            parentClosedEscalated = true;
           }
         }
       }
 
+      const prDedupKey =
+        detail.headSha ??
+        `no-sha:${detail.checksStatus}:${detail.mergeability}:${detail.baseBranch}`;
       const needsFix = detail.checksStatus === "failing" || detail.mergeability === "conflicting";
       if (needsFix) {
         if (fixRoundsUsed < payload.maxFixRounds) {
@@ -1309,98 +1635,107 @@ const coordinatePr = workflow(
           }
           yield* recordPrOutcome(`record-fix-${round}`, "fix_round");
           lastReadyAskedSha = null;
+          lastEscalatedRedKey = null;
           continue;
         }
 
-        const prLinks = validLinks([
-          { label: `PR #${detail.number}`, url: activePrUrl },
-          ...issueLinks,
-        ]);
-        const escalation = yield* ask(`fix-limit-${round}`, {
-          kind: "escalation",
-          title: `${pr.key}: PR #${detail.number} still needs fixes after ${fixRoundsUsed} fix round${fixRoundsUsed === 1 ? "" : "s"}`,
-          data: {
-            body: [
-              `**PR:** ${pr.key}: ${detail.title}`,
-              `**Pull request:** ${activePrUrl}`,
-              `**Branches:** \`${detail.headBranch}\` -> \`${detail.baseBranch}\``,
-              `**Mergeability:** ${detail.mergeability}`,
-              `**Checks:** ${detail.checksStatus}`,
-              `**Automatic fix rounds used:** ${fixRoundsUsed} of ${payload.maxFixRounds}`,
-              ...(detail.failingChecks.length > 0
-                ? [
-                    "",
-                    "**Failing checks:**",
-                    ...detail.failingChecks.map(
-                      (check) =>
-                        `- ${check.name} (${check.status})${check.description ? `: ${check.description}` : ""}`,
-                    ),
-                  ]
-                : []),
-            ].join("\n"),
-          },
-          ...(prLinks.length === 0 ? {} : { links: prLinks }),
-          choices: [
-            {
-              value: "fix-again",
-              description: "Run one extra fix round (optional notes in Reason)",
+        if (lastEscalatedRedKey !== prDedupKey) {
+          const prLinks = validLinks([
+            { label: `PR #${detail.number}`, url: activePrUrl },
+            ...issueLinks,
+          ]);
+          const escalation = yield* ask(`fix-limit-${round}`, {
+            kind: "escalation",
+            title: `${pr.key}: PR #${detail.number} still needs fixes after ${fixRoundsUsed} fix round${fixRoundsUsed === 1 ? "" : "s"}`,
+            data: {
+              body: [
+                `**PR:** ${pr.key}: ${detail.title}`,
+                `**Pull request:** ${activePrUrl}`,
+                `**Branches:** \`${detail.headBranch}\` -> \`${detail.baseBranch}\``,
+                ...(detail.headSha ? [`**Commit:** \`${detail.headSha.slice(0, 7)}\``] : []),
+                `**Mergeability:** ${detail.mergeability}`,
+                `**Checks:** ${detail.checksStatus}`,
+                `**Automatic fix rounds used:** ${fixRoundsUsed} of ${payload.maxFixRounds}`,
+                ...(detail.failingChecks.length > 0
+                  ? [
+                      "",
+                      "**Failing checks:**",
+                      ...detail.failingChecks.map(
+                        (check) =>
+                          `- ${check.name} (${check.status})${check.description ? `: ${check.description}` : ""}`,
+                      ),
+                    ]
+                  : []),
+              ].join("\n"),
             },
-            { value: "keep-waiting", description: "Keep watching without starting a fix round" },
-            { value: "drop", description: "Stop following this PR" },
-          ],
-        });
-        if (Option.isSome(escalation)) {
-          if (escalation.value.choice === "drop") {
-            yield* recordPrOutcome(`record-limit-drop-${round}`, "dropped");
-            yield* publishState(`publish-limit-drop-${round}`, {
-              status: "dropped",
-              prUrl: activePrUrl,
-              headBranch: detail.headBranch,
-              baseBranch: detail.baseBranch,
-            });
-            return yield* stop("Stopped following PR after fix round limit");
-          }
-          if (escalation.value.choice === "fix-again") {
-            if (!detail.isDraft) {
-              yield* step.try(
-                `draft-before-extra-fix-${round}`,
-                { returns: Schema.Void },
-                pullRequests.act(prRef, "draft"),
-              );
-            }
-            fixRoundsUsed += 1;
-            const extraResult = yield* runFollowUp(
-              `extra-fix-${round}`,
-              buildFixRoundBrief({
-                pr,
-                prUrl: activePrUrl,
-                detail,
-                fixRound: fixRoundsUsed,
-                userNotes: escalation.value.reason,
-              }),
-            );
-            if (extraResult === "dropped") {
-              yield* recordPrOutcome(`record-extra-fix-drop-${round}`, "dropped");
-              yield* publishState(`publish-extra-fix-drop-${round}`, {
+            ...(prLinks.length === 0 ? {} : { links: prLinks }),
+            choices: [
+              {
+                value: "fix-again",
+                description: "Run one extra fix round (optional notes in Reason)",
+              },
+              { value: "keep-waiting", description: "Keep watching without starting a fix round" },
+              { value: "drop", description: "Stop following this PR" },
+            ],
+          });
+          if (Option.isSome(escalation)) {
+            if (escalation.value.choice === "drop") {
+              yield* recordPrOutcome(`record-limit-drop-${round}`, "dropped");
+              yield* publishState(`publish-limit-drop-${round}`, {
                 status: "dropped",
                 prUrl: activePrUrl,
                 headBranch: detail.headBranch,
                 baseBranch: detail.baseBranch,
               });
-              return yield* stop("Stopped following PR during extra fix round");
+              return yield* stop("Stopped following PR after fix round limit");
             }
-            yield* recordPrOutcome(`record-extra-fix-${round}`, "fix_round");
-            lastReadyAskedSha = null;
-            continue;
+            if (escalation.value.choice === "keep-waiting") {
+              lastEscalatedRedKey = prDedupKey;
+            }
+            if (escalation.value.choice === "fix-again") {
+              if (!detail.isDraft) {
+                yield* step.try(
+                  `draft-before-extra-fix-${round}`,
+                  { returns: Schema.Void },
+                  pullRequests.act(prRef, "draft"),
+                );
+              }
+              fixRoundsUsed += 1;
+              const extraResult = yield* runFollowUp(
+                `extra-fix-${round}`,
+                buildFixRoundBrief({
+                  pr,
+                  prUrl: activePrUrl,
+                  detail,
+                  fixRound: fixRoundsUsed,
+                  userNotes: escalation.value.reason,
+                }),
+              );
+              if (extraResult === "dropped") {
+                yield* recordPrOutcome(`record-extra-fix-drop-${round}`, "dropped");
+                yield* publishState(`publish-extra-fix-drop-${round}`, {
+                  status: "dropped",
+                  prUrl: activePrUrl,
+                  headBranch: detail.headBranch,
+                  baseBranch: detail.baseBranch,
+                });
+                return yield* stop("Stopped following PR during extra fix round");
+              }
+              yield* recordPrOutcome(`record-extra-fix-${round}`, "fix_round");
+              lastReadyAskedSha = null;
+              lastEscalatedRedKey = null;
+              continue;
+            }
           }
         }
+      } else {
+        lastEscalatedRedKey = null;
       }
 
       const checksClear = detail.checksStatus === "passing" || detail.checksStatus === "none";
       const noConflict = detail.mergeability !== "conflicting";
-      const shaKey = detail.headSha ?? `round-${round}`;
-      if (checksClear && noConflict && detail.isDraft && lastReadyAskedSha !== shaKey) {
-        lastReadyAskedSha = shaKey;
+      if (checksClear && noConflict && detail.isDraft && lastReadyAskedSha !== prDedupKey) {
+        lastReadyAskedSha = prDedupKey;
         const prLinks = validLinks([
           { label: `PR #${detail.number}`, url: activePrUrl },
           ...issueLinks,
@@ -1413,6 +1748,7 @@ const coordinatePr = workflow(
               `**PR:** ${pr.key}: ${detail.title}`,
               `**Pull request:** ${activePrUrl}`,
               `**Branches:** \`${detail.headBranch}\` -> \`${detail.baseBranch}\``,
+              ...(detail.headSha ? [`**Commit:** \`${detail.headSha.slice(0, 7)}\``] : []),
               `**Checks:** ${detail.checksStatus}`,
               `**Mergeability:** ${detail.mergeability}`,
               ...(openedSummary ? ["", `**Summary:** ${openedSummary}`] : []),
@@ -1432,11 +1768,67 @@ const coordinatePr = workflow(
         });
         if (Option.isSome(readyAnswer)) {
           if (readyAnswer.value.choice === "ready") {
-            yield* step.try(
+            const recheck = yield* step.try(
+              `recheck-ready-${round}`,
+              { returns: LivePrDetail },
+              pullRequests.read(prRef).pipe(Effect.map(summarizeLivePr)),
+            );
+            const stillReadyToMark =
+              recheck.outcome === "done" &&
+              recheck.value.state === "open" &&
+              recheck.value.isDraft &&
+              recheck.value.headSha === detail.headSha &&
+              (recheck.value.checksStatus === "passing" || recheck.value.checksStatus === "none") &&
+              recheck.value.mergeability !== "conflicting";
+            if (!stillReadyToMark) {
+              lastReadyAskedSha = null;
+              skipNextChecksWait = true;
+              continue;
+            }
+            const markReady = yield* step.try(
               `mark-ready-${round}`,
               { returns: Schema.Void },
               pullRequests.act(prRef, "ready"),
             );
+            if (markReady.outcome === "failed") {
+              lastReadyAskedSha = null;
+              const retryDecision = yield* ask(`mark-ready-failed-${round}`, {
+                kind: "escalation",
+                title: `${pr.key}: Could not mark PR #${detail.number} ready`,
+                data: {
+                  body: [
+                    `**PR:** ${pr.key}: ${detail.title}`,
+                    `**Pull request:** ${activePrUrl}`,
+                    "",
+                    `**Forge error:** ${markReady.reason}`,
+                  ].join("\n"),
+                },
+                ...(prLinks.length === 0 ? {} : { links: prLinks }),
+                choices: [
+                  { value: "retry", description: "Try marking ready again" },
+                  { value: "keep-draft", description: "Keep as draft for now" },
+                  { value: "drop", description: "Stop following this PR" },
+                ],
+              });
+              if (Option.isSome(retryDecision)) {
+                if (retryDecision.value.choice === "drop") {
+                  yield* recordPrOutcome(`record-mark-ready-drop-${round}`, "dropped");
+                  yield* publishState(`publish-mark-ready-drop-${round}`, {
+                    status: "dropped",
+                    prUrl: activePrUrl,
+                    headBranch: detail.headBranch,
+                    baseBranch: detail.baseBranch,
+                  });
+                  return yield* stop(`Could not mark PR ready: ${markReady.reason}`);
+                }
+                if (retryDecision.value.choice === "keep-draft") {
+                  lastReadyAskedSha = prDedupKey;
+                } else {
+                  skipNextChecksWait = true;
+                  continue;
+                }
+              }
+            }
           } else if (readyAnswer.value.choice === "feedback") {
             const feedbackResult = yield* runFollowUp(
               `feedback-${round}`,
@@ -1474,7 +1866,7 @@ const coordinatePr = workflow(
 
       const mergeStanding = yield* pullRequests.wait(`wait-merge-${round}`, prRef, {
         until: "merged",
-        timeout: "30 minutes",
+        timeout: stackedOnParent !== undefined && !retargeted ? "30 minutes" : "4 hours",
       });
       if (Option.isSome(mergeStanding) && mergeStanding.value.state !== "open") {
         skipNextChecksWait = true;
@@ -1551,10 +1943,13 @@ workflow(
       }),
     );
 
+    const baseBranchOverride = payload.baseBranch
+      ? normalizeBranchName(payload.baseBranch) || undefined
+      : undefined;
     const repoContext = loadedContext.outcome === "done" ? loadedContext.value : undefined;
     const initialPlannerBrief = buildPlannerBrief({
       request,
-      baseBranchOverride: payload.baseBranch?.trim() || undefined,
+      baseBranchOverride,
       context: repoContext,
     });
 
@@ -1584,22 +1979,20 @@ workflow(
             });
 
       plannerThread = planned.thread;
-      let plan = planned.value;
-
-      const problem = validatePlan(plan);
-      if (problem !== null) {
+      let checked = normalizeAndValidatePlan(planned.value, baseBranchOverride);
+      if (!checked.ok) {
         const repaired = yield* agent(`plan-repair-${planRound}`, {
           thread: plannerThread,
-          brief: `Your plan failed validation: ${problem}\n\nFix the plan and call \`t3_submit_output\`.`,
+          brief: `Your plan failed validation: ${checked.error}\n\nFix the plan and call \`t3_submit_output\`.`,
           returns: CoordinatePlan,
           timeout: "15 minutes",
         });
-        plan = repaired.value;
-        const stillInvalid = validatePlan(plan);
-        if (stillInvalid !== null) {
-          return yield* stop(`Invalid coordinate plan: ${stillInvalid}`);
+        checked = normalizeAndValidatePlan(repaired.value, baseBranchOverride);
+        if (!checked.ok) {
+          return yield* stop(`Invalid coordinate plan: ${checked.error}`);
         }
       }
+      const plan = checked.plan;
 
       const planLinks = validLinks(
         plan.prs.flatMap((pr) => pr.issues.map((url) => ({ label: `${pr.key} issue`, url }))),
@@ -1649,6 +2042,7 @@ workflow(
       ),
     );
 
+    const planDependencies = plan.prs.map((pr) => ({ key: pr.key, dependsOn: pr.dependsOn }));
     const results = yield* Effect.forEach(
       plan.prs,
       (pr) =>
@@ -1663,6 +2057,7 @@ workflow(
             concurrency,
             maxFixRounds,
             pr,
+            planDependencies,
           },
           { key: `${run.id}/${pr.key}` },
         ),

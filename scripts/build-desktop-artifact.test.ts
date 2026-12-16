@@ -68,6 +68,7 @@ const makeLinuxCliArchiveFixture = Effect.fn("test.makeLinuxCliArchiveFixture")(
   const members = [
     `${input.stem}/t3`,
     `${input.stem}/client/index.html`,
+    `${input.stem}/workflows/coordinate.ts`,
     `${input.stem}/node_modules/node-pty/package.json`,
     `${input.stem}/node_modules/node-pty/build/Release/pty.node`,
     ...(input.extraMembers ?? []),
@@ -1072,20 +1073,94 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         const stagedDir = path.join(root, "staged");
         yield* fs.makeDirectory(sourceDir, { recursive: true });
         yield* fs.makeDirectory(stagedDir, { recursive: true });
-        yield* fs.writeFileString(path.join(sourceDir, "coordinate.ts"), "export {};\n");
-        yield* fs.writeFileString(path.join(sourceDir, "triage.ts"), "export {};\n");
-        yield* fs.writeFileString(path.join(sourceDir, "README.md"), "# docs\n");
-        yield* fs.writeFileString(path.join(stagedDir, "coordinate.ts"), "export {};\n");
 
-        const missingError = yield* Effect.flip(
+        // Empty source directory must fail instead of succeeding silently.
+        const emptyError = yield* Effect.flip(
           validateBundledBuiltInWorkflows(sourceDir, stagedDir),
         );
-        assert.instanceOf(missingError, BundledBuiltInWorkflowsMissingError);
-        assert.deepStrictEqual(missingError.missingFiles, ["triage.ts"]);
+        assert.instanceOf(emptyError, BundledBuiltInWorkflowsMissingError);
 
-        yield* fs.writeFileString(path.join(stagedDir, "triage.ts"), "export {};\n");
+        yield* fs.writeFileString(path.join(sourceDir, "coordinate.ts"), "export const v = 1;\n");
+        yield* fs.writeFileString(path.join(sourceDir, "triage.mts"), "export const v = 2;\n");
+        yield* fs.writeFileString(path.join(sourceDir, "types.d.ts"), "export type X = number;\n");
+        yield* fs.writeFileString(path.join(sourceDir, "README.md"), "# docs\n");
+        yield* fs.writeFileString(path.join(stagedDir, "coordinate.ts"), "export const v = 0;\n");
+
+        const missingAndStaleError = yield* Effect.flip(
+          validateBundledBuiltInWorkflows(sourceDir, stagedDir),
+        );
+        assert.instanceOf(missingAndStaleError, BundledBuiltInWorkflowsMissingError);
+        assert.deepStrictEqual(missingAndStaleError.missingFiles, [
+          "coordinate.ts (stale)",
+          "triage.mts",
+        ]);
+
+        // Matching bytes pass; non-file staged entries fail.
+        yield* fs.writeFileString(path.join(stagedDir, "coordinate.ts"), "export const v = 1;\n");
+        yield* fs.makeDirectory(path.join(stagedDir, "triage.mts"), { recursive: true });
+        const nonFileError = yield* Effect.flip(
+          validateBundledBuiltInWorkflows(sourceDir, stagedDir),
+        );
+        assert.instanceOf(nonFileError, BundledBuiltInWorkflowsMissingError);
+        assert.deepStrictEqual(nonFileError.missingFiles, ["triage.mts (not a file)"]);
+
+        yield* fs.remove(path.join(stagedDir, "triage.mts"), { recursive: true });
+        yield* fs.writeFileString(path.join(stagedDir, "triage.mts"), "export const v = 2;\n");
         yield* validateBundledBuiltInWorkflows(sourceDir, stagedDir);
       }),
     ),
+  );
+
+  it.effect("verifies packed Windows server.asar contains bundled built-in workflows", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const missingFixture = yield* makeWindowsPayloadFixture({ copyUnpackedNatives: true });
+        const sourceDir = path.join(
+          path.dirname(missingFixture.sourceDir),
+          "builtin-workflows-src",
+        );
+        yield* fs.makeDirectory(sourceDir, { recursive: true });
+        yield* fs.writeFileString(path.join(sourceDir, "coordinate.ts"), "export {};\n");
+
+        const missingInAsar = yield* Effect.flip(
+          validateWindowsPackagedPayload({
+            stageDistDir: missingFixture.stageDistDir,
+            appExecutableName: missingFixture.appExecutableName,
+            targetArch: "x64",
+            appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
+            builtInWorkflowsSourceDir: sourceDir,
+          }),
+        );
+        assert.instanceOf(missingInAsar, BundledBuiltInWorkflowsMissingError);
+        assert.deepStrictEqual(missingInAsar.missingFiles, [
+          "apps/server/dist/workflows/coordinate.ts",
+        ]);
+
+        // Use a fresh fixture path so @electron/asar does not return a cached header from the first archive.
+        const presentFixture = yield* makeWindowsPayloadFixture({ copyUnpackedNatives: true });
+        yield* fs.makeDirectory(path.join(presentFixture.sourceDir, "apps/server/dist/workflows"), {
+          recursive: true,
+        });
+        yield* fs.writeFileString(
+          path.join(presentFixture.sourceDir, "apps/server/dist/workflows/coordinate.ts"),
+          "export {};\n",
+        );
+        yield* packWindowsServerAsar({
+          sourceDir: presentFixture.sourceDir,
+          asarPath: path.join(presentFixture.packagedAppDir, "resources", "server.asar"),
+          arch: "x64",
+        });
+
+        yield* validateWindowsPackagedPayload({
+          stageDistDir: presentFixture.stageDistDir,
+          appExecutableName: presentFixture.appExecutableName,
+          targetArch: "x64",
+          appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
+          builtInWorkflowsSourceDir: sourceDir,
+        });
+      }),
+    ).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 });

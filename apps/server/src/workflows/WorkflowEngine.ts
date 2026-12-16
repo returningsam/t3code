@@ -1666,13 +1666,15 @@ const layerStepIntegrations = Layer.effectContext(
           onSome: (service) =>
             WorkflowPlaybooks.of({
               prepare: plainStep((playbook) =>
-                service
-                  .prepare({ playbook })
-                  .pipe(
-                    Effect.mapError(
-                      (cause) => new WorkflowPlaybooksError({ reason: cause.message, cause }),
-                    ),
+                service.prepare({ playbook }).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new WorkflowPlaybooksError({
+                        reason: "Could not prepare playbook",
+                        cause,
+                      }),
                   ),
+                ),
               ),
             }),
         }),
@@ -1685,13 +1687,15 @@ const layerStepIntegrations = Layer.effectContext(
           onSome: (service) =>
             WorkflowPrOutcomes.of({
               record: plainStep((event) =>
-                service
-                  .record(event)
-                  .pipe(
-                    Effect.mapError(
-                      (cause) => new WorkflowPrOutcomesError({ reason: cause.message, cause }),
-                    ),
+                service.record(event).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new WorkflowPrOutcomesError({
+                        reason: "Could not record PR outcome",
+                        cause,
+                      }),
                   ),
+                ),
               ),
             }),
         }),

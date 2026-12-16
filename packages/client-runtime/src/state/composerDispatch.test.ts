@@ -81,5 +81,19 @@ it("treats only the commands the composer runs itself as local", () => {
   expect(composerRunsDraftLocally({ ...all, holdsOnlyText: false, text: "/side why?" })).toBe(true);
   expect(
     composerRunsDraftLocally({ ...all, holdsOnlyText: false, text: "/coordinate fix #12" }),
+  ).toBe(false);
+  expect(
+    composerRunsDraftLocally({
+      ...all,
+      coordinate: { slash: true, skill: false },
+      text: "/coordinate fix #12",
+    }),
   ).toBe(true);
+  expect(
+    composerRunsDraftLocally({
+      ...all,
+      coordinate: { slash: true, skill: false },
+      text: "$coordinate fix #12",
+    }),
+  ).toBe(false);
 });

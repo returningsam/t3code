@@ -643,7 +643,7 @@ export const prOutcomes = {
         Effect.mapError(
           (cause) =>
             new WorkflowPrOutcomesError({
-              reason: `Invalid PR outcome event: ${String(cause)}`,
+              reason: "Invalid PR outcome event",
               cause,
             }),
         ),

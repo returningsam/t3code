@@ -80,7 +80,8 @@ export function useComposerMenuItems({
   sideChatAvailable,
   sideChatDisabledReason,
   freshSessionAvailable,
-  coordinateAvailable,
+  coordinateSlashAvailable,
+  coordinateSkillAvailable,
   compactSlashCommandAvailable,
   selectedProvider,
   selectedProviderSkills,
@@ -101,7 +102,8 @@ export function useComposerMenuItems({
   readonly sideChatAvailable: boolean;
   readonly sideChatDisabledReason: string | null;
   readonly freshSessionAvailable: boolean;
-  readonly coordinateAvailable: boolean;
+  readonly coordinateSlashAvailable: boolean;
+  readonly coordinateSkillAvailable: boolean;
   readonly compactSlashCommandAvailable: boolean;
   readonly selectedProvider: ProviderDriverKind;
   readonly selectedProviderSkills: ServerProvider["skills"];
@@ -349,7 +351,7 @@ export function useComposerMenuItems({
               },
             ] as const)
           : []),
-        ...(coordinateAvailable
+        ...(coordinateSlashAvailable
           ? ([
               {
                 id: "slash:coordinate",
@@ -412,7 +414,7 @@ export function useComposerMenuItems({
       const coordinateSkillItems: ReadonlyArray<
         Extract<ComposerCommandItem, { type: "slash-command" }>
       > =
-        coordinateAvailable &&
+        coordinateSkillAvailable &&
         composerTrigger.rangeStart === 0 &&
         skillQuery !== "" &&
         "coordinate".startsWith(skillQuery)

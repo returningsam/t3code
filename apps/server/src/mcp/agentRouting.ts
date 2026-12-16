@@ -24,6 +24,20 @@ import {
   sortUsageWindows,
 } from "@t3tools/shared/usageLimits";
 
+export function withWorkspaceModels(
+  providers: ReadonlyArray<ServerProvider>,
+  cwd: string | undefined,
+): ReadonlyArray<ServerProvider> {
+  return cwd === undefined
+    ? providers
+    : providers.map((provider) => {
+        const models = provider.workspaceSnapshots?.find(
+          (snapshot) => snapshot.cwd === cwd,
+        )?.models;
+        return models === undefined ? provider : { ...provider, models };
+      });
+}
+
 export function activeCapabilityUsage(
   provider: ServerProvider,
   now: number,
