@@ -40,3 +40,15 @@ An agent can delegate by role instead of naming a model. T3 Code then picks the 
 - When the agent names a provider or model itself, its choice wins over the role.
 - Routing looks at usage only while [agents can see usage limits](./usage.md#agent-visible-usage-limits). Otherwise it stays on the parent thread's provider when the role lists it, and takes the role's first choice when it doesn't.
 - Roles route only on the machine the parent thread runs on. To delegate to a linked machine, the agent names the provider and model.
+
+## Implement a change
+
+Implement is a skill built into T3 Code. It takes an issue or a change you describe to an open pull request. The agent makes the change in the thread's worktree, runs independent reviews as subagents, and applies the findings it confirms. Then it pushes the branch and opens the pull request. It never merges.
+
+Start it in a new thread that runs in a worktree. Pick **Implement** from the `/` or `$` menu in the composer. It adds a line that links the playbook. Describe the change or paste an issue link after it, then send. In the project's main checkout, the agent stops and asks before editing anything.
+
+**Settings → Threads → Implement** controls it for each machine:
+
+- **Offer Implement** adds it to the composer menus. It is on by default. When Implement is missing from the menus, check this setting on the thread's machine.
+- **Reviewers** sets how many reviews run, from one to five. An automatic reviewer gets its model from the routing roles above. To pin a reviewer, pick a provider and model for it.
+- **Playbook** holds the instructions the agent follows. Your edited copy is saved in the machine's T3 Code settings, never in the repository. Reset it to go back to the built-in text.
