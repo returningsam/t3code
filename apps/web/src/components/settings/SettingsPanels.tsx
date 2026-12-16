@@ -73,8 +73,6 @@ import { scopedIdleCompaction } from "./scopedSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
 import { SnoozePresetsRow, sameSnoozePresets } from "./SnoozePresetsSettings";
-import { AgentRoutingSettings } from "./AgentRoutingSettings";
-import { ImplementSettings } from "./ImplementSettings";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { managedTelemetryOffMessage, usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import {
@@ -2073,9 +2071,6 @@ export function ThreadsSettingsPanel() {
           }
         />
       </SettingsSection>
-
-      {!isProjectScope && hasServerTargets ? <AgentRoutingSettings /> : null}
-      {!isProjectScope && hasServerTargets ? <ImplementSettings /> : null}
 
       {hasServerTargets ? (
         <SettingsSection id="auto-settle" title={gt`Auto-settle`}>

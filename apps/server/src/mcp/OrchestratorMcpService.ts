@@ -1837,6 +1837,19 @@ const make = Effect.gen(function* () {
     };
   });
 
+  /** While the Labs worktree workflow is off, `delegate_task` behaves as if `routingRole` were absent. */
+  const withRoutingRoleGate = Effect.fn("OrchestratorMcpService.withRoutingRoleGate")(function* (
+    input: OrchestratorMcpDelegateTaskInput,
+  ) {
+    if (input.routingRole === undefined) return input;
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+    );
+    if (settings.worktreeWorkflowEnabled) return input;
+    const { routingRole: _ignored, ...rest } = input;
+    return rest;
+  });
+
   /** Background agents miss foreground-only health probes; re-probe once before refusing. */
   const assertTargetEnabledForProject = (
     parent: Pick<OrchestrationV2ThreadProjection, "thread">,
@@ -3069,7 +3082,7 @@ const make = Effect.gen(function* () {
         input.search?.normalize("NFD").toLowerCase().split(/\s+/).filter(Boolean) ?? [];
       const capabilitiesNow = yield* Clock.currentTimeMillis;
       const routing =
-        input.routingRole === undefined
+        input.routingRole === undefined || !settings.worktreeWorkflowEnabled
           ? undefined
           : routingChoice(
               input.routingRole,
@@ -3159,7 +3172,8 @@ const make = Effect.gen(function* () {
         },
       };
     }),
-    delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
+    delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, raw) {
+      const input = yield* withRoutingRoleGate(raw);
       const title = firstLineTitle(input.title);
       const environmentId =
         input.target === undefined

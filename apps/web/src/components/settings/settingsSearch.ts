@@ -66,6 +66,7 @@ export interface SettingsSearchItem {
   /** Shown only where the Labs MCP gateway is on. */
   readonly mcpGatewayOnly?: boolean;
   readonly playbooksOnly?: boolean;
+  readonly worktreeWorkflowOnly?: boolean;
   readonly cloudOnly?: boolean;
   readonly environmentOnly?: boolean;
   readonly providerSettingsOnly?: boolean;
@@ -100,6 +101,7 @@ export interface SettingsSearchAvailability {
   readonly hasSecretProvidersEnvironment?: boolean;
   readonly hasMcpGatewayEnvironment?: boolean;
   readonly hasPlaybooksEnvironment?: boolean;
+  readonly hasWorktreeWorkflowEnvironment?: boolean;
 }
 
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
@@ -545,26 +547,29 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "agent-routing",
     title: msg("Agent routing"),
-    to: "/settings/threads",
+    to: "/settings/labs",
     searchTerms: [msg("delegate subagent role provider model effort usage limits headroom")],
     environmentOnly: true,
+    worktreeWorkflowOnly: true,
     scope: "environment-defaults",
   },
   {
     id: "agent-routing-floors",
     title: msg("Routing usage floors"),
-    to: "/settings/threads",
+    to: "/settings/labs",
     searchTerms: [msg("delegate subagent hard sticky floor gap tie usage limits headroom")],
     environmentOnly: true,
+    worktreeWorkflowOnly: true,
     scope: "environment-defaults",
   },
   {
     id: "implement",
     title: msg("Implement"),
-    to: "/settings/threads",
+    to: "/settings/labs",
     searchTerms: [msg("playbook skill pull request review reviewers worktree instructions")],
     environmentOnly: true,
     playbooksOnly: true,
+    worktreeWorkflowOnly: true,
     scope: "environment-defaults",
   },
   {
@@ -647,6 +652,17 @@ const SETTINGS_SEARCH_ITEMS = [
     targetId: "workflows-beta",
     scope: "environment-defaults",
     searchTerms: [msg("workflow history retention delete old skipped runs webhook")],
+  },
+  {
+    id: "worktree-workflow-tools",
+    title: msg("Worktree workflow tools"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg(
+        "wt worktree workflow agent routing roles delegate implement review container layout pr outcomes",
+      ),
+    ],
   },
   {
     id: "prompt-suggestions-beta",
@@ -1821,7 +1837,8 @@ export function filterAvailableSettingsSearchItems(
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
       (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true) &&
-      (!item.playbooksOnly || availability.hasPlaybooksEnvironment === true),
+      (!item.playbooksOnly || availability.hasPlaybooksEnvironment === true) &&
+      (!item.worktreeWorkflowOnly || availability.hasWorktreeWorkflowEnvironment === true),
   );
 }
 

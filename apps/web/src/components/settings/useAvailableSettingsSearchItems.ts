@@ -35,6 +35,14 @@ export function useHasMcpGatewayEnvironment() {
   );
 }
 
+/** Any environment with the Labs worktree workflow on; gates its settings and search entries. */
+function useHasWorktreeWorkflowEnvironment() {
+  const { environments } = useEnvironments();
+  return environments.some(
+    (environment) => environment.serverConfig?.settings.worktreeWorkflowEnabled === true,
+  );
+}
+
 export function useAvailableSettingsSearchItems() {
   const { environments } = useEnvironments();
   // Explicit booleans keep flags out of the filter cache so environment updates do not rebuild the list.
@@ -74,6 +82,7 @@ export function useAvailableSettingsSearchItems() {
     ) === true;
   const hasSecretProvidersEnvironment = useHasSecretProvidersEnvironment();
   const hasMcpGatewayEnvironment = useHasMcpGatewayEnvironment();
+  const hasWorktreeWorkflowEnvironment = useHasWorktreeWorkflowEnvironment();
   const hasThreadAutoSettlement =
     getThreadAutoSettlementSearchAvailability(environments).eligibleEnvironmentIds.length > 0;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -111,5 +120,6 @@ export function useAvailableSettingsSearchItems() {
     hasSecretProvidersEnvironment,
     hasMcpGatewayEnvironment,
     hasPlaybooksEnvironment,
+    hasWorktreeWorkflowEnvironment,
   });
 }
