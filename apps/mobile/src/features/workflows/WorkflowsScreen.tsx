@@ -81,8 +81,22 @@ export function WorkflowChip(props: { readonly name: string }) {
   );
 }
 
+/** Marks a workflow that comes with T3 Code. */
+function BuiltInBadge() {
+  const gt = useGT();
+  return (
+    <View className="h-5 items-center justify-center rounded-md bg-subtle-strong px-1.5">
+      <Text className="font-t3-medium text-3xs text-foreground-secondary">
+        {gt({ context: "badge on a workflow that comes with T3 Code" })`Built-in`}
+      </Text>
+    </View>
+  );
+}
+
 function RunRow(props: {
   readonly node: WorkflowRunNode;
+  /** Its workflow comes with T3 Code. */
+  readonly builtIn: boolean;
   readonly onOpen: () => void;
   /** Null when the run has no subject, or one this device cannot open. */
   readonly onOpenSubject: (() => void) | null;
@@ -99,9 +113,11 @@ function RunRow(props: {
     >
       <View className="flex-row items-center gap-2">
         <WorkflowChip name={run.workflow} />
-        <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
+        <Text className="min-w-0 shrink text-xs text-foreground-muted" numberOfLines={1}>
           {run.workflow}
         </Text>
+        {props.builtIn ? <BuiltInBadge /> : null}
+        <View className="flex-1" />
         <Text className={cn("font-t3-medium text-xs", WORKFLOW_TONE_CLASS[state.tone])}>
           {state.word}
         </Text>
@@ -164,6 +180,9 @@ function EnvironmentRuns(props: {
     kind === null
       ? inTab
       : inTab.filter((node) => workflowRunAsksKind(snapshot.workflows, node, kind));
+  const builtIn = new Set(
+    snapshot.workflows.filter((workflow) => workflow.builtIn).map(({ name }) => name),
+  );
   return (
     <View>
       {props.label === null ? null : (
@@ -180,6 +199,7 @@ function EnvironmentRuns(props: {
           <RunRow
             key={node.run.runId}
             node={node}
+            builtIn={builtIn.has(node.run.workflow)}
             onOpenSubject={node.run.subject === undefined ? null : subjectOpener(node.run.subject)}
             onOpen={() =>
               navigation.navigate("WorkflowRun", {
