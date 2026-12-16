@@ -5754,6 +5754,26 @@
       }
     ]
   ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " métrique de PR enregistrée"],
+        "other": [["count"], " métriques de PR enregistrées"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative d'enregistrement de ", ["count"], " métrique de PR"],
+        "other": ["Tentative d'enregistrement de ", ["count"], " métriques de PR"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",

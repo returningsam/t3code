@@ -1346,6 +1346,26 @@
       }
     ]
   ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Registrou ", ["count"], " métrica de PR"],
+        "other": ["Registrou ", ["count"], " métricas de PR"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou registrar ", ["count"], " métrica de PR"],
+        "other": ["Tentou registrar ", ["count"], " métricas de PR"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -17434,6 +17454,7 @@
   "a3bcedcc70a86ee9": "Uso: custo",
   "b8816b28178657f0": "Uso: tokens",
   "933f40af3b5876b3": "Uso: limites",
+  "20591a40d9f48e1e": "Uso: resultados de PR",
   "2d83bb4eaf928741": "Uso: período: últimas 24h",
   "186789c94ac9930b": "Uso: período: 7 dias",
   "c84b603e23d52495": "Uso: período: 30 dias",
@@ -22169,6 +22190,21 @@
   "b11af3f3da3d494e": "Os totais são parciais enquanto os ambientes selecionados são verificados.",
   "8062808b87ce6032": "Preços dos modelos",
   "cf5409d12fc3f53b": "Todos os provedores",
+  "5110aba608865e85": "Atribuições",
+  "224040d0d0ca79d3": "Revisões executadas",
+  "8002fb467f0aa272": "Resultados por modelo",
+  "de2a1036734d0a0c": "Resultados de PR por provedor, modelo e esforço",
+  "eaf0c95ca2552f17": "Esforço",
+  "957f336e59850b94": "PRs",
+  "2ba2989ea137f39a": "Abertos",
+  "45e613cbf7eb948c": "Interrompidos",
+  "4dcff1b5209a6f60": "Descartados",
+  "f7c20c8ff20b3ccb": "Média de rodadas de correção",
+  "2f8a110d3e8fdc3b": "Nenhum evento de PR neste período.",
+  "4dae7e054f5e2965": "Achados da revisão",
+  "ef5bf63b5c929b90": "Achados da revisão por família de modelos, modelo e foco",
+  "6039bab92091a8c9": "Família",
+  "c6a0f91590ef11f5": "Foco",
   "624edfb10567d447": "Preços não carregados",
   "2614b8d802282577": "Acesso somente leitura",
   "2ffd304d8c1d42b1": "Informe o ID de um modelo.",
@@ -22236,6 +22272,7 @@
   "bb73dd0d9c91a45a": "Atualize o servidor para mapear modelos",
   "00933e00ea3ba26b": "Não foi possível salvar. Tente novamente.",
   "99a4c3e88fad5453": "Limites",
+  "eb3de15a12a6846f": "Resultados de PR",
   "d62deebbf56a21aa": "Últimas 24 h",
   "31d67745f32ff01e": "7 dias",
   "034099202926ab1d": "30 dias",
@@ -22317,6 +22354,49 @@
   "faddd2cd3785f761": "Nada aguarda você.",
   "42db5ac20ca78625": "Nenhuma pergunta corresponde ao filtro.",
   "9df234c85ea4dd13": "Execuções",
+  "435bbd372fd835a6": "Propostos",
+  "9a6712f830b49d1e": "Bloqueantes",
+  "a94b36d7da2c4d9d": "Vale corrigir",
+  "2658694e4e3791d5": "Rejeitados",
+  "8400e986c8597ead": "Precisão",
+  "cea4ec77b8f5800d": "Únicos",
+  "e301dc1306e32e44": "Nenhuma revisão neste período.",
+  "184cc3a9dcfcbee3": [
+    "Nas revisões mistas com três revisores, ",
+    ["share"],
+    " dos achados confirmados vieram só de uma família diferente da do implementador (",
+    ["unique"],
+    " de ",
+    ["confirmed"],
+    ")."
+  ],
+  "9b1b4e40f3a72f0a": [
+    "As revisões com modelos locais recorreram a uma alternativa em ",
+    ["share"],
+    " das execuções (",
+    ["fallbacks"],
+    " de ",
+    ["runs"],
+    ")."
+  ],
+  "05ca049054aeb614": "Roteamento",
+  "703b563db7f0b5cb": "Atribuições por provedor e motivo de roteamento",
+  "e861546c2df47d46": "Motivo",
+  "f9dbf1c83b4039c4": "Média de cota restante",
+  "da10110a8298f03b": "Limites de taxa",
+  "639e7512aec237b0": "Nenhuma atribuição neste período.",
+  "69f1b4cfbca1229a": "Alternativas do ambiente",
+  "10a04d1f73f27ae7": "Alternativa",
+  "3100b1f6aa3322f2": "Nenhum resultado de PR foi registrado neste período.",
+  "aa73c678f82687aa": [
+    "Os agentes os registram com a ferramenta ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "record_pr_outcome"
+    },
+    " ao atribuir, revisar e entregar pull requests."
+  ],
   "cf89c8609f7d9be1": "Perguntas",
   "ddb4eff81475fcdd": "Fechada em outro lugar",
   "53df0600313b6fc3": [

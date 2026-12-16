@@ -6034,6 +6034,30 @@
       }
     ]
   ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zapisano ", ["count"], " metrykę PR"],
+        "few": ["Zapisano ", ["count"], " metryki PR"],
+        "many": ["Zapisano ", ["count"], " metryk PR"],
+        "other": ["Zapisano ", ["count"], " metryki PR"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano zapisać ", ["count"], " metrykę PR"],
+        "few": ["Próbowano zapisać ", ["count"], " metryki PR"],
+        "many": ["Próbowano zapisać ", ["count"], " metryk PR"],
+        "other": ["Próbowano zapisać ", ["count"], " metryki PR"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",

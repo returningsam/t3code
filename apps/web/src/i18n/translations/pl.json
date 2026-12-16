@@ -1535,6 +1535,30 @@
       }
     ]
   ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zapisano ", ["count"], " metrykę PR"],
+        "few": ["Zapisano ", ["count"], " metryki PR"],
+        "many": ["Zapisano ", ["count"], " metryk PR"],
+        "other": ["Zapisano ", ["count"], " metryki PR"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano zapisać ", ["count"], " metrykę PR"],
+        "few": ["Próbowano zapisać ", ["count"], " metryki PR"],
+        "many": ["Próbowano zapisać ", ["count"], " metryk PR"],
+        "other": ["Próbowano zapisać ", ["count"], " metryki PR"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -18818,6 +18842,7 @@
   "a3bcedcc70a86ee9": "Użycie: Koszt",
   "b8816b28178657f0": "Użycie: Tokeny",
   "933f40af3b5876b3": "Użycie: Limity",
+  "20591a40d9f48e1e": "Użycie: wyniki PR",
   "2d83bb4eaf928741": "Użycie: Okres: Ostatnie 24 h",
   "186789c94ac9930b": "Użycie: Okres: 7 dni",
   "c84b603e23d52495": "Użycie: Okres: 30 dni",
@@ -23781,6 +23806,21 @@
   "b11af3f3da3d494e": "Sumy są częściowe, dopóki wybrane środowiska się skanują.",
   "8062808b87ce6032": "Ceny modeli",
   "cf5409d12fc3f53b": "Wszyscy dostawcy",
+  "5110aba608865e85": "Przydziały",
+  "224040d0d0ca79d3": "Przeglądy",
+  "8002fb467f0aa272": "Wyniki według modelu",
+  "de2a1036734d0a0c": "Wyniki PR według dostawcy, modelu i nakładu",
+  "eaf0c95ca2552f17": "Nakład",
+  "957f336e59850b94": "PR",
+  "2ba2989ea137f39a": "Otwarte",
+  "45e613cbf7eb948c": "Zatrzymane",
+  "4dcff1b5209a6f60": "Porzucone",
+  "f7c20c8ff20b3ccb": "Śr. rundy poprawek",
+  "2f8a110d3e8fdc3b": "Brak zdarzeń PR w tym okresie.",
+  "4dae7e054f5e2965": "Ustalenia przeglądu",
+  "ef5bf63b5c929b90": "Ustalenia przeglądu według rodziny modeli, modelu i perspektywy",
+  "6039bab92091a8c9": "Rodzina",
+  "c6a0f91590ef11f5": "Perspektywa",
   "624edfb10567d447": "Ceny nie zostały wczytane",
   "2614b8d802282577": "Dostęp tylko do odczytu",
   "2ffd304d8c1d42b1": "Podaj identyfikator modelu.",
@@ -23848,6 +23888,7 @@
   "bb73dd0d9c91a45a": "Zaktualizuj serwer, aby mapować modele",
   "00933e00ea3ba26b": "Nie udało się zapisać. Spróbuj ponownie.",
   "99a4c3e88fad5453": "Limity",
+  "eb3de15a12a6846f": "Wyniki PR",
   "d62deebbf56a21aa": "Ostatnie 24 godziny",
   "31d67745f32ff01e": "7 dni",
   "034099202926ab1d": "30 dni",
@@ -23929,6 +23970,49 @@
   "faddd2cd3785f761": "Nic nie czeka na Ciebie.",
   "42db5ac20ca78625": "Żadne pytanie nie pasuje do filtra.",
   "9df234c85ea4dd13": "Uruchomienia",
+  "435bbd372fd835a6": "Zaproponowane",
+  "9a6712f830b49d1e": "Blokujące",
+  "a94b36d7da2c4d9d": "Warte poprawy",
+  "2658694e4e3791d5": "Odrzucone",
+  "8400e986c8597ead": "Precyzja",
+  "cea4ec77b8f5800d": "Unikalne",
+  "e301dc1306e32e44": "Brak przeglądów w tym okresie.",
+  "184cc3a9dcfcbee3": [
+    "W mieszanych przeglądach z trzema recenzentami ",
+    ["share"],
+    " potwierdzonych ustaleń pochodziło wyłącznie z rodziny innej niż rodzina implementującego (",
+    ["unique"],
+    " z ",
+    ["confirmed"],
+    ")."
+  ],
+  "9b1b4e40f3a72f0a": [
+    "Przeglądy modeli lokalnych przeszły na rozwiązanie zastępcze w ",
+    ["share"],
+    " uruchomień (",
+    ["fallbacks"],
+    " z ",
+    ["runs"],
+    ")."
+  ],
+  "05ca049054aeb614": "Kierowanie",
+  "703b563db7f0b5cb": "Przydziały według dostawcy i powodu kierowania",
+  "e861546c2df47d46": "Powód",
+  "f9dbf1c83b4039c4": "Śr. pozostały limit",
+  "da10110a8298f03b": "Limity szybkości",
+  "639e7512aec237b0": "Brak przydziałów w tym okresie.",
+  "69f1b4cfbca1229a": "Rozwiązania zastępcze środowiska",
+  "10a04d1f73f27ae7": "Rozwiązanie zastępcze",
+  "3100b1f6aa3322f2": "W tym okresie nie zapisano żadnych wyników PR.",
+  "aa73c678f82687aa": [
+    "Agenci zapisują je narzędziem ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "record_pr_outcome"
+    },
+    " podczas przydzielania, przeglądania i wydawania pull requestów."
+  ],
   "cf89c8609f7d9be1": "Pytania",
   "ddb4eff81475fcdd": "Zamknięte gdzie indziej",
   "53df0600313b6fc3": [

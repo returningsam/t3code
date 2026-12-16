@@ -5709,6 +5709,26 @@
       }
     ]
   ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " PR-Metrik erfasst"],
+        "other": [["count"], " PR-Metriken erfasst"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versuchte, ", ["count"], " PR-Metrik zu erfassen"],
+        "other": ["Versuchte, ", ["count"], " PR-Metriken zu erfassen"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",

@@ -5314,6 +5314,24 @@
       }
     ]
   ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已记录 ", ["count"], " 个 PR 指标"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试记录 ", ["count"], " 个 PR 指标"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",

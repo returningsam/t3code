@@ -1351,6 +1351,26 @@
       }
     ]
   ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " métrique de PR enregistrée"],
+        "other": [["count"], " métriques de PR enregistrées"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative d'enregistrement de ", ["count"], " métrique de PR"],
+        "other": ["Tentative d'enregistrement de ", ["count"], " métriques de PR"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -17483,6 +17503,7 @@
   "a3bcedcc70a86ee9": "Utilisation : coût",
   "b8816b28178657f0": "Utilisation : jetons",
   "933f40af3b5876b3": "Utilisation : limites",
+  "20591a40d9f48e1e": "Utilisation : résultats des PR",
   "2d83bb4eaf928741": "Utilisation : période : dernières 24 h",
   "186789c94ac9930b": "Utilisation : période : 7 jours",
   "c84b603e23d52495": "Utilisation : période : 30 jours",
@@ -22260,6 +22281,21 @@
   "b11af3f3da3d494e": "Les totaux sont partiels pendant l’analyse des environnements sélectionnés.",
   "8062808b87ce6032": "Prix des modèles",
   "cf5409d12fc3f53b": "Tous les fournisseurs",
+  "5110aba608865e85": "Attributions",
+  "224040d0d0ca79d3": "Revues effectuées",
+  "8002fb467f0aa272": "Résultats par modèle",
+  "de2a1036734d0a0c": "Résultats des PR par fournisseur, modèle et effort",
+  "eaf0c95ca2552f17": "Effort",
+  "957f336e59850b94": "PR",
+  "2ba2989ea137f39a": "Ouvertes",
+  "45e613cbf7eb948c": "Arrêtées",
+  "4dcff1b5209a6f60": "Abandonnées",
+  "f7c20c8ff20b3ccb": "Tours de correction (moy.)",
+  "2f8a110d3e8fdc3b": "Aucun événement de PR sur cette période.",
+  "4dae7e054f5e2965": "Constats de revue",
+  "ef5bf63b5c929b90": "Constats de revue par famille de modèles, modèle et angle",
+  "6039bab92091a8c9": "Famille",
+  "c6a0f91590ef11f5": "Angle",
   "624edfb10567d447": "Prix non chargés",
   "2614b8d802282577": "Accès en lecture seule",
   "2ffd304d8c1d42b1": "Saisissez un ID de modèle.",
@@ -22331,6 +22367,7 @@
   "bb73dd0d9c91a45a": "Mettez à jour le serveur pour faire correspondre des modèles",
   "00933e00ea3ba26b": "Impossible d’enregistrer. Réessayez.",
   "99a4c3e88fad5453": "Limites",
+  "eb3de15a12a6846f": "Résultats des PR",
   "d62deebbf56a21aa": "Dernières 24 h",
   "31d67745f32ff01e": "7 jours",
   "034099202926ab1d": "30 jours",
@@ -22412,6 +22449,49 @@
   "faddd2cd3785f761": "Rien n’attend votre réponse.",
   "42db5ac20ca78625": "Aucune question ne correspond au filtre.",
   "9df234c85ea4dd13": "Exécutions",
+  "435bbd372fd835a6": "Proposés",
+  "9a6712f830b49d1e": "Bloquants",
+  "a94b36d7da2c4d9d": "À corriger",
+  "2658694e4e3791d5": "Rejetés",
+  "8400e986c8597ead": "Précision",
+  "cea4ec77b8f5800d": "Uniques",
+  "e301dc1306e32e44": "Aucune revue sur cette période.",
+  "184cc3a9dcfcbee3": [
+    "Dans les revues mixtes à trois relecteurs, ",
+    ["share"],
+    " des constats confirmés venaient uniquement d'une famille autre que celle de l'implémenteur (",
+    ["unique"],
+    " sur ",
+    ["confirmed"],
+    ")."
+  ],
+  "9b1b4e40f3a72f0a": [
+    "Les revues par modèle local ont basculé sur une solution de repli dans ",
+    ["share"],
+    " des exécutions (",
+    ["fallbacks"],
+    " sur ",
+    ["runs"],
+    ")."
+  ],
+  "05ca049054aeb614": "Routage",
+  "703b563db7f0b5cb": "Attributions par fournisseur et motif de routage",
+  "e861546c2df47d46": "Motif",
+  "f9dbf1c83b4039c4": "Quota restant (moy.)",
+  "da10110a8298f03b": "Limites de débit",
+  "639e7512aec237b0": "Aucune attribution sur cette période.",
+  "69f1b4cfbca1229a": "Solutions de repli du harnais",
+  "10a04d1f73f27ae7": "Repli",
+  "3100b1f6aa3322f2": "Aucun résultat de PR n'a été enregistré sur cette période.",
+  "aa73c678f82687aa": [
+    "Les agents les enregistrent avec l'outil ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "record_pr_outcome"
+    },
+    " lorsqu'ils attribuent, relisent et livrent des pull requests."
+  ],
   "cf89c8609f7d9be1": "Questions",
   "ddb4eff81475fcdd": "Fermée ailleurs",
   "53df0600313b6fc3": [

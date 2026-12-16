@@ -5690,6 +5690,26 @@
       }
     ]
   ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Registrerade ", ["count"], " PR-mätvärde"],
+        "other": ["Registrerade ", ["count"], " PR-mätvärden"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte registrera ", ["count"], " PR-mätvärde"],
+        "other": ["Försökte registrera ", ["count"], " PR-mätvärden"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",

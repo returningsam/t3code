@@ -439,6 +439,7 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
+import { PrOutcomeReport, PrOutcomeReportInput, PrOutcomeStoreError } from "./prOutcomes.ts";
 import {
   StorageCleanupReport,
   DatabaseReclaimError,
@@ -680,6 +681,7 @@ export const WS_METHODS = {
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
+  serverGetPrOutcomeReport: "server.getPrOutcomeReport",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -1313,6 +1315,12 @@ const WsServerRefreshUsageRatesRpc = Rpc.make(WS_METHODS.serverRefreshUsageRates
   payload: Schema.Struct({}),
   success: UsagePricing,
   error: EnvironmentAuthorizationError,
+});
+
+const WsServerGetPrOutcomeReportRpc = Rpc.make(WS_METHODS.serverGetPrOutcomeReport, {
+  payload: PrOutcomeReportInput,
+  success: PrOutcomeReport,
+  error: Schema.Union([EnvironmentAuthorizationError, PrOutcomeStoreError]),
 });
 
 const WsServerSignalProcessRpc = Rpc.make(WS_METHODS.serverSignalProcess, {
@@ -2775,6 +2783,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
+  WsServerGetPrOutcomeReportRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,

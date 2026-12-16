@@ -1351,6 +1351,26 @@
       }
     ]
   ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " PR-Metrik erfasst"],
+        "other": [["count"], " PR-Metriken erfasst"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versuchte, ", ["count"], " PR-Metrik zu erfassen"],
+        "other": ["Versuchte, ", ["count"], " PR-Metriken zu erfassen"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -17482,6 +17502,7 @@
   "a3bcedcc70a86ee9": "Nutzung: Kosten",
   "b8816b28178657f0": "Nutzung: Tokens",
   "933f40af3b5876b3": "Nutzung: Limits",
+  "20591a40d9f48e1e": "Nutzung: PR-Ergebnisse",
   "2d83bb4eaf928741": "Nutzung: Zeitraum: Letzte 24 Std.",
   "186789c94ac9930b": "Nutzung: Zeitraum: 7 Tage",
   "c84b603e23d52495": "Nutzung: Zeitraum: 30 Tage",
@@ -22233,6 +22254,21 @@
   "b11af3f3da3d494e": "Die Summen sind unvollständig, während ausgewählte Umgebungen scannen.",
   "8062808b87ce6032": "Modellpreise",
   "cf5409d12fc3f53b": "Alle Anbieter",
+  "5110aba608865e85": "Zuweisungen",
+  "224040d0d0ca79d3": "Review-Durchläufe",
+  "8002fb467f0aa272": "Ergebnisse nach Modell",
+  "de2a1036734d0a0c": "PR-Ergebnisse nach Anbieter, Modell und Aufwand",
+  "eaf0c95ca2552f17": "Aufwand",
+  "957f336e59850b94": "PRs",
+  "2ba2989ea137f39a": "Eröffnet",
+  "45e613cbf7eb948c": "Angehalten",
+  "4dcff1b5209a6f60": "Verworfen",
+  "f7c20c8ff20b3ccb": "Ø Korrekturrunden",
+  "2f8a110d3e8fdc3b": "Keine PR-Ereignisse in diesem Zeitraum.",
+  "4dae7e054f5e2965": "Review-Befunde",
+  "ef5bf63b5c929b90": "Review-Befunde nach Modellfamilie, Modell und Blickwinkel",
+  "6039bab92091a8c9": "Familie",
+  "c6a0f91590ef11f5": "Blickwinkel",
   "624edfb10567d447": "Preise nicht geladen",
   "2614b8d802282577": "Nur Lesezugriff",
   "2ffd304d8c1d42b1": "Gib eine Modell-ID ein.",
@@ -22300,6 +22336,7 @@
   "bb73dd0d9c91a45a": "Server aktualisieren, um Modelle zuzuordnen",
   "00933e00ea3ba26b": "Speichern fehlgeschlagen. Versuch es erneut.",
   "99a4c3e88fad5453": "Limits",
+  "eb3de15a12a6846f": "PR-Ergebnisse",
   "d62deebbf56a21aa": "Letzte 24 Std.",
   "31d67745f32ff01e": "7 Tage",
   "034099202926ab1d": "30 Tage",
@@ -22380,6 +22417,49 @@
   "faddd2cd3785f761": "Nichts wartet auf dich.",
   "42db5ac20ca78625": "Keine Frage passt zum Filter.",
   "9df234c85ea4dd13": "Ausführungen",
+  "435bbd372fd835a6": "Vorgeschlagen",
+  "9a6712f830b49d1e": "Blockierend",
+  "a94b36d7da2c4d9d": "Behebenswert",
+  "2658694e4e3791d5": "Abgelehnt",
+  "8400e986c8597ead": "Präzision",
+  "cea4ec77b8f5800d": "Einzigartig",
+  "e301dc1306e32e44": "Keine Reviews in diesem Zeitraum.",
+  "184cc3a9dcfcbee3": [
+    "In gemischten Reviews mit drei Prüfern stammten ",
+    ["share"],
+    " der bestätigten Funde nur von einer anderen Familie als der des Implementierers (",
+    ["unique"],
+    " von ",
+    ["confirmed"],
+    ")."
+  ],
+  "9b1b4e40f3a72f0a": [
+    "Reviews mit lokalen Modellen wichen in ",
+    ["share"],
+    " der Durchläufe aus (",
+    ["fallbacks"],
+    " von ",
+    ["runs"],
+    ")."
+  ],
+  "05ca049054aeb614": "Zuweisung",
+  "703b563db7f0b5cb": "Zuweisungen nach Anbieter und Zuweisungsgrund",
+  "e861546c2df47d46": "Grund",
+  "f9dbf1c83b4039c4": "Ø verbleibendes Kontingent",
+  "da10110a8298f03b": "Ratenlimits",
+  "639e7512aec237b0": "Keine Zuweisungen in diesem Zeitraum.",
+  "69f1b4cfbca1229a": "Harness-Ausweichlösungen",
+  "10a04d1f73f27ae7": "Ausweichlösung",
+  "3100b1f6aa3322f2": "In diesem Zeitraum wurden keine PR-Ergebnisse erfasst.",
+  "aa73c678f82687aa": [
+    "Agenten erfassen sie mit dem Tool ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "record_pr_outcome"
+    },
+    ", während sie Pull Requests zuweisen, prüfen und ausliefern."
+  ],
   "cf89c8609f7d9be1": "Fragen",
   "ddb4eff81475fcdd": "Anderswo geschlossen",
   "53df0600313b6fc3": [

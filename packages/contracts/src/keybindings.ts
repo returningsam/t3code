@@ -113,6 +113,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "usage.cost",
   "usage.tokens",
   "usage.limits",
+  "usage.outcomes",
   "usage.period.day",
   "usage.period.week",
   "usage.period.month",
