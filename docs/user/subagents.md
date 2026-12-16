@@ -19,3 +19,24 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 - **Permissions**: A delegated subagent can never exceed its parent thread's [permission mode](./permission-modes.md).
 - **PR watching**: Subagents cannot watch pull requests—the parent thread watches PRs instead.
 - **Linked machines**: Delegating to a linked machine runs a regular thread on that host and wakes the parent when done; you can watch it live (read-only) without pairing directly ([Read a linked machine's threads](./remote-access.md#read-a-linked-machines-threads)).
+
+## Routing roles
+
+An agent can delegate by role instead of naming a model. T3 Code then picks the provider, model, and reasoning effort for the child from that role's list in **Settings → Threads → Agent routing**.
+
+| Role                   | Use it for                                 |
+| ---------------------- | ------------------------------------------ |
+| `implementer-medium`   | Routine implementation                     |
+| `implementer-high`     | Harder implementation                      |
+| `implementer-xhigh`    | The hardest implementation                 |
+| `reviewer-core`        | General code review                        |
+| `reviewer-risk`        | Review of risky changes                    |
+| `reviewer-conventions` | Checking a change against repo conventions |
+| `shots`                | Capturing screenshots                      |
+| `question`             | Answering a question about the code        |
+
+- Each role lists models in order of preference. Most roles stay on the parent thread's provider while it has usage left. `reviewer-conventions` and `shots` always try their list in order.
+- The usage floors under the role lists set when routing moves off a provider that is running low.
+- When the agent names a provider or model itself, its choice wins over the role.
+- Routing looks at usage only while [agents can see usage limits](./usage.md#agent-visible-usage-limits). Otherwise it takes the role's first choice.
+- Roles route only on the machine the parent thread runs on. To delegate to a linked machine, the agent names the provider and model.
