@@ -23091,5 +23091,22 @@
   "b04d07a7e53f477b": "El modelo de OpenRouter que transcribe tu dictado.",
   "e7099a2abf7a2773": "tts texto a voz hablar leer en voz alta voz reproducción Grok OpenRouter ElevenLabs",
   "9cbfb8fc9be6b579": ["Siguiendo las solicitudes de incorporación ", ["references"]],
-  "8aa9ad39cfb09049": "El relay está limitando las actualizaciones de actividad del agente de este entorno."
+  "8aa9ad39cfb09049": "El relay está limitando las actualizaciones de actividad del agente de este entorno.",
+  "ce4b1c4e4173581a": "Diseño del repositorio",
+  "0d2a1c0a0a70b2dd": "No se pudo cargar el diseño del repositorio",
+  "9d9d9abca623792c": "No se pudo guardar el diseño del repositorio",
+  "747d79b3b558402a": "Necesita un repositorio Git.",
+  "eeee20135c5b5a94": "Requiere el checkout principal en una carpeta llamada main.",
+  "17a911cbcc845d36": "La carpeta que contiene el checkout principal está dentro de otro repositorio Git, así que no se pueden guardar estos ajustes.",
+  "262dcfadcf0b0a6a": "t3.json junto al checkout principal no es un objeto JSON, así que no se pueden guardar estos ajustes.",
+  "725e73b6bb8fca56": "Los worktrees nuevos van a una carpeta worktrees junto al checkout principal, en ramas que empiezan con el prefijo de abajo. El checkout principal recibe la misma rama sin el prefijo, que la sigue.",
+  "ef8b20c1da601d9f": "Importado del archivo .wt junto al checkout principal.",
+  "02943398a1df39de": "Usar el diseño de contenedor",
+  "ef40786b478fa6fb": "Las ramas de worktree empiezan con esto, por ejemplo wt/add-search. Déjalo vacío para usar wt.",
+  "05d164424920a101": "Tablero de proyecto de GitHub",
+  "129f63b919e1a00f": "El tablero de las issues de este repositorio, como owner/number, por ejemplo octo-org/5. Déjalo vacío para ninguno.",
+  "1c6ec2910cd4fc23": "Se guarda en t3.json junto al checkout principal, fuera del repositorio.",
+  "8c6833052682e9bf": "Esta conexión no puede cambiar la configuración del repositorio.",
+  "ceabe1a300ce8223": "Diseño de contenedor",
+  "b17567b6bdd21348": "checkout principal worktrees carpeta rama prefijo wt t3.json tablero de proyecto main checkout folder branch prefix project board"
 }

@@ -22805,5 +22805,22 @@
   "b04d07a7e53f477b": "The OpenRouter model that transcribes your dictation.",
   "e7099a2abf7a2773": "tts text to speech speak read aloud Grok OpenRouter ElevenLabs voice playback",
   "9cbfb8fc9be6b579": ["Watching pull requests ", ["references"]],
-  "8aa9ad39cfb09049": "Relay is limiting agent activity updates from this environment."
+  "8aa9ad39cfb09049": "Relay is limiting agent activity updates from this environment.",
+  "ce4b1c4e4173581a": "Repository layout",
+  "0d2a1c0a0a70b2dd": "Could not load the repository layout",
+  "9d9d9abca623792c": "Could not save the repository layout",
+  "747d79b3b558402a": "Needs a Git repository.",
+  "eeee20135c5b5a94": "Needs the main checkout in a folder named main.",
+  "17a911cbcc845d36": "The folder holding the main checkout is inside another Git repository, so these settings can't be saved.",
+  "262dcfadcf0b0a6a": "t3.json beside the main checkout isn't a JSON object, so these settings can't be saved.",
+  "725e73b6bb8fca56": "New worktrees go in a worktrees folder beside the main checkout, on branches that start with the prefix below. The main checkout gets the same branch without the prefix, tracking it.",
+  "ef8b20c1da601d9f": "Imported from the .wt file beside the main checkout.",
+  "02943398a1df39de": "Use the container layout",
+  "ef40786b478fa6fb": "Worktree branches start with this, such as wt/add-search. Leave empty for wt.",
+  "05d164424920a101": "GitHub project board",
+  "129f63b919e1a00f": "The board for this repository's issues, as owner/number, such as octo-org/5. Leave empty for none.",
+  "1c6ec2910cd4fc23": "Saved in t3.json beside the main checkout, outside the repository.",
+  "8c6833052682e9bf": "This connection cannot change repository settings.",
+  "ceabe1a300ce8223": "Container layout",
+  "b17567b6bdd21348": "main checkout worktrees folder branch prefix wt t3.json project board"
 }

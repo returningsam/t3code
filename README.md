@@ -6,7 +6,7 @@ For what T3 Code is and which agents it supports, see the [upstream README](http
 
 ## Changes from upstream
 
-- **wt worktree layout.** Support for the layout from [wt](https://github.com/returningsam/wt), a Claude Code plugin with worktree hooks and skills. In a repo with a `.wt` file (written by `/wt:setup`), new worktrees go in `<repo>/worktrees/wt-<branch>` on `wt/<branch>` branches instead of `~/.t3/worktrees`, and `main/` gets a `<branch>` branch tracking each one. A new project opened at `<repo>/main` takes its title from the `.wt` file's name.
+- **Container worktree layout.** A per-repository setting in **Settings → Worktrees** for the layout from [wt](https://github.com/returningsam/wt), a Claude Code plugin with worktree hooks and skills. With the main checkout at `<repo>/main`, new worktrees go in `<repo>/worktrees/<prefix>-<branch>` on `<prefix>/<branch>` branches instead of `~/.t3/worktrees`, and `main/` gets a `<branch>` branch tracking each one. The settings live in `<repo>/t3.json`, beside `main/` and outside its Git repository, as `containerLayout`, `worktreeBranchPrefix` (default `wt`), and `projectBoard`. A `.wt` file (written by `/wt:setup`) turns the layout on until `t3.json` sets `containerLayout`, T3 Code copies its values into `t3.json`, and a new project opened at `<repo>/main` takes its title from the file's name.
 - **Sidebar PR CI status.** Threads with a linked PR show its CI state in the sidebar.
 - **Skill names as written.** The skill pickers show skill names verbatim instead of title-casing them.
 - **Dark favicon contrast.** In dark mode, dark project favicons sit on a tile in the sidebar icon color, including behind the project filter button.

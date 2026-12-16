@@ -22940,5 +22940,22 @@
   "b04d07a7e53f477b": "OpenRouter-modellen som transkriberar din diktering.",
   "e7099a2abf7a2773": "tts text till tal uppläsning läs upp röst uppspelning Grok OpenRouter ElevenLabs",
   "9cbfb8fc9be6b579": ["Bevakar pull requests ", ["references"]],
-  "8aa9ad39cfb09049": "Reläet begränsar uppdateringar av agentaktivitet från den här miljön."
+  "8aa9ad39cfb09049": "Reläet begränsar uppdateringar av agentaktivitet från den här miljön.",
+  "ce4b1c4e4173581a": "Repositoriets layout",
+  "0d2a1c0a0a70b2dd": "Kunde inte läsa in repositoriets layout",
+  "9d9d9abca623792c": "Kunde inte spara repositoriets layout",
+  "747d79b3b558402a": "Kräver ett Git-repositorium.",
+  "eeee20135c5b5a94": "Kräver huvudutcheckningen i en mapp som heter main.",
+  "17a911cbcc845d36": "Mappen med huvudutcheckningen ligger i ett annat Git-repositorium, så de här inställningarna kan inte sparas.",
+  "262dcfadcf0b0a6a": "t3.json bredvid huvudutcheckningen är inte ett JSON-objekt, så de här inställningarna kan inte sparas.",
+  "725e73b6bb8fca56": "Nya worktrees hamnar i en worktrees-mapp bredvid huvudutcheckningen, på grenar som börjar med prefixet nedan. Huvudutcheckningen får samma gren utan prefixet, som följer den.",
+  "ef8b20c1da601d9f": "Importerat från .wt-filen bredvid huvudutcheckningen.",
+  "02943398a1df39de": "Använd containerlayouten",
+  "ef40786b478fa6fb": "Worktree-grenar börjar med detta, till exempel wt/add-search. Lämna tomt för wt.",
+  "05d164424920a101": "GitHub-projekttavla",
+  "129f63b919e1a00f": "Tavlan för repositoriets ärenden, som owner/number, till exempel octo-org/5. Lämna tomt för ingen.",
+  "1c6ec2910cd4fc23": "Sparas i t3.json bredvid huvudutcheckningen, utanför repositoriet.",
+  "8c6833052682e9bf": "Den här anslutningen kan inte ändra repositoriets inställningar.",
+  "ceabe1a300ce8223": "Containerlayout",
+  "b17567b6bdd21348": "huvudutcheckning worktrees mapp gren prefix wt t3.json projekttavla main checkout folder branch prefix project board"
 }

@@ -21533,5 +21533,22 @@
   "b04d07a7e53f477b": "用于转写你的听写内容的 OpenRouter 模型。",
   "e7099a2abf7a2773": "tts 文字转语音 朗读 语音 播放 Grok OpenRouter ElevenLabs",
   "9cbfb8fc9be6b579": ["正在监视拉取请求 ", ["references"]],
-  "8aa9ad39cfb09049": "中继正在限制来自此环境的智能体活动更新。"
+  "8aa9ad39cfb09049": "中继正在限制来自此环境的智能体活动更新。",
+  "ce4b1c4e4173581a": "仓库布局",
+  "0d2a1c0a0a70b2dd": "无法加载仓库布局",
+  "9d9d9abca623792c": "无法保存仓库布局",
+  "747d79b3b558402a": "需要一个 Git 仓库。",
+  "eeee20135c5b5a94": "需要主工作副本位于名为 main 的文件夹中。",
+  "17a911cbcc845d36": "包含主工作副本的文件夹位于另一个 Git 仓库内，因此无法保存这些设置。",
+  "262dcfadcf0b0a6a": "主工作副本旁边的 t3.json 不是 JSON 对象，因此无法保存这些设置。",
+  "725e73b6bb8fca56": "新的工作树放在主工作副本旁边的 worktrees 文件夹中，其分支以下方的前缀开头。主工作副本会得到一个不带前缀的同名分支来跟踪它。",
+  "ef8b20c1da601d9f": "从主工作副本旁边的 .wt 文件导入。",
+  "02943398a1df39de": "使用容器布局",
+  "ef40786b478fa6fb": "工作树分支以此开头，例如 wt/add-search。留空则使用 wt。",
+  "05d164424920a101": "GitHub 项目看板",
+  "129f63b919e1a00f": "此仓库 issue 所在的看板，格式为 owner/number，例如 octo-org/5。留空表示没有。",
+  "1c6ec2910cd4fc23": "保存在主工作副本旁边的 t3.json 中，位于仓库之外。",
+  "8c6833052682e9bf": "此连接无法更改仓库设置。",
+  "ceabe1a300ce8223": "容器布局",
+  "b17567b6bdd21348": "主工作副本 worktrees 文件夹 分支 前缀 wt t3.json 项目看板 main checkout folder branch prefix project board"
 }

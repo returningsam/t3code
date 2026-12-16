@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 
 import { AdvancedSettings } from "./AdvancedSettings";
 import { BranchNamingSettings } from "./BranchNamingSettings";
+import { ProjectContainerLayoutSettings } from "./ProjectContainerLayoutSettings";
 import { WorktreeSubmodulesRow } from "./ProjectDefaultsSettings";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -75,6 +76,7 @@ export function WorktreesSettingsPanel() {
       <SettingsSection id="worktree-branches" title={gt`Branches`}>
         <BranchNamingSettings />
       </SettingsSection>
+      {isProjectScope && <ProjectContainerLayoutSettings members={scope.members} />}
       <WorktreeCleanupSection />
     </SettingsPageContainer>
   );

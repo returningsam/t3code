@@ -973,6 +973,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("new worktrees start remote origin latest fetched branch local")],
   },
   {
+    id: "container-layout",
+    title: msg("Container layout"),
+    to: "/settings/worktrees",
+    scope: "project",
+    searchTerms: [msg("main checkout worktrees folder branch prefix wt t3.json project board")],
+  },
+  {
     id: "add-project-starts-in",
     title: msg("Add project starts in"),
     to: "/settings/threads",
