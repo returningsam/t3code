@@ -141,18 +141,8 @@ files the diff touches with their immediate neighbors. Write a one-paragraph bri
 change is trying to do, where it lives, and what would make it wrong. Every reviewer gets this
 brief, and a vague brief produces vague reviews.
 
-Size the review by counting independent risk areas, not lines. A 400-line rename is one area,
-and a 20-line auth change can be three. Look at \`git diff --stat\` and how many subsystems the
-change touches. Grep for the callers of each changed export, route, schema, or shared
-component. Look for risk flags: data migrations, auth or permissions, security-sensitive
-input, concurrency or caching, public API or schema changes, and money.
-
-| Reviewers | When                                                                       |
-| --------- | -------------------------------------------------------------------------- |
-| 1         | Docs, copy, config values, or a small single-file change with no logic     |
-| 2         | A logic change in one area with few consumers                              |
-| 3         | Several files, or shared code with real consumers. The default when unsure |
-| 4 to 5    | Several subsystems, or any risk flag. Five is the cap                      |
+Run exactly as many reviewers as the "Review settings" section at the end of this file gives,
+whatever the size of the change. That section lists one slot per reviewer.
 
 Give each reviewer one lens, named concretely: the files, call sites, invariants, or consumers
 it owns. Split where the real risk lives, so lenses don't overlap and nothing important goes
@@ -166,19 +156,33 @@ unassigned. The usual lenses:
 - Conventions. Does it fit the codebase? Check naming, structure, reuse over a new parallel
   mechanism, over-engineering, comment noise, and companion files the repo requires.
 
-One reviewer covers correctness and conventions together. Two get correctness, with
-conventions folded in, and regressions. Three get one lens each. Four or five get one lens per
-risk area or risk flag, and regressions always keeps its own reviewer.
+The reviewer count sets the lenses:
 
-Pick each reviewer's routing role by its lens:
+| Reviewers | Lenses                                                                 |
+| --------- | ---------------------------------------------------------------------- |
+| 1         | Correctness and conventions together                                   |
+| 2         | Correctness with conventions folded in, then regressions               |
+| 3         | Correctness, then regressions, then conventions                        |
+| 4 or 5    | One per risk area or risk flag, with regressions always its own lens   |
 
-- \`reviewer-conventions\` for a lone reviewer and for the conventions lens.
-- \`reviewer-core\` for correctness, regressions, and per-subsystem lenses.
-- \`reviewer-risk\` for a risk-flag lens.
+For four or five, count independent risk areas, not lines. A 400-line rename is one area, and
+a 20-line auth change can be three. Look at \`git diff --stat\` and how many subsystems the
+change touches. Grep for the callers of each changed export, route, schema, or shared
+component. Look for risk flags: data migrations, auth or permissions, security-sensitive
+input, concurrency or caching, public API or schema changes, and money. Split the largest
+area when there are fewer areas than reviewers, and merge the smallest when there are more.
 
-Start every reviewer in the same turn with \`delegate_task\`: \`routingRole\` as above,
-\`role: "review"\`, \`isolation: "shared"\`, and a \`title\` naming the lens. Each \`task\` is this
-text, filled in:
+Give the lenses to the slots in order, the first lens to slot 1. Each reviewer then follows its
+slot:
+
+- An automatic slot passes \`routingRole\` by lens: \`reviewer-conventions\` for a lone
+  reviewer and for the conventions lens, \`reviewer-core\` for correctness, regressions, and
+  per-subsystem lenses, and \`reviewer-risk\` for a risk-flag lens.
+- A pinned slot passes the \`target\` the slot names and no \`routingRole\`.
+
+Start every reviewer in the same turn with \`delegate_task\`: the slot's \`routingRole\` or
+\`target\`, \`role: "review"\`, \`isolation: "shared"\`, and a \`title\` naming the lens.
+Each \`task\` is this text, filled in:
 
 \`\`\`
 You review one lens of a code change in \`<worktree path>\`. \`cd\` there first and confirm with
