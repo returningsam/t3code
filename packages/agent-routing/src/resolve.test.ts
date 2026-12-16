@@ -157,6 +157,30 @@ describe("resolveAgentRoute", () => {
       expected: { pick: "claudeAgent/claude-opus-5-5", reason: "default", effort: "high" },
     },
     {
+      name: "ignores Claude's weekly window for another model, by id",
+      role: "implementer-high",
+      caller: onClaude,
+      providers: [
+        claude({}, [
+          { id: "seven_day_fable", label: "Weekly · Fable", kind: "weekly", leftPercent: 0 },
+        ]),
+        agy({ teamfood: 60 }),
+      ],
+      expected: { pick: "claudeAgent/claude-opus-5-5", reason: "default", effort: "high" },
+    },
+    {
+      name: "scopes a Weekly · <Model> label under any other id",
+      role: "implementer-high",
+      caller: onClaude,
+      providers: [
+        claude({}, [
+          { id: "fable_weekly", label: "Weekly · Fable", kind: "weekly", leftPercent: 0 },
+        ]),
+        agy({ teamfood: 60 }),
+      ],
+      expected: { pick: "claudeAgent/claude-opus-5-5", reason: "default", effort: "high" },
+    },
+    {
       name: "ignores an expired window and a window scoped to no model",
       role: "implementer-high",
       caller: onAgy,
@@ -222,7 +246,14 @@ describe("resolveAgentRoute", () => {
       caller: onClaude,
       providers: [claude({ weekly: 15 }), agy({ teamfood: 5, proNext: 0, thirdParty: 15 })],
       expected: {
-        noRoute: ["claude-opus-5-5 15", "gemini-4-neon 5", "auto 0", "fable-5.2 15"],
+        noRoute: [
+          "claude-opus-5-5 15",
+          "claude-fable-5-2 15",
+          "gemini-4-neon 5",
+          "auto 0",
+          "fable-5.2 15",
+          "opus-5.5 15",
+        ],
       },
     },
     // Missing and mixed usage.
@@ -268,6 +299,27 @@ describe("resolveAgentRoute", () => {
       caller: { providerInstanceId: "codex", model: "gpt-5.4" },
       providers: [claude({ weekly: 90 }), agy({ flash: 70 })],
       expected: { pick: "claudeAgent/claude-sonnet-5-5", reason: "headroom_gap", effort: "medium" },
+    },
+    {
+      name: "moves a mid-tier caller up to the top model for a top-tier role",
+      role: "implementer-high",
+      caller: { providerInstanceId: "claudeAgent", model: "claude-sonnet-5-5" },
+      providers: [claude(), agy()],
+      expected: { pick: "claudeAgent/claude-opus-5-5", reason: "no_usage_data", effort: "high" },
+    },
+    {
+      name: "keeps a top-tier caller on its own model",
+      role: "implementer-high",
+      caller: { providerInstanceId: "claudeAgent", model: "claude-fable-5-2" },
+      providers: [claude(), agy()],
+      expected: { pick: "claudeAgent/claude-fable-5-2", reason: "no_usage_data", effort: "high" },
+    },
+    {
+      name: "stays on an unhealthy default tied for the highest headroom",
+      role: "implementer-high",
+      caller: onAgy,
+      providers: [claude({ weekly: 25 }), agy({ teamfood: 25, proNext: 10, thirdParty: 10 })],
+      expected: { pick: "antigravityCli/gemini-4-neon", reason: "default", effort: "high" },
     },
     // Pool fallback.
     {
@@ -339,8 +391,8 @@ describe("resolveAgentRoute", () => {
       name: "takes the highest above the floor when none is healthy",
       role: "shots",
       caller: onClaude,
-      providers: [claude({ weekly: 20 }), agy({ flash: 25 })],
-      expected: { pick: "antigravityCli/hydrogen-l-tf", reason: "default", effort: "high" },
+      providers: [claude({ weekly: 25 }), agy({ flash: 20 })],
+      expected: { pick: "claudeAgent/claude-sonnet-5-5", reason: "headroom_gap", effort: "high" },
     },
     // Short-window tie-breaker.
     {
@@ -353,6 +405,23 @@ describe("resolveAgentRoute", () => {
         reason: "short_window_tie",
         effort: "medium",
       },
+    },
+    {
+      name: "breaks a tie between equally short windows by headroom",
+      role: "implementer-high",
+      caller: null,
+      providers: [claude({ weekly: 80 }), agy({ teamfood: 65, proNext: 10, thirdParty: 79 })],
+      expected: { pick: "antigravityCli/fable-5.2", reason: "short_window_tie", effort: "high" },
+    },
+    {
+      name: "never counts a window of unknown length as longer",
+      role: "question",
+      caller: null,
+      providers: [
+        claude({}, [{ id: "monthly_spend", label: "Monthly", kind: "monthly", leftPercent: 65 }]),
+        agy({ flash: 50 }),
+      ],
+      expected: { pick: "claudeAgent/claude-sonnet-5-5", reason: "headroom_gap", effort: "medium" },
     },
     {
       name: "takes the higher headroom past tiePoints",
@@ -399,6 +468,16 @@ describe("resolveAgentRoute", () => {
     },
   ] as const)("$name", ({ role, caller, providers, expected }) => {
     expect(route(role, caller, providers)).toEqual(expected);
+  });
+
+  it("never keeps a default at the hard floor when it is at or above the sticky floor", () => {
+    const policy = {
+      ...DEFAULT_AGENT_ROUTING_POLICY,
+      floors: { ...DEFAULT_AGENT_ROUTING_POLICY.floors, hardFloorPercent: 30 },
+    };
+    expect(
+      route("implementer-high", onClaude, [claude({ weekly: 30 }), agy({ teamfood: 50 })], policy),
+    ).toEqual({ pick: "antigravityCli/gemini-4-neon", reason: "hard_floor", effort: "high" });
   });
 
   it("finds no route when no candidate can run", () => {

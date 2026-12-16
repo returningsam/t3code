@@ -2338,11 +2338,21 @@ describe("OrchestratorMcpService provider resolution", () => {
       });
 
       const hidden = yield* run(false, { task: "Review.", routingRole: "reviewer-core" });
-      assert.deepEqual(hidden.routing, { role: "reviewer-core", reason: "no_usage_data" });
-      assert.deepEqual(hidden.modelSelection, {
+      const sonnet = {
         instanceId: claudeInstanceId,
         model: "claude-sonnet-5-5",
         options: [{ id: "effort", value: "high" }],
+      };
+      assert.deepEqual(hidden, {
+        offered: {
+          role: "reviewer-core",
+          reason: "no_usage_data",
+          providerInstanceId: claudeInstanceId,
+          model: sonnet.model,
+          options: sonnet.options,
+        },
+        routing: { role: "reviewer-core", reason: "no_usage_data" },
+        modelSelection: sonnet,
       });
 
       const explicit = yield* run(true, {

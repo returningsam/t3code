@@ -35,8 +35,8 @@ An agent can delegate by role instead of naming a model. T3 Code then picks the 
 | `shots`                | Capturing screenshots                      |
 | `question`             | Answering a question about the code        |
 
-- Each role lists models in order of preference. Most roles stay on the parent thread's provider while it has usage left. `reviewer-conventions` and `shots` always try their list in order.
+- Each role lists models in order of preference. Most roles stay on the parent thread's provider while it has usage left, and on the parent's own model when the role lists it. `reviewer-conventions` and `shots` always try their list in order.
 - The usage floors under the role lists set when routing moves off a provider that is running low.
 - When the agent names a provider or model itself, its choice wins over the role.
-- Routing looks at usage only while [agents can see usage limits](./usage.md#agent-visible-usage-limits). Otherwise it takes the role's first choice.
+- Routing looks at usage only while [agents can see usage limits](./usage.md#agent-visible-usage-limits). Otherwise it stays on the parent thread's provider when the role lists it, and takes the role's first choice when it doesn't.
 - Roles route only on the machine the parent thread runs on. To delegate to a linked machine, the agent names the provider and model.

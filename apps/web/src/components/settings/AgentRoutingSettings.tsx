@@ -9,6 +9,7 @@ import {
   AgentRoutingRole,
   type AgentRoutingCandidate,
   type AgentRoutingFloors,
+  isManagedSettingPath,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
@@ -237,7 +238,10 @@ function FloorField({
       disabled={disabled}
       onValueCommitted={(next) => {
         const rounded = next === null ? value : Math.round(next);
-        if (rounded === value) return;
+        if (rounded === value) {
+          if (next !== value) setRevision((current) => current + 1);
+          return;
+        }
         onCommit(rounded, () => setRevision((current) => current + 1));
       }}
     >
@@ -256,8 +260,11 @@ export function AgentRoutingSettings() {
   const m = useMessages();
   const overrides = useScopedSettings((settings) => settings.agentRouting);
   const updateSettings = useUpdateScopedSettings();
-  const writable = useScopedSettingsWriteAllowed();
-  const { environment } = useSettingsScope();
+  const { environment, connectedEnvironments } = useSettingsScope();
+  const locked = connectedEnvironments.some((target) =>
+    isManagedSettingPath(target.serverConfig?.managedPolicy, "agentRouting"),
+  );
+  const writable = useScopedSettingsWriteAllowed() && !locked;
   const providersByEnvironment = useEnvironmentProviders();
   const providers =
     (environment ? providersByEnvironment.get(environment.environmentId) : undefined) ??

@@ -181,7 +181,9 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   title: Schema.optional(OrchestratorMcpTitle),
   role: Schema.optional(OrchestratorMcpTaskRole),
   routingRole: Schema.optional(
-    AgentRoutingRole.annotate({ description: "A `target` provider or model wins over it." }),
+    AgentRoutingRole.annotate({
+      description: "Settings picks provider, model, and effort. A `target` provider or model wins.",
+    }),
   ),
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({

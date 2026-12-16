@@ -12,12 +12,12 @@ export const CALLER_MODEL = "caller";
 export const AGENT_ROUTING_EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"];
 
 const topTier = (effort: string): ReadonlyArray<AgentRoutingCandidate> => [
-  { provider: "claudeAgent", model: CALLER_MODEL, effort },
   { provider: "claudeAgent", model: "claude-opus-5-5", effort },
-  { provider: "antigravityCli", model: CALLER_MODEL, effort },
+  { provider: "claudeAgent", model: "claude-fable-5-2", effort },
   { provider: "antigravityCli", model: "gemini-4-neon", effort },
   { provider: "antigravityCli", model: "auto", effort },
   { provider: "antigravityCli", model: "fable-5.2", effort },
+  { provider: "antigravityCli", model: "opus-5.5", effort },
 ];
 
 const sonnet = (effort: string) => ({

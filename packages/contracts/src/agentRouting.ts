@@ -61,13 +61,19 @@ export const AgentRoutingPolicy = Schema.Struct({
 });
 export type AgentRoutingPolicy = typeof AgentRoutingPolicy.Type;
 
+// Defaults let the stored value stay sparse: saving strips keys that equal their default.
+const override = <S extends Schema.Top>(schema: S) =>
+  Schema.NullOr(schema).pipe(Schema.withDecodingDefault(Effect.succeed(null)));
+
 /** The user's overrides; null keeps the built-in default for that floor or role. */
 const AgentRoutingOverrides = Schema.Struct({
-  hardFloorPercent: Schema.NullOr(AgentRoutingPoints),
-  stickyFloorPercent: Schema.NullOr(AgentRoutingPoints),
-  gapPoints: Schema.NullOr(AgentRoutingPoints),
-  tiePoints: Schema.NullOr(AgentRoutingPoints),
-  roles: Schema.Record(AgentRoutingRole, Schema.NullOr(AgentRoutingRolePolicy)),
+  hardFloorPercent: override(AgentRoutingPoints),
+  stickyFloorPercent: override(AgentRoutingPoints),
+  gapPoints: override(AgentRoutingPoints),
+  tiePoints: override(AgentRoutingPoints),
+  roles: Schema.Record(AgentRoutingRole, override(AgentRoutingRolePolicy)).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
 });
 
 const decodePoints = Schema.decodeUnknownOption(AgentRoutingPoints);

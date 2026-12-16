@@ -112,10 +112,10 @@ function effortOptions(model: RoutingProvider["models"][number] | undefined, eff
 
 /** Claude names a model's own weekly window `seven_day_<model>` and labels it `Weekly · <Model>`. */
 function claudeWindowId(window: RoutingUsageWindow) {
-  if (window.id !== undefined) return window.id;
+  if (window.id?.startsWith("seven_day_")) return window.id;
   const name = /^Weekly · (.+)$/.exec(window.label)?.[1];
   return name === undefined
-    ? undefined
+    ? window.id
     : `seven_day_${name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`;
 }
 
@@ -204,9 +204,14 @@ type KnownCandidate = RoutedCandidate & { readonly leftPercent: number };
 const isKnown = (candidate: RoutedCandidate): candidate is KnownCandidate =>
   candidate.leftPercent !== undefined;
 
-/** Highest headroom; the earlier candidate wins a tie. */
-const highest = (pool: ReadonlyArray<KnownCandidate>) =>
-  pool.reduce((best, candidate) => (candidate.leftPercent > best.leftPercent ? candidate : best));
+/** Highest headroom; `prefer` wins a tie, else the earlier candidate. */
+const highest = (pool: ReadonlyArray<KnownCandidate>, prefer?: RoutedCandidate) =>
+  pool.reduce((best, candidate) =>
+    candidate.leftPercent > best.leftPercent ||
+    (candidate.leftPercent === best.leftPercent && candidate === prefer)
+      ? candidate
+      : best,
+  );
 
 /** Picks a provider instance, model, and effort for a role from the policy and usage windows. */
 export function resolveAgentRoute(input: AgentRouteInput): AgentRoute {
@@ -217,10 +222,11 @@ export function resolveAgentRoute(input: AgentRouteInput): AgentRoute {
     ({ type: "route", chosen, reason, candidates }) as const;
   const first = candidates[0];
   if (first === undefined) return { type: "no_route", candidates };
+  const onCaller = candidates.filter(
+    (candidate) => candidate.providerInstanceId === input.caller?.providerInstanceId,
+  );
   const fallback = followCaller
-    ? candidates.find(
-        (candidate) => candidate.providerInstanceId === input.caller?.providerInstanceId,
-      )
+    ? (onCaller.find((candidate) => candidate.model === input.caller?.model) ?? onCaller[0])
     : first;
 
   const known = candidates.filter(isKnown);
@@ -233,28 +239,34 @@ export function resolveAgentRoute(input: AgentRouteInput): AgentRoute {
     return route(chosen, chosen === fallback ? "default" : "hard_floor");
   }
 
-  const healthy = (candidate: KnownCandidate) => candidate.leftPercent >= stickyFloorPercent;
+  const healthy = (candidate: KnownCandidate) =>
+    candidate.leftPercent > hardFloorPercent && candidate.leftPercent >= stickyFloorPercent;
   const leaveReason =
     fallback !== undefined && isKnown(fallback) && fallback.leftPercent <= hardFloorPercent
       ? "hard_floor"
       : "headroom_gap";
   // Once the default is left: among healthy picks within tiePoints of the best, the shorter window wins.
   const best = (pool: ReadonlyArray<KnownCandidate>, reason: typeof leaveReason) => {
-    const top = highest(pool);
+    const top = highest(pool, fallback);
     if (top === fallback) return route(top, "default");
+    // An unknown duration is never shorter, and never beaten as shorter.
     const duration = (candidate: KnownCandidate) => candidate.windowDurationMins ?? Infinity;
-    const shorter = healthy(top)
-      ? pool.filter(
-          (candidate) =>
-            healthy(candidate) &&
-            top.leftPercent - candidate.leftPercent <= tiePoints &&
-            duration(candidate) < duration(top),
-        )
-      : [];
+    const shorter =
+      healthy(top) && top.windowDurationMins !== undefined
+        ? pool.filter(
+            (candidate) =>
+              healthy(candidate) &&
+              top.leftPercent - candidate.leftPercent <= tiePoints &&
+              duration(candidate) < duration(top),
+          )
+        : [];
     if (shorter.length === 0) return route(top, reason);
     return route(
       shorter.reduce((pick, candidate) =>
-        duration(candidate) < duration(pick) ? candidate : pick,
+        duration(candidate) < duration(pick) ||
+        (duration(candidate) === duration(pick) && candidate.leftPercent > pick.leftPercent)
+          ? candidate
+          : pick,
       ),
       "short_window_tie",
     );

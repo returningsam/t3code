@@ -3216,8 +3216,9 @@ const make = Effect.gen(function* () {
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
       const cwd = yield* parentWorkspaceCwd(parent);
+      // A retry replays the accepted task; routing again could fail or name a pick that is not running.
       const routed =
-        input.routingRole === undefined
+        input.routingRole === undefined || isRetryOfAcceptedDelegation
           ? undefined
           : routedDelegationTarget(
               input.routingRole,
@@ -3225,7 +3226,7 @@ const make = Effect.gen(function* () {
               yield* agentRoutingContext(withWorkspaceModels(providers, cwd), parent, true),
             );
       if (routed !== undefined && "error" in routed) {
-        return yield* failure("invalid_request", routed.error);
+        return yield* failure("provider_unavailable", routed.error);
       }
       const target = yield* resolveTargetRechecking({
         parent,
