@@ -71,7 +71,7 @@ it.layer(NodeServices.layer)("PrOutcomeStore.layerFile", (it) => {
           type: "review",
           reviewers: [{ lens: "correctness", fallback: null }, null, "bad"],
         },
-        { type: "pr_outcome", ts: null, harness_fallbacks: ["pi", 3, null] },
+        { type: "pr_outcome", event: "opened", ts: null, harness_fallbacks: ["pi", 3, null] },
       ];
       yield* fs.writeFileString(
         storePath,
@@ -86,7 +86,7 @@ it.layer(NodeServices.layer)("PrOutcomeStore.layerFile", (it) => {
           headroom: { "a:m": { left: 40, window: "5h" }, "c:m": {} },
         },
         { type: "review", reviewers: [{ lens: "correctness" }] },
-        { type: "pr_outcome", harness_fallbacks: ["pi"] },
+        { type: "pr_outcome", event: "opened", harness_fallbacks: ["pi"] },
       ]);
       assert.deepEqual(
         (yield* store.readSince(DateTime.makeUnsafe("2026-12-02T00:00:00.000Z"))).map(
@@ -95,6 +95,30 @@ it.layer(NodeServices.layer)("PrOutcomeStore.layerFile", (it) => {
         ["review", "pr_outcome"],
         "events without a ts are kept past a cutoff",
       );
+    }),
+  );
+
+  it.effect("skips pr_outcome lines with missing, null, blank, or non-string event", () =>
+    Effect.gen(function* () {
+      const { fs, storePath, open } = yield* setup;
+      const store = yield* open;
+      yield* store.readSince(undefined);
+      const lines = [
+        { type: "pr_outcome", pr_key: "missing" },
+        { type: "pr_outcome", pr_key: "null", event: null },
+        { type: "pr_outcome", pr_key: "empty", event: "" },
+        { type: "pr_outcome", pr_key: "blank", event: "   " },
+        { type: "pr_outcome", pr_key: "number", event: 42 },
+        { type: "pr_outcome", pr_key: "kept", event: "shots_done" },
+      ];
+      yield* fs.writeFileString(
+        storePath,
+        lines.map((line) => `${JSON.stringify(line)}\n`).join(""),
+      );
+
+      assert.deepEqual(yield* store.readSince(undefined), [
+        { type: "pr_outcome", pr_key: "kept", event: "shots_done" },
+      ]);
     }),
   );
 

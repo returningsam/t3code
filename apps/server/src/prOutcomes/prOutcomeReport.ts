@@ -5,6 +5,7 @@ import type {
   PrOutcomeReport,
   PrOutcomeReviewRow,
   PrOutcomeRoutingRow,
+  PrOutcomeStatusCounts,
 } from "@t3tools/contracts";
 
 type DispatchEvent = Extract<PrOutcomeEvent, { readonly type: "dispatch" }>;
@@ -12,9 +13,31 @@ type ReviewEvent = Extract<PrOutcomeEvent, { readonly type: "review" }>;
 type PullRequestEvent = Extract<PrOutcomeEvent, { readonly type: "pr_outcome" }>;
 
 const UNKNOWN = "unknown";
+// Keep in sync with apps/web/src/components/usage/prOutcomesView.ts.
+const TRAILING_EFFORT_PATTERN = /^(.+?)-(extra-low|low|medium|high|xhigh|max)$/i;
 
 const orUnknown = (value: string | undefined) => (value ? value : UNKNOWN);
 const trimmed = (value: string | undefined) => value?.trim() ?? "";
+
+/** Strips trailing effort suffixes when effort is absent or matches, leaving `wt:` names intact. */
+function splitModelEffort(
+  rawModel: string | undefined,
+  rawEffort: string | undefined,
+): { readonly model: string; readonly effort: string } {
+  const modelInput = trimmed(rawModel);
+  const effortInput = trimmed(rawEffort).toLowerCase();
+  const explicitEffort = effortInput !== "" && effortInput !== UNKNOWN ? effortInput : undefined;
+  if (modelInput === "") return { model: UNKNOWN, effort: explicitEffort ?? UNKNOWN };
+  if (!modelInput.startsWith("wt:")) {
+    const match = TRAILING_EFFORT_PATTERN.exec(modelInput);
+    const prefix = match?.[1]?.trim();
+    const suffix = match?.[2]?.toLowerCase();
+    if (prefix && suffix && (explicitEffort === undefined || explicitEffort === suffix)) {
+      return { model: prefix, effort: suffix };
+    }
+  }
+  return { model: modelInput, effort: explicitEffort ?? UNKNOWN };
+}
 
 const roundTo = (value: number, digits: number) => {
   const scale = 10 ** digits;
@@ -106,12 +129,16 @@ function routingRows(dispatches: ReadonlyArray<DispatchEvent>): PrOutcomeRouting
 }
 
 interface PullRequestState {
+  readonly repo: string;
   provider: string;
   model: string;
   effort: string;
   authoritative: boolean;
+  closed: boolean;
+  touched: boolean;
   prUrl: string;
   threadId: string;
+  prKey: string;
   readonly events: Set<string>;
   fixRounds: number;
   readonly fallbacks: Set<string>;
@@ -121,8 +148,11 @@ const mergeStates = (into: PullRequestState, from: PullRequestState) => {
   for (const event of from.events) into.events.add(event);
   for (const fallback of from.fallbacks) into.fallbacks.add(fallback);
   into.fixRounds = Math.max(into.fixRounds, from.fixRounds);
+  into.closed = into.closed || from.closed;
+  into.touched = into.touched || from.touched;
   if (!into.prUrl && from.prUrl) into.prUrl = from.prUrl;
   if (!into.threadId && from.threadId) into.threadId = from.threadId;
+  if (!into.prKey && from.prKey) into.prKey = from.prKey;
   if (from.authoritative && !into.authoritative) {
     into.provider = from.provider;
     into.model = from.model;
@@ -135,17 +165,23 @@ const mergeStates = (into: PullRequestState, from: PullRequestState) => {
   if (into.effort === UNKNOWN) into.effort = from.effort;
 };
 
+const scopedKey = (repo: string, value: string) => JSON.stringify([repo, value]);
+
 /**
- * Folds `pr_outcome` events into one state per PR. Events name a PR by URL, by
- * its thread, or by the coordinator's key, which a later PR may reuse once the
- * first merges or is dropped, so a key only matches a PR that is still open.
+ * Folds prior and windowed `pr_outcome` events in one pass so reused keys and authoritative
+ * identity match an unbounded fold, while counting only events inside the window.
  */
-function pullRequestStates(events: ReadonlyArray<PullRequestEvent>) {
+function pullRequestStates(
+  events: ReadonlyArray<PullRequestEvent>,
+  priorOutcomes: ReadonlyArray<PullRequestEvent>,
+) {
+  const rateLimitsByProvider = new Map<string, number>();
+  if (events.length === 0) return { states: [] as PullRequestState[], rateLimitsByProvider };
+
   const states = new Map<number, PullRequestState>();
   const byUrl = new Map<string, number>();
   const byThread = new Map<string, number>();
   const byOpenKey = new Map<string, number>();
-  const rateLimitsByProvider = new Map<string, number>();
   let nextId = 0;
 
   const repoint = (from: number, to: number) => {
@@ -154,18 +190,20 @@ function pullRequestStates(events: ReadonlyArray<PullRequestEvent>) {
     }
   };
 
-  for (const event of events) {
+  const process = (event: PullRequestEvent, inWindow: boolean) => {
     const provider = orUnknown(event.provider);
-    const model = orUnknown(event.implementer_model || event.model);
-    const effort = orUnknown(event.effort);
+    const { model, effort } = splitModelEffort(
+      trimmed(event.implementer_model) || event.model,
+      event.effort,
+    );
     const kind = orUnknown(event.event);
-    if (kind === "rate_limited") increment(rateLimitsByProvider, provider);
+    if (inWindow && kind === "rate_limited") increment(rateLimitsByProvider, provider);
 
     const repo = event.repo ?? "";
     const threadId = trimmed(event.pr_thread_id);
     const prUrl = validPrUrl(event.pr_url);
     const prKey = trimmed(event.pr_key);
-    const scoped = (value: string) => JSON.stringify([repo, value]);
+    const scoped = (value: string) => scopedKey(repo, value);
 
     const matched: number[] = [];
     const urlMatch = prUrl ? byUrl.get(scoped(prUrl)) : undefined;
@@ -175,11 +213,10 @@ function pullRequestStates(events: ReadonlyArray<PullRequestEvent>) {
     const keyMatch = prKey ? byOpenKey.get(scoped(prKey)) : undefined;
     const keyed = keyMatch === undefined ? undefined : states.get(keyMatch);
     if (keyMatch !== undefined && keyed !== undefined && !matched.includes(keyMatch)) {
-      const closed = keyed.events.has("merged") || keyed.events.has("dropped");
       const urlConflict = prUrl !== "" && keyed.prUrl !== "" && keyed.prUrl !== prUrl;
       const threadConflict =
         threadId !== "" && keyed.threadId !== "" && keyed.threadId !== threadId;
-      if (!closed && !urlConflict && !threadConflict) matched.push(keyMatch);
+      if (!keyed.closed && !urlConflict && !threadConflict) matched.push(keyMatch);
     }
 
     let id: number;
@@ -187,12 +224,16 @@ function pullRequestStates(events: ReadonlyArray<PullRequestEvent>) {
       nextId += 1;
       id = nextId;
       states.set(id, {
+        repo,
         provider,
         model,
         effort,
         authoritative: false,
+        closed: false,
+        touched: false,
         prUrl,
         threadId,
+        prKey,
         events: new Set(),
         fixRounds: 0,
         fallbacks: new Set(),
@@ -217,8 +258,16 @@ function pullRequestStates(events: ReadonlyArray<PullRequestEvent>) {
       state.threadId = threadId;
       byThread.set(scoped(threadId), id);
     }
+    const closes = kind === "merged" || kind === "dropped";
+    if (closes) {
+      state.closed = true;
+      if (state.prKey && byOpenKey.get(scoped(state.prKey)) === id) {
+        byOpenKey.delete(scoped(state.prKey));
+      }
+    }
     if (prKey) {
-      if (kind === "merged" || kind === "dropped") {
+      state.prKey = prKey;
+      if (state.closed) {
         if (byOpenKey.get(scoped(prKey)) === id) byOpenKey.delete(scoped(prKey));
       } else {
         byOpenKey.set(scoped(prKey), id);
@@ -238,6 +287,8 @@ function pullRequestStates(events: ReadonlyArray<PullRequestEvent>) {
     }
     if (authoritative) state.authoritative = true;
 
+    if (!inWindow) return;
+    state.touched = true;
     state.events.add(kind);
     for (const fallback of event.harness_fallbacks ?? []) {
       if (fallback) state.fallbacks.add(fallback);
@@ -247,8 +298,29 @@ function pullRequestStates(events: ReadonlyArray<PullRequestEvent>) {
     } else if (kind === "fix_round") {
       state.fixRounds += 1;
     }
+  };
+
+  for (const event of priorOutcomes) process(event, false);
+  for (const event of events) process(event, true);
+
+  return {
+    states: [...states.values()].filter((state) => state.touched),
+    rateLimitsByProvider,
+  };
+}
+
+function prStatusCounts(states: ReadonlyArray<PullRequestState>): PrOutcomeStatusCounts {
+  let merged = 0;
+  let dropped = 0;
+  let stopped = 0;
+  let open = 0;
+  for (const state of states) {
+    if (state.events.has("merged")) merged += 1;
+    else if (state.events.has("dropped")) dropped += 1;
+    else if (state.events.has("stopped")) stopped += 1;
+    else open += 1;
   }
-  return { states: [...states.values()], rateLimitsByProvider };
+  return { merged, open, stopped, dropped };
 }
 
 function qualityRows(states: ReadonlyArray<PullRequestState>): PrOutcomeQualityRow[] {
@@ -303,7 +375,10 @@ function qualityRows(states: ReadonlyArray<PullRequestState>): PrOutcomeQualityR
 }
 
 function reviewSummary(reviews: ReadonlyArray<ReviewEvent>, fallbacks: Map<string, number>) {
-  const buckets = new Map<string, { key: [string, string, string]; row: PrOutcomeReviewRow }>();
+  const buckets = new Map<
+    string,
+    { key: [string, string, string, string]; row: PrOutcomeReviewRow }
+  >();
   let mixedConfirmed = 0;
   let mixedNonImplementerUnique = 0;
   let piLocalRuns = 0;
@@ -320,7 +395,7 @@ function reviewSummary(reviews: ReadonlyArray<ReviewEvent>, fallbacks: Map<strin
 
     for (const reviewer of event.reviewers) {
       const family = orUnknown(reviewer.family);
-      const model = orUnknown(reviewer.model);
+      const { model, effort } = splitModelEffort(reviewer.model, reviewer.effort);
       const lens = orUnknown(trimmed(reviewer.lens).toLowerCase());
       const fallback = reviewer.fallback ?? "";
       if (fallback) increment(fallbacks, fallback);
@@ -337,11 +412,12 @@ function reviewSummary(reviews: ReadonlyArray<ReviewEvent>, fallbacks: Map<strin
       const uniqueConfirmed = reviewer.unique_confirmed ?? 0;
       const confirmed = blocking + worthFixing;
 
-      const key: [string, string, string] = [family, model, lens];
+      const key: [string, string, string, string] = [family, model, effort, lens];
       const id = JSON.stringify(key);
       const row = buckets.get(id)?.row ?? {
         family,
         model,
+        effort,
         lens,
         runs: 0,
         proposed: 0,
@@ -410,7 +486,11 @@ function reviewSummary(reviews: ReadonlyArray<ReviewEvent>, fallbacks: Map<strin
 /** `events` are the window's, in the order they were recorded. */
 export function buildPrOutcomeReport(
   events: ReadonlyArray<PrOutcomeEvent>,
-  options: { readonly days: number; readonly repo: string | undefined },
+  options: {
+    readonly days: number;
+    readonly repo: string | undefined;
+    readonly priorOutcomes?: ReadonlyArray<PullRequestEvent> | undefined;
+  },
 ): PrOutcomeReport {
   const repos = [...new Set(events.flatMap((event) => (event.repo ? [event.repo] : [])))].toSorted(
     (a, b) => compareKeys([a], [b]),
@@ -420,9 +500,15 @@ export function buildPrOutcomeReport(
   const dispatches = shown.filter((event): event is DispatchEvent => event.type === "dispatch");
   const reviews = shown.filter((event): event is ReviewEvent => event.type === "review");
   const outcomes = shown.filter((event): event is PullRequestEvent => event.type === "pr_outcome");
+  const priorOutcomes =
+    options.priorOutcomes === undefined
+      ? []
+      : repo === undefined
+        ? options.priorOutcomes
+        : options.priorOutcomes.filter((event) => event.repo === repo);
 
   const fallbacks = new Map<string, number>();
-  const { states, rateLimitsByProvider } = pullRequestStates(outcomes);
+  const { states, rateLimitsByProvider } = pullRequestStates(outcomes, priorOutcomes);
   for (const state of states) {
     for (const fallback of state.fallbacks) increment(fallbacks, fallback);
   }
@@ -437,6 +523,7 @@ export function buildPrOutcomeReport(
       reviews: reviews.length,
       prOutcomes: outcomes.length,
     },
+    statusCounts: prStatusCounts(states),
     routing: routingRows(dispatches),
     rateLimitsByProvider: namedCounts(rateLimitsByProvider),
     prQuality: qualityRows(states),
