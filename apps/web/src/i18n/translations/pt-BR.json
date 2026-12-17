@@ -19477,8 +19477,8 @@
   "c252355a8f2e8f2d": "Executar a cada",
   "a64cd4ce499fb678": "Ativado",
   "a8fad08ceff4e04f": "Tarefas desativadas continuam salvas, mas não são executadas.",
-  "529029ee94616f19": [
-    "Screenshots captura visualizações de antes e depois em um worktree executor isolado, compara as imagens e anexa a tabela aprovada ao pull request. Inicie com ",
+  "ffa26f52305cf4ae": [
+    "Screenshots captura visualizações de antes e depois em um worktree executor isolado, compara as imagens e adiciona a tabela ao pull request. Inicie com ",
     ["slashCommand"],
     " ou ",
     ["skillCommand"],

@@ -19551,8 +19551,8 @@
   "c252355a8f2e8f2d": "Exécuter toutes les",
   "a64cd4ce499fb678": "Activé",
   "a8fad08ceff4e04f": "Les tâches désactivées restent enregistrées mais ne s’exécutent pas.",
-  "529029ee94616f19": [
-    "Screenshots capture des vues avant et après sur un worktree d’exécution isolé, les compare et joint le tableau validé à une pull request. Lancez-le avec ",
+  "ffa26f52305cf4ae": [
+    "Screenshots capture des vues avant et après sur un worktree d’exécution isolé, les compare et ajoute le tableau à la pull request. Lancez-le avec ",
     ["slashCommand"],
     " ou ",
     ["skillCommand"],

@@ -19526,8 +19526,8 @@
   "c252355a8f2e8f2d": "Ausführen alle",
   "a64cd4ce499fb678": "Aktiviert",
   "a8fad08ceff4e04f": "Deaktivierte Aufgaben bleiben gespeichert, werden aber nicht ausgeführt.",
-  "529029ee94616f19": [
-    "Screenshots nimmt Vorher- und Nachher-Ansichten in einem isolierten Runner-Worktree auf, vergleicht sie und hängt die bestätigte Tabelle an einen Pull Request an. Starte es im Eingabefeld mit ",
+  "ffa26f52305cf4ae": [
+    "Screenshots nimmt Vorher- und Nachher-Ansichten in einem isolierten Runner-Worktree auf, vergleicht sie und fügt die Tabelle dem Pull Request hinzu. Starte es im Eingabefeld mit ",
     ["slashCommand"],
     " oder ",
     ["skillCommand"],
