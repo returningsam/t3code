@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
 import {
+  playbookCommandMatchesQuery,
   searchSlashCommandItems,
   slashCommandItemsForPromptPosition,
 } from "./composerSlashCommandSearch";
@@ -93,5 +94,20 @@ describe("composerSlashCommandSearch", () => {
       "playbook:screenshots",
       "playbook:coordinate",
     ]);
+  });
+
+  it("lists every item for an empty / query", () => {
+    const all = ITEMS.map((item) => item.id);
+    expect(searchSlashCommandItems(ITEMS, "").map((item) => item.id)).toEqual(all);
+    expect(searchSlashCommandItems(ITEMS, "/").map((item) => item.id)).toEqual(all);
+  });
+
+  it("matches playbooks for an empty $ query and for a typed prefix", () => {
+    for (const { command } of Object.values(PLAYBOOKS)) {
+      expect(playbookCommandMatchesQuery(command, "")).toBe(true);
+    }
+    expect(playbookCommandMatchesQuery(PLAYBOOKS.review.command, "h")).toBe(true);
+    expect(playbookCommandMatchesQuery(PLAYBOOKS.review.command, "rev")).toBe(true);
+    expect(playbookCommandMatchesQuery(PLAYBOOKS.review.command, "x")).toBe(false);
   });
 });
