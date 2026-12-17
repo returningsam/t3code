@@ -29,7 +29,7 @@ export function WorktreeWorkflowSettings() {
         serverScoped
         {...searchableSetting("worktree-workflow-tools")}
         settingKeys={["worktreeWorkflowEnabled"]}
-        description={gt`Role-based agent routing, built-in workflows including Coordinate, the container worktree layout, the shared heavy-job queue, PR outcomes on the Usage page, and the Implement, /herd-review, and /screenshots actions. Off keeps the standard behavior.`}
+        description={gt`Role-based agent routing, the container worktree layout, the shared heavy-job queue, PR outcomes on the Usage page, and the Implement, /herd-review, /screenshots, and /coordinate actions. Off keeps the standard behavior.`}
         control={
           <ScopedSwitch
             settingKeys={["worktreeWorkflowEnabled"]}

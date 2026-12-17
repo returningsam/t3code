@@ -3,8 +3,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import type { ServerSettings } from "./settings.ts";
-
 export const MIN_COORDINATE_CONCURRENCY = 1;
 export const MAX_COORDINATE_CONCURRENCY = 10;
 const DEFAULT_COORDINATE_CONCURRENCY = 3;
@@ -25,7 +23,6 @@ const CoordinateMaxFixRounds = Schema.Int.check(
 );
 
 const CoordinateSettingsFields = Schema.Struct({
-  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   concurrency: CoordinateConcurrency.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_COORDINATE_CONCURRENCY)),
   ),
@@ -43,7 +40,6 @@ const decodeMaxFixRounds = Schema.decodeUnknownOption(CoordinateMaxFixRounds);
 function keepValidCoordinateSettings(value: unknown): typeof CoordinateSettingsFields.Encoded {
   const record = isRecord(value) ? value : {};
   return {
-    ...(typeof record.enabled === "boolean" ? { enabled: record.enabled } : {}),
     ...Option.match(decodeConcurrency(record.concurrency), {
       onNone: () => ({}),
       onSome: (concurrency) => ({ concurrency }),
@@ -68,14 +64,7 @@ export const CoordinateSettings = Schema.Unknown.pipe(
 export type CoordinateSettings = typeof CoordinateSettings.Type;
 
 export const CoordinateSettingsPatch = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
   concurrency: Schema.optionalKey(CoordinateConcurrency),
   maxFixRounds: Schema.optionalKey(CoordinateMaxFixRounds),
 });
 export type CoordinateSettingsPatch = typeof CoordinateSettingsPatch.Type;
-
-/** Whether this server offers Coordinate in the composer: worktree workflow, workflows, and its own switch. */
-export const coordinateAvailable = (
-  settings: Pick<ServerSettings, "worktreeWorkflowEnabled" | "workflowsEnabled" | "coordinate">,
-): boolean =>
-  settings.worktreeWorkflowEnabled && settings.workflowsEnabled && settings.coordinate.enabled;

@@ -2590,10 +2590,6 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.workflowsCancel,
       concurrency: workflowRunConcurrency,
     }),
-    startWorkflowRun: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:workflows:start",
-      tag: WS_METHODS.workflowsStart,
-    }),
     // Saves and deletes of one file go one after another: each carries its own text.
     saveWorkflowDefinition: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:workflows:save-definition",

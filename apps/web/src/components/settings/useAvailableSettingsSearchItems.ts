@@ -6,11 +6,14 @@ import { usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { isElectron } from "~/env";
 import { isLocalEnvironmentDisabled } from "~/localEnvironment";
-import { coordinateSettingsAvailable } from "~/state/coordinate";
 import { desktopWslStateAtom } from "~/state/desktopWslState";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { usePeerLinkHosts } from "~/state/peerLinks";
-import { playbookSettingsAvailable, screenshotsSettingsAvailable } from "~/state/playbooks";
+import {
+  coordinateSettingsAvailable,
+  playbookSettingsAvailable,
+  screenshotsSettingsAvailable,
+} from "~/state/playbooks";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { isWslSettingsRowVisible } from "./ConnectionsSettings.logic";

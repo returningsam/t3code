@@ -1,5 +1,4 @@
 import type {
-  AgentRoutingRole,
   ModelSelection,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   ProviderInteractionMode,
@@ -37,24 +36,6 @@ export interface AgentLaunch {
   readonly interactionMode?: ProviderInteractionMode | undefined;
 }
 
-export const AgentModelUsed = Schema.Struct({
-  providerInstanceId: Schema.String,
-  model: Schema.String,
-  effort: Schema.optionalKey(Schema.String),
-  routingRole: Schema.optionalKey(Schema.String),
-  routingReason: Schema.optionalKey(Schema.String),
-  headroom: Schema.optionalKey(
-    Schema.Record(
-      Schema.String,
-      Schema.Struct({
-        left: Schema.Number,
-        window: Schema.optionalKey(Schema.String),
-      }),
-    ),
-  ),
-});
-export type AgentModelUsed = typeof AgentModelUsed.Type;
-
 export const AgentTurn = Schema.Struct({
   threadId: Schema.String,
   turnId: Schema.String,
@@ -64,8 +45,6 @@ export const AgentTurn = Schema.Struct({
   startedAt: Schema.optional(Schema.Number),
   /** Why no turn was started, for a step that takes that as an answer. The ids are then empty. */
   failed: Schema.optional(Schema.String),
-  /** The resolved provider, model, and routing metadata used to start this turn, when known. */
-  model: Schema.optional(AgentModelUsed),
 });
 export type AgentTurn = typeof AgentTurn.Type;
 
@@ -105,8 +84,6 @@ export class WorkflowAgents extends Context.Service<
       readonly prompt: string;
       readonly outputSchema: Readonly<Record<string, Schema.Json>> | undefined;
       readonly model: AgentModel | undefined;
-      /** Route by agent routing policy when `model` is omitted and Worktree workflow is on. */
-      readonly routingRole?: AgentRoutingRole | undefined;
       /** The project a new thread is made in: its id, or its folder. Not needed to continue `thread`. */
       readonly project: string | undefined;
       /** The linked environment to run in. Absent for this one. */

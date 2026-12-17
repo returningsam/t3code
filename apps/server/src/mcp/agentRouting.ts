@@ -8,7 +8,6 @@ import {
   type AgentRoutingChoice,
   type AgentRoutingReport,
   type AgentRoutingRole,
-  isProviderAvailable,
   type ModelSelection,
   type OrchestratorMcpProviderCapability,
   type OrchestratorMcpTarget,
@@ -18,77 +17,6 @@ import {
   type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
-import {
-  isUsageWindowActive,
-  remainingPercent,
-  sortUsageWindows,
-} from "@t3tools/shared/usageLimits";
-
-export function withWorkspaceModels(
-  providers: ReadonlyArray<ServerProvider>,
-  cwd: string | undefined,
-): ReadonlyArray<ServerProvider> {
-  return cwd === undefined
-    ? providers
-    : providers.map((provider) => {
-        const models = provider.workspaceSnapshots?.find(
-          (snapshot) => snapshot.cwd === cwd,
-        )?.models;
-        return models === undefined ? provider : { ...provider, models };
-      });
-}
-
-export function activeCapabilityUsage(
-  provider: ServerProvider,
-  now: number,
-): OrchestratorMcpProviderCapability["usage"] {
-  if (provider.usageLimits === undefined || provider.usageLimits.windows.length === 0) {
-    return undefined;
-  }
-  const windows = sortUsageWindows(provider.driver, provider.usageLimits.windows)
-    .filter((window) => isUsageWindowActive(window, now))
-    .map((window) => ({
-      id: window.id,
-      label: window.label,
-      kind: window.kind,
-      leftPercent: window.usedPercent >= 100 ? 0 : Math.max(1, remainingPercent(window)),
-      ...(window.resetsAt === undefined ? {} : { resetsAt: window.resetsAt }),
-      ...(window.windowDurationMins === undefined
-        ? {}
-        : { windowDurationMins: window.windowDurationMins }),
-      ...(window.modelIds === undefined ? {} : { modelIds: [...window.modelIds] }),
-      ...(window.providerIds === undefined ? {} : { providerIds: [...window.providerIds] }),
-    }));
-  if (windows.length === 0) return undefined;
-  return { checkedAt: provider.usageLimits.checkedAt, windows };
-}
-
-export function providerConstraints(
-  provider: ServerProvider | undefined,
-  supportsOrchestrationV2: boolean,
-): ReadonlyArray<string> {
-  const constraints: Array<string> = [];
-  if (!supportsOrchestrationV2) {
-    constraints.push("No V2 provider adapter is registered.");
-  }
-  if (provider === undefined) return constraints;
-  if (!isProviderAvailable(provider)) {
-    constraints.push(provider.unavailableReason ?? "Provider driver is unavailable.");
-  }
-  if (!provider.enabled) {
-    constraints.push("Provider instance is disabled.");
-    // Disabled snapshots contain placeholders for installation, health, and auth.
-    return constraints;
-  }
-  if (!provider.installed) constraints.push("Provider executable is not installed.");
-  if (provider.status === "error" || provider.status === "disabled") {
-    constraints.push(provider.message ?? `Provider status is ${provider.status}.`);
-  }
-  if (provider.auth.status === "unauthenticated") {
-    constraints.push("Provider is not authenticated.");
-  }
-  return constraints;
-}
 
 /** What routing reads on this server: providers, the caller, and usage while agents may see it. */
 export interface AgentRoutingContext {
@@ -97,8 +25,6 @@ export interface AgentRoutingContext {
   readonly parent:
     | { readonly projectId: ProjectId; readonly modelSelection: ModelSelection }
     | undefined;
-  /** Used for project-level provider enablement when no parent thread is present (e.g. workflows). */
-  readonly projectId?: ProjectId | undefined;
   readonly now: number;
   /** The reasons an instance cannot run a child task, as `orchestrator_capabilities` lists them. */
   readonly constraintsOf: (provider: ServerProvider) => ReadonlyArray<string>;
@@ -121,7 +47,6 @@ const advertisedSlug = (provider: ServerProvider | undefined, model: string) =>
 
 function routeAgentRole(role: AgentRoutingRole, context: AgentRoutingContext): AgentRoute {
   const { parent, settings } = context;
-  const projectId = parent?.projectId ?? context.projectId;
   const caller = parent?.modelSelection;
   return resolveAgentRoute({
     role,
@@ -130,8 +55,8 @@ function routeAgentRole(role: AgentRoutingRole, context: AgentRoutingContext): A
       providerInstanceId: provider.instanceId,
       driverKind: provider.driver,
       eligible:
-        (projectId === undefined ||
-          resolveProjectProviderInstanceEnabled(settings, projectId, provider.instanceId)) &&
+        (parent === undefined ||
+          resolveProjectProviderInstanceEnabled(settings, parent.projectId, provider.instanceId)) &&
         context.constraintsOf(provider).length === 0,
       models: provider.models.map((model) => ({
         id: model.slug,

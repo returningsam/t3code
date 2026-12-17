@@ -417,4 +417,54 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
         }
       }),
   );
+
+  it.effect(
+    "migrates legacy coordinate and playbooks policy objects and allows dotted playbook keys",
+    () =>
+      Effect.gen(function* () {
+        const base = { schemaVersion: 1, organization: "Example Corp" };
+        const legacyCoordinate = yield* loadFrom(
+          JSON.stringify({
+            ...base,
+            settings: {
+              coordinate: {
+                value: { enabled: false, concurrency: 4, maxFixRounds: 1 },
+                locked: true,
+              },
+            },
+          }),
+        );
+        assert.deepEqual(legacyCoordinate.summary?.lockedSettings, [
+          "coordinate",
+          "playbooks.coordinate.enabled",
+        ]);
+        const locked = legacyCoordinate.settings.applyLocks(DEFAULT_SERVER_SETTINGS);
+        assert.deepEqual(locked.coordinate, { concurrency: 4, maxFixRounds: 1 });
+        assert.isFalse(locked.playbooks.coordinate.enabled);
+
+        const { coordinate: _coordinate, ...legacyPlaybooksValue } =
+          DEFAULT_SERVER_SETTINGS.playbooks;
+        const legacyPlaybooks = yield* loadFrom(
+          JSON.stringify({
+            ...base,
+            settings: {
+              playbooks: { value: legacyPlaybooksValue, locked: true },
+            },
+          }),
+        );
+        assert.isTrue(
+          legacyPlaybooks.settings.applyLocks(DEFAULT_SERVER_SETTINGS).playbooks.coordinate.enabled,
+        );
+
+        const dotted = yield* loadFrom(
+          JSON.stringify({
+            ...base,
+            settings: {
+              "playbooks.coordinate.enabled": { value: false, locked: false },
+            },
+          }),
+        );
+        assert.isFalse(dotted.settings.defaults.playbooks.coordinate.enabled);
+      }),
+  );
 });

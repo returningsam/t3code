@@ -44,6 +44,7 @@ import {
   ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
+import { formatPreparedPlaybookCommand, parsePlaybookCommand } from "@t3tools/playbooks/prompt";
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { latestUnheldRun } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -75,7 +76,10 @@ import { projectTurnItemForDetail } from "./WireProjection.ts";
 import { cancelledBeforeStart, latestRestartContinuation } from "./RestartBackgroundNote.ts";
 import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
+import * as PlaybookService from "../playbooks/PlaybookService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ProjectStore from "./ProjectStore.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { checkOutput, outputRequestProblem } from "./runOutput.ts";
 import { routineSpan } from "@t3tools/shared/observability";
@@ -428,6 +432,7 @@ export interface ThreadManagementServiceShape {
   ) => Effect.Effect<void, LegacyV1ThreadImporter.LegacyV1ThreadImportError>;
   readonly dispatch: (
     command: OrchestrationV2ServerCommand,
+    options?: { readonly expandPlaybookCommands?: boolean },
   ) => Effect.Effect<
     Orchestrator.OrchestratorV2DispatchResult,
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
@@ -642,6 +647,9 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const worktreeRestore = yield* ThreadWorktreeRestore;
+  const playbooks = yield* PlaybookService.PlaybookService;
+  const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+  const projectStore = yield* Effect.serviceOption(ProjectStore.ProjectStoreV2);
 
   const assertProviderInstanceEnabled: ThreadManagementServiceShape["assertProviderInstanceEnabled"] =
     (input) =>
@@ -837,10 +845,133 @@ const make = Effect.gen(function* () {
     }
   };
 
-  const dispatch: ThreadManagementServiceShape["dispatch"] = (command) =>
+  const isShadowedByProvider = Effect.fn("orchestrationV2.threadManagement.isShadowedByProvider")(
+    function* (
+      command: Extract<
+        OrchestrationV2ServerCommand,
+        { type: "message.dispatch" | "thread.create" }
+      >,
+      sigil: "/" | "$",
+      commandName: string,
+    ) {
+      if (Option.isNone(providerRegistry)) return false;
+      let instanceId: ProviderInstanceId;
+      let projectId: ProjectId | undefined;
+      let cwd: string | undefined;
+      if (command.type === "thread.create") {
+        instanceId = command.modelSelection.instanceId;
+        projectId = command.projectId;
+        cwd = command.worktreePath ?? undefined;
+      } else {
+        const projection = yield* orchestrator
+          .getThreadRecords(command.threadId, [])
+          .pipe(Effect.orElseSucceed(() => undefined));
+        const resolved = command.modelSelection ?? projection?.thread.modelSelection;
+        if (resolved === undefined) return false;
+        instanceId = resolved.instanceId;
+        projectId = projection?.thread.projectId;
+        cwd = projection?.thread.worktreePath ?? undefined;
+      }
+      const providers = yield* providerRegistry.value.getProviders;
+      const provider = providers.find((candidate) => candidate.instanceId === instanceId);
+      if (provider === undefined) return false;
+      if (cwd === undefined && projectId !== undefined && Option.isSome(projectStore)) {
+        const project = yield* projectStore.value
+          .get(projectId)
+          .pipe(Effect.orElseSucceed(() => Option.none()));
+        cwd = Option.getOrUndefined(project)?.workspaceRoot;
+      }
+      const snapshot =
+        cwd === undefined
+          ? undefined
+          : provider.workspaceSnapshots?.find((candidate) => candidate.cwd === cwd);
+      const entries =
+        sigil === "/"
+          ? (snapshot?.slashCommands ?? provider.slashCommands)
+          : (snapshot?.skills ?? provider.skills);
+      return entries.some((entry) => entry.name.toLowerCase() === commandName);
+    },
+  );
+
+  const expandPlaybookCommand = Effect.fn("orchestrationV2.threadManagement.expandPlaybookCommand")(
+    function* (
+      command: OrchestrationV2ServerCommand,
+    ): Effect.fn.Return<
+      OrchestrationV2ServerCommand,
+      Orchestrator.OrchestratorCommandRejectedError
+    > {
+      if (
+        command.type === "message.dispatch" &&
+        (command.guestMessageId !== undefined ||
+          command.manualContinuationOfRunId !== undefined ||
+          command.restartContinuationOfRunId !== undefined ||
+          command.usageLimitContinuationOfRunId !== undefined ||
+          command.delegatedCompletion !== undefined ||
+          command.notification !== undefined ||
+          command.steerFollowUpOfRunId !== undefined ||
+          command.idleCompaction !== undefined)
+      ) {
+        return command;
+      }
+      const text =
+        command.type === "message.dispatch"
+          ? command.text
+          : command.type === "thread.create"
+            ? command.initialMessage?.text
+            : undefined;
+      if (
+        text === undefined ||
+        (command.type !== "message.dispatch" && command.type !== "thread.create")
+      ) {
+        return command;
+      }
+      const parsed = parsePlaybookCommand(text);
+      if (parsed === null) return command;
+      if (yield* hasReceipt(command.commandId)) return command;
+      if (yield* isShadowedByProvider(command, parsed.sigil, parsed.command)) return command;
+      const prepared = yield* playbooks.prepare({ playbook: parsed.playbook }).pipe(
+        Effect.catchTags({
+          ServerPreparePlaybookError: (error) =>
+            error.reason === "disabled"
+              ? Effect.succeed(null)
+              : Effect.logWarning("Failed to prepare playbook command during dispatch", {
+                  commandId: command.commandId,
+                  commandType: command.type,
+                  playbook: parsed.playbook,
+                  cause: error.cause,
+                }).pipe(
+                  Effect.andThen(
+                    Effect.fail(
+                      new Orchestrator.OrchestratorCommandRejectedError({
+                        commandId: command.commandId,
+                        commandType: command.type,
+                        cause: error.message,
+                      }),
+                    ),
+                  ),
+                ),
+        }),
+      );
+      if (prepared === null) return command;
+      const expanded = formatPreparedPlaybookCommand(prepared.prompt, parsed.rest);
+      if (command.type === "message.dispatch") {
+        return { ...command, text: expanded };
+      }
+      return command.initialMessage === undefined
+        ? command
+        : { ...command, initialMessage: { ...command.initialMessage, text: expanded } };
+    },
+  );
+
+  const dispatch: ThreadManagementServiceShape["dispatch"] = (command, options) =>
     ensureCommandTranscripts(command).pipe(
       Effect.andThen(assertDispatchTargetEnabled(command)),
-      Effect.andThen(orchestrator.dispatch(command)),
+      Effect.andThen(
+        options?.expandPlaybookCommands === false
+          ? Effect.succeed(command)
+          : expandPlaybookCommand(command),
+      ),
+      Effect.flatMap((prepared) => orchestrator.dispatch(prepared)),
     );
 
   const getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"] = (
@@ -2180,6 +2311,7 @@ export const layer: Layer.Layer<
 > = Layer.effect(ThreadManagementService, make).pipe(
   Layer.provide(layerLegacyV1ThreadImporterNoop),
   Layer.provide(layerThreadWorktreeRestoreNoop),
+  Layer.provide(PlaybookService.layerDisabled),
   Layer.provide(ThreadCommandExecutor.layer),
 );
 
@@ -2188,6 +2320,7 @@ export const layerWithLegacyImporter: Layer.Layer<
   never,
   | LegacyV1ThreadImporter.LegacyV1ThreadImporter
   | ThreadWorktreeRestore
+  | PlaybookService.PlaybookService
   | Orchestrator.OrchestratorV2
   | ProviderSessionManager.ProviderSessionManagerV2
   | ServerSettings.ServerSettingsService

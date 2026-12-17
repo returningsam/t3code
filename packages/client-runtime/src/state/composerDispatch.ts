@@ -1,8 +1,4 @@
-import {
-  isClearComposerCommand,
-  parseCoordinateCommand,
-  parseSideChatCommand,
-} from "@t3tools/shared/composerTrigger";
+import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 
 import { parseCodexFeedbackCommand } from "./threadFeedback.ts";
@@ -66,22 +62,14 @@ export function composerRunsDraftLocally(input: {
   readonly commandText?: string;
   readonly holdsOnlyText: boolean;
   readonly sideChat: boolean;
-  readonly coordinate?: boolean | { readonly slash: boolean; readonly skill: boolean };
   readonly usageLimits: boolean;
   readonly codexFeedback: boolean;
   readonly freshSession: boolean;
 }): boolean {
   if (input.sideChat && parseSideChatCommand(input.text) !== null) return true;
   if (!input.holdsOnlyText) return false;
-  const coordinateSigils =
-    typeof input.coordinate === "object"
-      ? input.coordinate
-      : input.coordinate === true
-        ? { slash: true, skill: true }
-        : null;
   const commandText = input.commandText ?? input.text;
   return (
-    (coordinateSigils !== null && parseCoordinateCommand(input.text, coordinateSigils) !== null) ||
     (input.usageLimits && isUsageLimitsCommand(input.text)) ||
     (input.codexFeedback && parseCodexFeedbackCommand(commandText) !== null) ||
     (input.freshSession && isClearComposerCommand(commandText))

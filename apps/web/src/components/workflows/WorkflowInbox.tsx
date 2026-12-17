@@ -57,7 +57,6 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
 import type { WorkflowPaneTab } from "./workflowPane.logic";
-import { WorkflowBuiltInBadge } from "./WorkflowBuiltInBadge";
 import {
   useOpenReferencePage,
   WorkflowReferenceChip,
@@ -1167,7 +1166,6 @@ export function WorkflowInbox({
                         <span className="flex items-center gap-2">
                           <WorkflowChip name={candidate.name} />
                           {candidate.name}
-                          {candidate.builtIn ? <WorkflowBuiltInBadge /> : null}
                         </span>
                       </SelectItem>
                     ))}

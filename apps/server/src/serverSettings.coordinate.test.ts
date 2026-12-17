@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { coordinateAvailable, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, playbookAvailable } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -12,10 +12,10 @@ import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import * as ServerSettingsModule from "./serverSettings.ts";
 
-const layerServerSettings = () =>
+const layerServerSettings = (policy?: Parameters<typeof ManagedPolicy.layerTest>[0]) =>
   ServerSettingsModule.layer.pipe(
     Layer.provide(ServerSecretStore.layer),
-    Layer.provide(ManagedPolicy.layerTest()),
+    Layer.provide(ManagedPolicy.layerTest(policy)),
     Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
     Layer.provideMerge(
       Layer.fresh(ServerConfig.layerTest(process.cwd(), { prefix: "t3code-coordinate-settings-" })),
@@ -33,32 +33,34 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("coordinate setti
         .pipe(Effect.map((raw) => JSON.parse(raw)));
 
       assert.deepEqual((yield* service.getSettings).coordinate, {
-        enabled: true,
         concurrency: 3,
         maxFixRounds: 2,
       });
 
       yield* service.updateSettings({ coordinate: { concurrency: 5 } });
-      yield* service.updateSettings({ coordinate: { maxFixRounds: 0, enabled: false } });
-      assert.deepEqual((yield* service.getSettings).coordinate, {
-        enabled: false,
-        concurrency: 5,
-        maxFixRounds: 0,
+      yield* service.updateSettings({
+        coordinate: { maxFixRounds: 0 },
+        playbooks: { coordinate: { enabled: false, instructions: "# Custom" } },
       });
-      assert.deepEqual((yield* readFile).coordinate, {
-        enabled: false,
-        concurrency: 5,
-        maxFixRounds: 0,
+      const updated = yield* service.getSettings;
+      assert.deepEqual(updated.coordinate, { concurrency: 5, maxFixRounds: 0 });
+      assert.deepEqual(updated.playbooks.coordinate, { enabled: false, instructions: "# Custom" });
+      assert.deepEqual((yield* readFile).coordinate, { concurrency: 5, maxFixRounds: 0 });
+      assert.deepEqual((yield* readFile).playbooks, {
+        coordinate: { enabled: false, instructions: "# Custom" },
       });
 
       yield* service.updateSettings({
-        coordinate: { enabled: true, concurrency: 3, maxFixRounds: 2 },
+        coordinate: { concurrency: 3, maxFixRounds: 2 },
+        playbooks: { coordinate: { enabled: true, instructions: null } },
       });
-      assert.notProperty(yield* readFile, "coordinate");
+      const reset = yield* readFile;
+      assert.notProperty(reset, "coordinate");
+      assert.notProperty(reset, "playbooks");
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it.effect("falls back per field for hand-edited invalid values", () =>
+  it.effect("falls back per field for hand-edited invalid values and keeps legacy enabled", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;
       const config = yield* ServerConfig.ServerConfig;
@@ -75,44 +77,110 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("coordinate setti
       );
 
       const settings = yield* service.getSettings;
-      assert.deepEqual(settings.coordinate, {
-        enabled: false,
-        concurrency: 3,
-        maxFixRounds: 2,
-      });
+      assert.deepEqual(settings.coordinate, { concurrency: 3, maxFixRounds: 2 });
+      assert.isFalse(settings.playbooks.coordinate.enabled);
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it("evaluates coordinateAvailable across all three toggles", () => {
-    assert.isFalse(coordinateAvailable(DEFAULT_SERVER_SETTINGS));
-    assert.isFalse(
-      coordinateAvailable({
-        ...DEFAULT_SERVER_SETTINGS,
-        worktreeWorkflowEnabled: true,
-        workflowsEnabled: false,
-      }),
-    );
-    assert.isFalse(
-      coordinateAvailable({
-        ...DEFAULT_SERVER_SETTINGS,
-        worktreeWorkflowEnabled: false,
-        workflowsEnabled: true,
-      }),
-    );
-    assert.isFalse(
-      coordinateAvailable({
-        ...DEFAULT_SERVER_SETTINGS,
-        worktreeWorkflowEnabled: true,
-        workflowsEnabled: true,
-        coordinate: { ...DEFAULT_SERVER_SETTINGS.coordinate, enabled: false },
-      }),
-    );
+  it.effect("prefers playbooks.coordinate.enabled over the legacy coordinate.enabled key", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.writeFileString(
+        config.settingsPath,
+        JSON.stringify({
+          coordinate: { enabled: false },
+          playbooks: { coordinate: { enabled: true } },
+        }),
+      );
+
+      assert.isTrue((yield* service.getSettings).playbooks.coordinate.enabled);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect(
+    "falls back to legacy coordinate.enabled when playbooks.coordinate.enabled is invalid",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        yield* fs.writeFileString(
+          config.settingsPath,
+          JSON.stringify({
+            coordinate: { enabled: false },
+            playbooks: { coordinate: { enabled: null } },
+          }),
+        );
+
+        assert.isFalse((yield* service.getSettings).playbooks.coordinate.enabled);
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect(
+    "preserves a legacy coordinate.enabled opt-out across unrelated writes under a matching policy default",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        yield* fs.writeFileString(
+          config.settingsPath,
+          JSON.stringify({ coordinate: { enabled: false } }),
+        );
+
+        yield* service.updateSettings({ coordinate: { concurrency: 4 } });
+        const persisted = JSON.parse(yield* fs.readFileString(config.settingsPath));
+        assert.deepEqual(persisted.playbooks, { coordinate: { enabled: false } });
+      }).pipe(
+        Effect.provide(
+          layerServerSettings({
+            schemaVersion: 1,
+            organization: "Example Corp",
+            settings: {
+              "playbooks.coordinate.enabled": { value: false, locked: false },
+            },
+          }),
+        ),
+      ),
+  );
+
+  it("gates coordinate playbook availability on worktreeWorkflowEnabled and its own switch without workflowsEnabled", () => {
+    assert.isFalse(playbookAvailable(DEFAULT_SERVER_SETTINGS, "coordinate"));
     assert.isTrue(
-      coordinateAvailable({
-        ...DEFAULT_SERVER_SETTINGS,
-        worktreeWorkflowEnabled: true,
-        workflowsEnabled: true,
-      }),
+      playbookAvailable(
+        {
+          ...DEFAULT_SERVER_SETTINGS,
+          worktreeWorkflowEnabled: true,
+          workflowsEnabled: false,
+        },
+        "coordinate",
+      ),
+    );
+    assert.isFalse(
+      playbookAvailable(
+        {
+          ...DEFAULT_SERVER_SETTINGS,
+          worktreeWorkflowEnabled: false,
+          workflowsEnabled: true,
+        },
+        "coordinate",
+      ),
+    );
+    assert.isFalse(
+      playbookAvailable(
+        {
+          ...DEFAULT_SERVER_SETTINGS,
+          worktreeWorkflowEnabled: true,
+          workflowsEnabled: true,
+          playbooks: {
+            ...DEFAULT_SERVER_SETTINGS.playbooks,
+            coordinate: { ...DEFAULT_SERVER_SETTINGS.playbooks.coordinate, enabled: false },
+          },
+        },
+        "coordinate",
+      ),
     );
   });
 });

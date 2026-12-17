@@ -12,6 +12,7 @@ const LINK_PATTERNS: Record<PlaybookId, ReturnType<typeof linkPatterns>> = {
   implement: linkPatterns(PLAYBOOKS.implement.fileName),
   review: linkPatterns(PLAYBOOKS.review.fileName),
   screenshots: linkPatterns(PLAYBOOKS.screenshots.fileName),
+  coordinate: linkPatterns(PLAYBOOKS.coordinate.fileName),
 };
 
 /** The playbooks a draft follows while its message links their files. */
@@ -30,4 +31,40 @@ export function replacePlaybookLink(
   const patterns = LINK_PATTERNS[playbook];
   const link = preparedPrompt.match(patterns.first)?.[0];
   return link === undefined ? prompt : prompt.replace(patterns.all, () => link);
+}
+
+const PLAYBOOK_BY_COMMAND = new Map<string, PlaybookId>(
+  Object.values(PLAYBOOKS).map((playbook) => [playbook.command.toLowerCase(), playbook.id]),
+);
+const PLAYBOOK_COMMAND_ALTERNATION = Object.values(PLAYBOOKS)
+  .map((playbook) => playbook.command.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+  .toSorted((left, right) => right.length - left.length)
+  .join("|");
+const LEADING_PLAYBOOK_COMMAND = new RegExp(
+  `^\\s*([/$])(${PLAYBOOK_COMMAND_ALTERNATION})(?=\\s|$)[^\\S\\r\\n]*([\\s\\S]*)$`,
+  "i",
+);
+
+/** Parses a leading `/command` or `$command` playbook invocation, or returns `null`. */
+export function parsePlaybookCommand(text: string): {
+  readonly playbook: PlaybookId;
+  readonly sigil: "/" | "$";
+  readonly command: string;
+  readonly rest: string;
+} | null {
+  const match = text.match(LEADING_PLAYBOOK_COMMAND);
+  const sigil = match?.[1];
+  const command = match?.[2]?.toLowerCase();
+  if ((sigil !== "/" && sigil !== "$") || command === undefined) return null;
+  const playbook = PLAYBOOK_BY_COMMAND.get(command);
+  return playbook === undefined ? null : { playbook, sigil, command, rest: match?.[3] ?? "" };
+}
+
+/** Joins a prepared playbook prompt with the trailing text from `parsePlaybookCommand`. */
+export function formatPreparedPlaybookCommand(preparedPrompt: string, rest: string): string {
+  const trimmed = preparedPrompt.trimEnd();
+  if (rest.length === 0) return trimmed;
+  return rest.startsWith("\n") || rest.startsWith("\r")
+    ? `${trimmed}${rest}`
+    : `${trimmed} ${rest}`;
 }

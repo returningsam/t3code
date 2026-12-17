@@ -153,8 +153,6 @@ export function WorkflowsPage() {
     const api = readLocalApi();
     const directory = definitions.data?.directory;
     if (api === undefined || directory === undefined || search.file === undefined) return;
-    // A built-in file is not in that folder, and is read-only.
-    if (definitions.data?.files.some((file) => file.name === search.file && file.builtIn)) return;
     event.preventDefault();
     const path = `${directory}/${search.file}`;
     const target = { environmentId: fileEnvironmentId, filePath: path, workspaceRoot: undefined };

@@ -7,7 +7,7 @@ import { isNonBlank } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 import type { ServerSettings } from "./settings.ts";
 
-export const PlaybookId = Schema.Literals(["implement", "review", "screenshots"]);
+export const PlaybookId = Schema.Literals(["implement", "review", "screenshots", "coordinate"]);
 export type PlaybookId = typeof PlaybookId.Type;
 
 export const MAX_PLAYBOOK_REVIEWERS = 5;
@@ -59,6 +59,7 @@ const PlaybookSettingsFields = Schema.Struct({
   implement: PlaybookEntryFields,
   review: PlaybookEntryFields,
   screenshots: PlaybookEntryFields,
+  coordinate: PlaybookEntryFields,
 });
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -88,6 +89,7 @@ function keepValidPlaybookSettings(value: unknown): typeof PlaybookSettingsField
     implement: keepValidPlaybookEntry(record.implement),
     review: keepValidPlaybookEntry(record.review),
     screenshots: keepValidPlaybookEntry(record.screenshots),
+    coordinate: keepValidPlaybookEntry(record.coordinate),
   };
 }
 
@@ -114,6 +116,7 @@ export const PlaybookSettingsPatch = Schema.Struct({
   implement: Schema.optionalKey(PlaybookEntryPatch),
   review: Schema.optionalKey(PlaybookEntryPatch),
   screenshots: Schema.optionalKey(PlaybookEntryPatch),
+  coordinate: Schema.optionalKey(PlaybookEntryPatch),
 });
 export type PlaybookSettingsPatch = typeof PlaybookSettingsPatch.Type;
 
@@ -136,6 +139,7 @@ export const PLAYBOOK_NAMES: Record<PlaybookId, string> = {
   implement: "Implement",
   review: "Review",
   screenshots: "Screenshots",
+  coordinate: "Coordinate",
 };
 
 export class ServerPreparePlaybookError extends Schema.TaggedError<ServerPreparePlaybookError>()(

@@ -610,7 +610,11 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "coordinate",
     title: msg("Coordinate"),
     to: "/settings/labs",
-    searchTerms: [msg("coordinate workflow pull requests batch concurrency fix rounds composer")],
+    searchTerms: [
+      msg(
+        "playbook skill coordinate pull requests batch concurrency fix rounds composer instructions",
+      ),
+    ],
     environmentOnly: true,
     coordinateOnly: true,
     worktreeWorkflowOnly: true,

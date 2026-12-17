@@ -227,6 +227,20 @@ Report:
 
 Leave out any line with nothing to say.
 
+After triage finishes, log one \`review\` event per review round with \`record_pr_outcome\` when
+the tool is available (best-effort; never stall if the tool is absent, disabled, or fails).
+Set \`repo\` to \`wt.name\` from a legacy \`<container>/.wt\` file when present, else the container
+or repository folder basename. Pass \`type: "review"\`, \`repo\`, \`target\` (PR URL, \`#N\`, or
+branch name), \`diff_lines\` (insertions plus deletions of the diff resolved in step 1, for
+example from \`git diff --shortstat origin/<base>...HEAD\`, or a PR's additions plus deletions
+from \`pull_request_read\` or \`gh pr view <n> -R <owner>/<repo> --json additions,deletions\`),
+\`implementer_family\` if known, \`reviewer_count\`, \`mixed\` (true when more than one model
+family reviewed), \`total_confirmed\` (unique confirmed blocking and worth-fixing findings), and
+\`reviewers\` entries with \`lens\` (\`correctness\`, \`regressions\`, \`conventions\`, \`risk\`, or
+\`subsystem\`), \`provider\`, \`model\`, \`family\`, \`effort\`, \`proposed\`, \`blocking\`,
+\`worth_fixing\`, \`rejected\`, \`nits\`, \`unique_confirmed\`, and \`fallback\`. Omit unknown fields
+instead of inventing values.
+
 ## Stops
 
 - An empty or unresolvable diff. Stop before spawning reviewers.

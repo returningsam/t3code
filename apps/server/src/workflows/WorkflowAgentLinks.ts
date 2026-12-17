@@ -203,9 +203,7 @@ export const make = Effect.gen(function* () {
     const outputSchema =
       input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema };
     if (input.thread !== undefined) {
-      if (input.launch !== undefined || input.routingRole !== undefined) {
-        return yield* launchOnContinue;
-      }
+      if (input.launch !== undefined) return yield* launchOnContinue;
       const sent = yield* call(environment, "t3_thread_send", OrchestratorMcpThreadSendResult, {
         threadId: input.thread,
         message: input.prompt,
@@ -214,12 +212,6 @@ export const make = Effect.gen(function* () {
         clientRequestId: requestId,
       });
       return { threadId: sent.threadId, turnId: sent.runId, environment };
-    }
-    if (input.routingRole !== undefined && input.model === undefined) {
-      return yield* new WorkflowAgentError({
-        reason:
-          "routingRole routes only in this environment; pass `model` for a linked environment.",
-      });
     }
     if (input.project === undefined) {
       return yield* new WorkflowAgentError({

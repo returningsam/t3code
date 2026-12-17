@@ -1,6 +1,5 @@
 import * as Schema from "effect/Schema";
 
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { IssueRef } from "./issue.ts";
 import { PullRequestRef } from "./pullRequest.ts";
 
@@ -135,8 +134,6 @@ export const WorkflowSummary = Schema.Struct({
   triggers: Schema.Array(Schema.String),
   /** The kinds of question it declares, in that order, each with its label. Absent when none. */
   asks: Schema.optional(Schema.Array(Schema.Struct({ kind: Schema.String, label: Schema.String }))),
-  /** It comes with the server, not from a file in the workflows folder. */
-  builtIn: Schema.optional(Schema.Boolean),
 });
 export type WorkflowSummary = typeof WorkflowSummary.Type;
 
@@ -163,18 +160,12 @@ export const WorkflowDefinitionFile = Schema.Struct({
   /** The workflows its last good version defines, each as `name@version`. */
   workflows: Schema.Array(Schema.String),
   problems: Schema.Array(WorkflowDefinitionProblem),
-  /** It comes with the server and cannot be changed or deleted here. */
-  builtIn: Schema.optional(Schema.Boolean),
-  /** Of a built-in file: each workflow of its that a file in the folder defines and runs instead. */
-  overridden: Schema.optional(
-    Schema.Array(Schema.Struct({ workflow: Schema.String, file: Schema.String })),
-  ),
 });
 export type WorkflowDefinitionFile = typeof WorkflowDefinitionFile.Type;
 
 /** The files that define this server's workflows. */
 export const WorkflowDefinitionFiles = Schema.Struct({
-  /** The folder the files are in. Built-in files, named `built-in/…`, are not in it. */
+  /** The folder the files are in. */
   directory: Schema.String,
   /** The server was pointed at one file: no file can be added beside it or taken away. */
   single: Schema.Boolean,
@@ -383,18 +374,6 @@ export const WorkflowAnswerInput = Schema.Struct({
 });
 
 export const WorkflowRunResumeInput = Schema.Struct({ runId: Schema.String });
-
-export const WorkflowRunStartInput = Schema.Struct({
-  workflow: TrimmedNonEmptyString,
-  input: Schema.optionalKey(Schema.Json),
-  idempotencyKey: TrimmedNonEmptyString,
-});
-export type WorkflowRunStartInput = typeof WorkflowRunStartInput.Type;
-
-export const WorkflowRunStartResult = Schema.Struct({
-  runId: Schema.String,
-});
-export type WorkflowRunStartResult = typeof WorkflowRunStartResult.Type;
 
 export const WorkflowRunCancelInput = Schema.Struct({
   runId: Schema.String,

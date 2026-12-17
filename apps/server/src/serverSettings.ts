@@ -619,6 +619,28 @@ function readInstanceBinaryPaths(file: unknown): unknown {
   return { ...file, providerInstances };
 }
 
+/** Preserves an opt-out saved under the earlier `coordinate.enabled` key before Coordinate joined `playbooks`. */
+function readLegacyCoordinateEnabled(file: unknown): unknown {
+  if (!Predicate.isObject(file) || Array.isArray(file)) return file;
+  const coordinate = file.coordinate;
+  if (!Predicate.isObject(coordinate) || Array.isArray(coordinate)) return file;
+  if (typeof coordinate.enabled !== "boolean") return file;
+  const playbooks =
+    Predicate.isObject(file.playbooks) && !Array.isArray(file.playbooks) ? file.playbooks : {};
+  const existing =
+    Predicate.isObject(playbooks.coordinate) && !Array.isArray(playbooks.coordinate)
+      ? playbooks.coordinate
+      : {};
+  if (typeof existing.enabled === "boolean") return file;
+  return {
+    ...file,
+    playbooks: {
+      ...playbooks,
+      coordinate: { ...existing, enabled: coordinate.enabled },
+    },
+  };
+}
+
 /**
  * A settings file as the server reads it: its settings, or the defaults when the file or its
  * legacy fields are rejected, with the cause. Pure, so the CLI reads files as the server does.
@@ -631,7 +653,9 @@ function decodeSettingsFile(
   const decoded = Exit.isFailure(parsed)
     ? parsed
     : decodePersistedServerSettingsExit(
-        managed.withDefaults(readInstanceBinaryPaths(readMcpServerSnippets(parsed.value))),
+        managed.withDefaults(
+          readLegacyCoordinateEnabled(readInstanceBinaryPaths(readMcpServerSnippets(parsed.value))),
+        ),
       );
   const legacy = decodeLegacyProviderSettingsJsonExit(raw);
   const failure = Exit.isFailure(decoded)
@@ -994,7 +1018,7 @@ const make = Effect.gen(function* () {
   const readStoredSettings = Effect.gen(function* () {
     if (!(yield* readConfigExists)) return undefined;
     const parsed = decodeSettingsFileJsonExit(yield* readRawConfig);
-    return Exit.isSuccess(parsed) ? parsed.value : undefined;
+    return Exit.isSuccess(parsed) ? readLegacyCoordinateEnabled(parsed.value) : undefined;
   });
 
   const writeSettingsAtomically = Effect.fnUntraced(

@@ -1,4 +1,4 @@
-import { AgentRoutingRole } from "@t3tools/contracts";
+import { AgentRoutingRole, MAX_PLAYBOOK_INSTRUCTIONS_LENGTH } from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
 
 import { PLAYBOOKS } from "./registry.ts";
@@ -27,6 +27,40 @@ it("registers the screenshots playbook with required guardrails", () => {
   expect(playbook.text).toContain("explicit user confirmation");
   expect(playbook.text).toContain("<container>/t3.json");
   expect(playbook.text).not.toContain("wt shots-");
+});
+
+it("fits every built-in playbook within the editable instructions limit", () => {
+  for (const playbook of Object.values(PLAYBOOKS)) {
+    expect(
+      playbook.text.length,
+      `${playbook.id} exceeds max instructions length`,
+    ).toBeLessThanOrEqual(MAX_PLAYBOOK_INSTRUCTIONS_LENGTH);
+  }
+});
+
+it("registers the coordinate playbook with T3 Code tool wiring", () => {
+  const playbook = PLAYBOOKS.coordinate;
+  expect(playbook.id).toBe("coordinate");
+  expect(playbook.command).toBe("coordinate");
+  expect(playbook.fileName).toBe("coordinate-playbook.md");
+  expect(playbook.text).toContain("t3_thread_launch");
+  expect(playbook.text).toContain("t3_thread_send");
+  expect(playbook.text).toContain("watch_pull_request");
+  expect(playbook.text).toContain("schedule_task");
+  expect(playbook.text).toContain("record_pr_outcome");
+  expect(playbook.text).toContain("orchestrator_capabilities");
+  expect(playbook.text).toContain("<container>/.coordinator/");
+  expect(playbook.text).toContain("Coordinate settings");
+  expect(playbook.text).not.toContain("/pr-tracker");
+});
+
+it("includes coordinated run overrides and outcome logging in implement and review playbooks", () => {
+  expect(PLAYBOOKS.implement.text).toContain("## Coordinated runs");
+  expect(PLAYBOOKS.implement.text).toContain("Coordinator moved:");
+  expect(PLAYBOOKS.implement.text).toContain("Feedback, no screenshot run:");
+  expect(PLAYBOOKS.implement.text).toContain("for one fix round only");
+  expect(PLAYBOOKS.implement.text).toContain("record_pr_outcome");
+  expect(PLAYBOOKS.review.text).toContain("record_pr_outcome");
 });
 
 it("does not reference retired wt plugin commands", () => {

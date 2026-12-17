@@ -410,7 +410,7 @@ export const withLateConfigDiscovery = <E, R>(
 ) => {
   const discoveryDeltas = options?.discoveryDeltas === true;
   // A settings change can rename the environment or toggle live capabilities (e.g. playbooks,
-  // screenshots); the live descriptor rides along so clients receive a fresh snapshot on change.
+  // screenshots, coordinate); the live descriptor rides along so clients receive a fresh snapshot on change.
   const labelledUpdates = liveUpdates.pipe(
     Stream.mapEffect(
       (
@@ -3239,12 +3239,6 @@ export const layerWsRpc = (
           workflows.resume(input.runId).pipe(Effect.mapError(toWorkflowRequestError)),
         [WS_METHODS.workflowsCancel]: (input) =>
           workflows.cancel(input.runId, input.reason).pipe(Effect.mapError(toWorkflowRequestError)),
-        [WS_METHODS.workflowsStart]: (input) =>
-          workflows
-            .start(input.workflow, input.input === undefined ? {} : input.input, {
-              idempotencyKey: input.idempotencyKey,
-            })
-            .pipe(Effect.mapError(toWorkflowRequestError)),
         [WS_METHODS.workflowsGetDefinition]: (_input) => workflowDefinitions.read,
         [WS_METHODS.workflowsSaveDefinition]: (input) =>
           workflowDefinitions.save(input.name, input.source),

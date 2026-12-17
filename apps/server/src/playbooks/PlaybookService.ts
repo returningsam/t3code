@@ -1,9 +1,12 @@
 import {
   playbookAvailable,
+  type PlaybookId,
   ServerPreparePlaybookError,
   type ServerPreparePlaybookInput,
   type ServerPreparePlaybookResult,
+  type ServerSettings as ServerSettingsValue,
 } from "@t3tools/contracts";
+import { coordinateSettingsSection } from "@t3tools/playbooks/coordinateSettings";
 import { PLAYBOOKS } from "@t3tools/playbooks/registry";
 import { reviewSettingsSection } from "@t3tools/playbooks/reviewSettings";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -36,6 +39,54 @@ const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const playbooksDir = path.join(config.stateDir, "playbooks");
 
+  const writePlaybookFile = Effect.fn("PlaybookService.writePlaybookFile")(function* (
+    playbookId: PlaybookId,
+    text: string,
+  ) {
+    const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text));
+    // In the state dir, never the project: nothing T3-specific may land in the agent's repo.
+    // Named by content, so a thread that linked an older version keeps its file.
+    const filePath = path.join(playbooksDir, hash, PLAYBOOKS[playbookId].fileName);
+    const existing = yield* fs.readFileString(filePath).pipe(
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.succeed(null),
+      ),
+    );
+    if (existing !== text) {
+      yield* writeFileStringAtomically({ filePath, contents: text }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+      );
+    }
+    return `Read ${serializeComposerFileLink(filePath)} and follow it. `;
+  });
+
+  const renderStandalone = (
+    settings: ServerSettingsValue,
+    playbookId: Exclude<PlaybookId, "coordinate">,
+  ): string => {
+    const playbook = PLAYBOOKS[playbookId];
+    const instructions = settings.playbooks[playbookId].instructions ?? playbook.text;
+    if (playbookId === "screenshots") {
+      return `${instructions.trimEnd()}\n`;
+    }
+    return `${instructions.trimEnd()}\n\n${reviewSettingsSection(
+      settings.playbooks.reviewers,
+      playbookId === "review" ? { sizing: "risk" } : undefined,
+    )}`;
+  };
+
+  const prepareCompanion = (
+    settings: ServerSettingsValue,
+    playbookId: "implement" | "screenshots",
+  ) =>
+    settings.playbooks[playbookId].enabled
+      ? writePlaybookFile(playbookId, renderStandalone(settings, playbookId)).pipe(
+          Effect.map((prompt) => prompt.trimEnd()),
+        )
+      : Effect.succeed(null);
+
   const prepare: PlaybookService["Service"]["prepare"] = Effect.fn("PlaybookService.prepare")(
     function* (input) {
       const playbook = PLAYBOOKS[input.playbook];
@@ -45,32 +96,23 @@ const make = Effect.gen(function* () {
       if (!playbookAvailable(settings, playbook.id)) {
         return yield* new ServerPreparePlaybookError({ playbook: playbook.id, reason: "disabled" });
       }
-      const instructions = settings.playbooks[playbook.id].instructions ?? playbook.text;
-      const text =
-        playbook.id === "screenshots"
-          ? `${instructions.trimEnd()}\n`
-          : `${instructions.trimEnd()}\n\n${reviewSettingsSection(
-              settings.playbooks.reviewers,
-              playbook.id === "review" ? { sizing: "risk" } : undefined,
-            )}`;
-      const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text));
-      // In the state dir, never the project: nothing T3-specific may land in the agent's repo.
-      // Named by content, so a thread that linked an older version keeps its file.
-      const filePath = path.join(playbooksDir, hash, playbook.fileName);
-      yield* Effect.gen(function* () {
-        const existing = yield* fs.readFileString(filePath).pipe(
-          Effect.catchIf(
-            (error) => error.reason._tag === "NotFound",
-            () => Effect.succeed(null),
-          ),
-        );
-        if (existing === text) return;
-        yield* writeFileStringAtomically({ filePath, contents: text }).pipe(
-          Effect.provideService(FileSystem.FileSystem, fs),
-          Effect.provideService(Path.Path, path),
-        );
+      const prompt = yield* Effect.gen(function* () {
+        if (playbook.id !== "coordinate") {
+          return yield* writePlaybookFile(playbook.id, renderStandalone(settings, playbook.id));
+        }
+        const [implementPrompt, screenshotsPrompt] = yield* Effect.all([
+          prepareCompanion(settings, "implement"),
+          prepareCompanion(settings, "screenshots"),
+        ]);
+        const instructions = settings.playbooks.coordinate.instructions ?? playbook.text;
+        const text = `${instructions.trimEnd()}\n\n${coordinateSettingsSection({
+          coordinate: settings.coordinate,
+          implementPrompt,
+          screenshotsPrompt,
+        })}`;
+        return yield* writePlaybookFile("coordinate", text);
       }).pipe(Effect.mapError(fail));
-      return { prompt: `Read ${serializeComposerFileLink(filePath)} and follow it. ` };
+      return { prompt };
     },
   );
 
@@ -78,3 +120,13 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(PlaybookService, make);
+
+/** Treats every playbook as disabled, for test layers that do not mount playbook storage. */
+export const layerDisabled = Layer.succeed(
+  PlaybookService,
+  PlaybookService.of({
+    prepare: Effect.fn("PlaybookService.prepare")(function* ({ playbook }) {
+      return yield* new ServerPreparePlaybookError({ playbook, reason: "disabled" });
+    }),
+  }),
+);
