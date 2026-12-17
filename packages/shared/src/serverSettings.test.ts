@@ -105,7 +105,13 @@ describe("serverSettings helpers", () => {
       worktreeKeepWhen: "uncommitted-changes",
       browserArtifactsAfterDays: null,
       logsAfterDays: 30,
+      screenshotCacheAfterDays: 3,
     });
+    expect(
+      applyServerSettingsPatch(enabled, {
+        storageCleanup: { screenshotCacheAfterDays: null },
+      }).storageCleanup.screenshotCacheAfterDays,
+    ).toBeNull();
   });
 
   it("keeps a source control host's saved tokens when a patch sets another host's token", () => {

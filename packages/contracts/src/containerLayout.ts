@@ -1,11 +1,48 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { ProjectId, TrimmedString } from "./baseSchemas.ts";
+import { ProjectId, TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
 
 // A key with the wrong type reads as absent instead of discarding the whole file.
 const lenientKey = <S extends Schema.Top>(schema: S) =>
   Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
+
+export const ContainerScreenshotViewport = Schema.Struct({
+  width: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  height: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+});
+export type ContainerScreenshotViewport = typeof ContainerScreenshotViewport.Type;
+
+export const ContainerScreenshotScreen = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  path: lenientKey(Schema.String),
+  viewport: lenientKey(ContainerScreenshotViewport),
+  dpr: lenientKey(Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0))),
+  colorScheme: lenientKey(Schema.Literals(["light", "dark"])),
+  reducedMotion: lenientKey(Schema.Literals(["reduce", "no-preference"])),
+  fullPage: lenientKey(Schema.Boolean),
+  waitForSelector: lenientKey(TrimmedNonEmptyString),
+  settleMs: lenientKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  capMs: lenientKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(100))),
+  maskSelectors: lenientKey(Schema.Array(TrimmedNonEmptyString)),
+});
+export type ContainerScreenshotScreen = typeof ContainerScreenshotScreen.Type;
+
+export const ContainerScreenshotsConfig = Schema.Struct({
+  devCommand: TrimmedNonEmptyString,
+  url: TrimmedNonEmptyString,
+  readyPattern: lenientKey(TrimmedNonEmptyString),
+  readyUrl: lenientKey(TrimmedNonEmptyString),
+  readyTimeoutMs: lenientKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(100))),
+  installCommand: lenientKey(TrimmedNonEmptyString),
+  lockfiles: lenientKey(Schema.Array(TrimmedNonEmptyString)),
+  env: lenientKey(Schema.Record(Schema.String, Schema.String)),
+  captureCommand: lenientKey(TrimmedNonEmptyString),
+  chromeExecutable: lenientKey(TrimmedNonEmptyString),
+  worktreeName: lenientKey(TrimmedNonEmptyString),
+  screens: lenientKey(Schema.Array(ContainerScreenshotScreen)),
+});
+export type ContainerScreenshotsConfig = typeof ContainerScreenshotsConfig.Type;
 
 /**
  * The container layout keys in `<container>/t3.json`, the folder outside the repository that
@@ -18,6 +55,8 @@ export const ContainerFile = Schema.Struct({
   worktreeBranchPrefix: lenientKey(Schema.String),
   /** A GitHub Projects board as `owner/number`. */
   projectBoard: lenientKey(Schema.String),
+  /** Screenshot runner configuration, read only outside a Git work tree. */
+  screenshots: lenientKey(ContainerScreenshotsConfig),
 });
 export type ContainerFile = typeof ContainerFile.Type;
 

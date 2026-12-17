@@ -63,3 +63,15 @@ Review needs **Settings → Labs → Worktree workflow tools** turned on. Its se
 
 - **Offer `/herd-review`** adds it to the composer menus. It is on by default.
 - **Playbook** holds the instructions Review follows, with the shared **Reviewers** slots above added at the end. Your edited copy is saved in the machine's T3 Code settings, never in the repository. Reset it to go back to the built-in text.
+
+## Capture pull request screenshots
+
+Screenshots is a skill built into T3 Code, offered as `/screenshots` and `$screenshots`. It captures before and after screenshots for a pull request on a detached `shots-runner` worktree using `t3 screenshots`, diffs the pairs into contact sheets, and adds a `### Screenshots` table to the pull request body only after you confirm in the thread. Repository-specific dev server commands and screen definitions live in `<container>/t3.json` outside the repository, never in committed files.
+
+Pick `/screenshots` from the `/` menu or `$screenshots` from the `$` menu in the composer. It adds a line that links the playbook. Name the pull request and the screens or states to capture, then send.
+
+Screenshots needs **Settings → Labs → Worktree workflow tools** turned on. Its settings sit under that switch, right after Review:
+
+- **Offer `/screenshots`** adds it to the composer menus. It is on by default.
+- **Prune screenshot cache** removes expired temporary runs and cached before sets no open pull request uses after the configured number of days (3 days by default). Turn it off to keep all cached folders.
+- **Playbook** holds the instructions Screenshots follows. Your edited copy is saved in the machine's T3 Code settings, never in the repository. Reset it to go back to the built-in text.

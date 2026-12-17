@@ -81,6 +81,7 @@ import {
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   CLIENT_CAPABILITIES_QUERY_PARAM,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
+  SCREENSHOT_CACHE_CLEANUP_REPORT_CAPABILITY,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   ORCHESTRATION_PROTOCOL_VERSION,
   OrchestrationV2DispatchCommandError,
@@ -116,6 +117,7 @@ import {
   type ServerLifecycleStreamEvent,
   type ServerProvider,
   type ServerSettings as ContractServerSettings,
+  type StorageCleanupReport,
   compactProviderModelCapabilities,
   diffServerSettingsWire,
   encodeSparseServerSettings,
@@ -395,17 +397,20 @@ const resolveEditorConfig = Effect.fn("ws.resolveEditorConfig")(function* <E, R>
   };
 });
 
-const withLateConfigDiscovery = <E, R>(
+export const withLateConfigDiscovery = <E, R>(
   config: ClientServerConfig,
   liveUpdates: Stream.Stream<ServerConfigStreamEvent, E, R>,
   launcher: EditorDiscovery,
   remoteOpenTargets: Pick<RemoteOpenTargets.RemoteOpenTargets["Service"], "resolveTargets">,
   directEndpoints: Pick<DirectEndpoints.DirectEndpoints["Service"], "resolve">,
-  environmentLabel: Effect.Effect<string>,
+  environmentDescriptor: Effect.Effect<
+    Pick<ClientServerConfig["environment"], "label" | "capabilities">
+  >,
   options?: { readonly discoveryDeltas?: boolean },
 ) => {
   const discoveryDeltas = options?.discoveryDeltas === true;
-  // A settings change can rename the environment; its label rides along to the accumulator.
+  // A settings change can rename the environment or toggle live capabilities (e.g. playbooks,
+  // screenshots); the live descriptor rides along so clients receive a fresh snapshot on change.
   const labelledUpdates = liveUpdates.pipe(
     Stream.mapEffect(
       (
@@ -413,16 +418,16 @@ const withLateConfigDiscovery = <E, R>(
       ): Effect.Effect<
         | ServerConfigStreamEvent
         | {
-            readonly type: "settingsUpdatedWithLabel";
+            readonly type: "settingsUpdatedWithEnvironment";
             readonly event: Extract<ServerConfigStreamEvent, { type: "settingsUpdated" }>;
-            readonly label: string;
+            readonly environment: Pick<ClientServerConfig["environment"], "label" | "capabilities">;
           }
       > =>
         event.type === "settingsUpdated"
-          ? Effect.map(environmentLabel, (label) => ({
-              type: "settingsUpdatedWithLabel" as const,
+          ? Effect.map(environmentDescriptor, (environment) => ({
+              type: "settingsUpdatedWithEnvironment" as const,
               event,
-              label,
+              environment,
             }))
           : Effect.succeed(event),
     ),
@@ -520,13 +525,23 @@ const withLateConfigDiscovery = <E, R>(
             return [{ ...current, ...event.payload }, [event]];
           case "providerStatuses":
             return [{ ...current, providers: event.payload.providers }, [event]];
-          case "settingsUpdatedWithLabel": {
+          case "settingsUpdatedWithEnvironment": {
             const updated = { ...current, settings: event.event.payload.settings };
-            if (event.label === current.environment.label) return [updated, [event.event]];
-            // Clients read the environment's label from snapshots, so a rename resends one.
+            if (
+              event.environment.label === current.environment.label &&
+              JSON.stringify(event.environment.capabilities) ===
+                JSON.stringify(current.environment.capabilities)
+            ) {
+              return [updated, [event.event]];
+            }
+            // Clients read environment label and capabilities from snapshots, so a change resends one.
             const next = {
               ...updated,
-              environment: { ...current.environment, label: event.label },
+              environment: {
+                ...current.environment,
+                label: event.environment.label,
+                capabilities: event.environment.capabilities,
+              },
             };
             return [next, [{ version: 1, type: "snapshot", config: next }]];
           }
@@ -1296,6 +1311,44 @@ function readSettingsClient(url: URL) {
   return {
     secretReferences: capabilities.includes(SETTINGS_SECRET_REFERENCES_CAPABILITY),
     httpUsageLimitSources: capabilities.includes(HTTP_USAGE_LIMIT_SOURCES_CAPABILITY),
+    screenshotCacheCleanupReport: capabilities.includes(SCREENSHOT_CACHE_CLEANUP_REPORT_CAPABILITY),
+  };
+}
+
+export function redactStorageCleanupReportForClient(
+  report: StorageCleanupReport,
+  client: ServerSettings.SettingsClient,
+): StorageCleanupReport {
+  if (client.screenshotCacheCleanupReport) return report;
+  let droppedRemoved = 0;
+  let droppedKept = 0;
+  let droppedFailed = 0;
+  let droppedBytes = 0;
+  const entries: Array<StorageCleanupReport["entries"][number]> = [];
+  for (const entry of report.entries) {
+    if (entry.kind === "screenshot-cache") {
+      if (entry.outcome === "removed") {
+        droppedRemoved += 1;
+        droppedBytes += entry.bytes ?? 0;
+      } else if (entry.outcome === "kept") {
+        droppedKept += 1;
+      } else {
+        droppedFailed += 1;
+      }
+      continue;
+    }
+    entries.push(entry);
+  }
+  if (entries.length === report.entries.length) return report;
+  return {
+    ...report,
+    entries,
+    counts: {
+      removed: Math.max(0, report.counts.removed - droppedRemoved),
+      kept: Math.max(0, report.counts.kept - droppedKept),
+      failed: Math.max(0, report.counts.failed - droppedFailed),
+    },
+    bytesFreed: Math.max(0, report.bytesFreed - droppedBytes),
   };
 }
 
@@ -3597,8 +3650,16 @@ export const layerWsRpc = (
           Effect.fnUntraced(function* (rule) {
             return compactKeybindingsResult(yield* keybindings.removeKeybindingRule(rule), rule);
           }),
-        [WS_METHODS.serverRunStorageCleanup]: () => storageCleanup.runNow,
-        [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
+        [WS_METHODS.serverRunStorageCleanup]: () =>
+          storageCleanup.runNow.pipe(
+            Effect.map((report) => redactStorageCleanupReportForClient(report, settingsClient)),
+          ),
+        [WS_METHODS.serverGetStorageCleanupReport]: () =>
+          storageCleanup.reports.pipe(
+            Stream.map((report) =>
+              report === null ? null : redactStorageCleanupReportForClient(report, settingsClient),
+            ),
+          ),
         [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,
         [WS_METHODS.serverReclaimDatabaseSpace]: () => databaseStorage.requestReclaim,
         [WS_METHODS.peerLinksList]: (_input) =>
@@ -4623,7 +4684,7 @@ export const layerWsRpc = (
                 },
                 { resolveTargets: () => remoteOpenTargets.resolveSettledTargets() },
                 { resolve: () => directDiscovery.settled },
-                serverEnvironment.getDescriptor.pipe(Effect.map((descriptor) => descriptor.label)),
+                serverEnvironment.getDescriptor,
                 { discoveryDeltas: input.discoveryDeltas === true },
               );
               const events = Stream.concat(

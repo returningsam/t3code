@@ -48,6 +48,13 @@ const ITEMS: ReadonlyArray<SlashSearchItem> = [
     label: `/${PLAYBOOKS.review.command}`,
     description: "Review changes or a pull request with independent reviewers",
   },
+  {
+    id: "playbook:screenshots",
+    type: "playbook",
+    playbook: "screenshots",
+    label: `/${PLAYBOOKS.screenshots.command}`,
+    description: "Capture, diff, and attach pull request screenshots",
+  },
 ];
 
 describe("composerSlashCommandSearch", () => {
@@ -62,6 +69,13 @@ describe("composerSlashCommandSearch", () => {
     expect(
       searchSlashCommandItems(ITEMS, PLAYBOOKS.implement.command).map((item) => item.id),
     ).toEqual(["playbook:implement"]);
+    expect(PLAYBOOKS.screenshots.command).toBe("screenshots");
+    expect(
+      searchSlashCommandItems(ITEMS, PLAYBOOKS.screenshots.command).map((item) => item.id),
+    ).toEqual(["playbook:screenshots"]);
+    expect(searchSlashCommandItems(ITEMS, "screen").map((item) => item.id)).toEqual([
+      "playbook:screenshots",
+    ]);
   });
 
   it("keeps playbooks available mid-prompt and limits /coordinate to the prompt start", () => {
@@ -69,6 +83,7 @@ describe("composerSlashCommandSearch", () => {
       "slash:model",
       "playbook:implement",
       "playbook:review",
+      "playbook:screenshots",
     ]);
     expect(slashCommandItemsForPromptPosition(ITEMS, true).map((item) => item.id)).toContain(
       "slash:coordinate",

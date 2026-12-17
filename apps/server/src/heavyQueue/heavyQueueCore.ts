@@ -99,6 +99,42 @@ const INNER_LOCK_SCRIPT = [
   'exit "$_t3_st"',
 ].join("\n");
 
+// Holds the OS lockf/flock lock for an in-process async callback, signaling readiness on stdout
+// and releasing the lock cleanly once stdin closes or receives a line.
+const INNER_HOLD_LOCK_SCRIPT = [
+  'printf \'%s\\n\' "$$" > "$_T3_HEAVY_PID_FILE" 2>/dev/null || true',
+  ': > "$_T3_HEAVY_MARK" 2>/dev/null || true',
+  'if [ -n "${_T3_HEAVY_WAITER:-}" ]; then rm -f "$_T3_HEAVY_WAITER" 2>/dev/null || true; fi',
+  'if [ -n "${_T3_HEAVY_HOLDER_JSON:-}" ] && [ -n "${_T3_HEAVY_META_PREFIX:-}" ]; then',
+  '  _t3_started=$(date -u +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || true)',
+  '  _t3_tmp="${_T3_HEAVY_HOLDER_JSON}.tmp.$$"',
+  '  printf \'%s,"pid":%s,"startedAt":"%s"}\\n\' "$_T3_HEAVY_META_PREFIX" "$$" "$_t3_started" > "$_t3_tmp" 2>/dev/null && mv -f "$_t3_tmp" "$_T3_HEAVY_HOLDER_JSON" 2>/dev/null || rm -f "$_t3_tmp" 2>/dev/null || true',
+  "fi",
+  'if [ -n "${_T3_HEAVY_HOLDER_PATH:-}" ] && [ ! -L "$_T3_HEAVY_HOLDER_PATH" ]; then',
+  '  _t3_htmp=$(mktemp "${_T3_HEAVY_HOLDER_PATH}.tmp.XXXXXX" 2>/dev/null || true)',
+  '  if [ -n "$_t3_htmp" ]; then',
+  '    printf \'%s %s\\n\' "$$" "$_T3_HEAVY_WHO" > "$_t3_htmp" 2>/dev/null && mv -f "$_t3_htmp" "$_T3_HEAVY_HOLDER_PATH" 2>/dev/null || rm -f "$_t3_htmp" 2>/dev/null || true',
+  "  fi",
+  "fi",
+  '_t3_hpath="${_T3_HEAVY_HOLDER_PATH:-}"',
+  '_t3_hjson="${_T3_HEAVY_HOLDER_JSON:-}"',
+  '_t3_id="${_T3_HEAVY_JOB_ID:-}"',
+  "_t3_cleanup() {",
+  '  if [ -n "$_t3_hpath" ] && [ ! -L "$_t3_hpath" ]; then',
+  '    { read -r _t3_hp _ < "$_t3_hpath"; } 2>/dev/null && [ "$_t3_hp" = "$$" ] && rm -f "$_t3_hpath" 2>/dev/null || true',
+  "  fi",
+  '  if [ -n "$_t3_hjson" ] && [ -n "$_t3_id" ] && [ -f "$_t3_hjson" ]; then',
+  '    grep -Fq "\\"id\\":\\"$_t3_id\\"" "$_t3_hjson" 2>/dev/null && rm -f "$_t3_hjson" 2>/dev/null || true',
+  "  fi",
+  "}",
+  "trap '_t3_cleanup; exit 143' TERM",
+  "trap '_t3_cleanup; exit 129' HUP",
+  "printf 'LOCKED\\n'",
+  "read -r _ || true",
+  "_t3_cleanup",
+  "exit 0",
+].join("\n");
+
 function resolveHeavyQueuePaths(options: HeavyQueuePathOptions): HeavyQueuePaths {
   const env = options.env ?? process.env;
   const lockPath =
@@ -1027,6 +1063,252 @@ export async function runHeavyJob(options: RunHeavyJobOptions): Promise<HeavyQue
       waitedMs,
     };
   } finally {
+    removeFileIfExists(waiterPath);
+    cleanupOwnHolderFiles(paths, jobId);
+    try {
+      NodeFS.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // Best-effort temp dir cleanup.
+    }
+  }
+}
+
+export interface WithHeavyQueueLockOptions extends HeavyQueuePathOptions {
+  readonly command: ReadonlyArray<string>;
+  readonly cwd: string;
+  readonly source: HeavyQueueJobSource;
+  readonly foreground?: boolean | undefined;
+  readonly signal?: AbortSignal | undefined;
+  readonly onWaiting?: (info: {
+    readonly lockPath: string;
+    readonly holder: HeavyQueueHolder | null;
+  }) => void;
+}
+
+interface LockHoldAttempt {
+  readonly acquired: boolean;
+  readonly release: () => Promise<void>;
+}
+
+function spawnLockHolder(input: {
+  readonly executable: string;
+  readonly args: ReadonlyArray<string>;
+  readonly cwd: string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly signal?: AbortSignal | undefined;
+}): Promise<LockHoldAttempt> {
+  return new Promise((resolve, reject) => {
+    if (input.signal?.aborted) {
+      reject(new Error("Aborted while waiting for the heavy job queue."));
+      return;
+    }
+
+    const child = NodeChildProcess.spawn(input.executable, [...input.args], {
+      cwd: input.cwd,
+      env: input.env,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+
+    let settled = false;
+    let acquired = false;
+    let outBuf = "";
+    let errBuf = "";
+    let closeResolve: (() => void) | undefined;
+    const closed = new Promise<void>((res) => {
+      closeResolve = res;
+    });
+
+    const release = async () => {
+      try {
+        child.stdin?.end("\n");
+      } catch {
+        // Stdin already closed.
+      }
+      const killTimer = setTimeout(() => {
+        try {
+          child.kill("SIGTERM");
+        } catch {
+          // Already exited.
+        }
+      }, 2_000);
+      killTimer.unref();
+      await closed;
+      clearTimeout(killTimer);
+    };
+
+    const onAbort = () => {
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        // Already exited.
+      }
+      if (!settled) {
+        settled = true;
+        reject(new Error("Aborted while waiting for the heavy job queue."));
+      }
+    };
+    input.signal?.addEventListener("abort", onAbort, { once: true });
+
+    const cleanupSignal = () => {
+      input.signal?.removeEventListener("abort", onAbort);
+    };
+
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (acquired || settled) return;
+      outBuf += chunk.toString("utf8");
+      if (outBuf.includes("LOCKED\n")) {
+        acquired = true;
+        settled = true;
+        cleanupSignal();
+        resolve({ acquired: true, release });
+      }
+    });
+
+    child.stderr?.on("data", (chunk: Buffer) => {
+      if (errBuf.length < 4096) errBuf += chunk.toString("utf8");
+    });
+
+    child.once("error", (error) => {
+      cleanupSignal();
+      closeResolve?.();
+      if (!settled) {
+        settled = true;
+        reject(error);
+      }
+    });
+
+    child.once("close", (code) => {
+      cleanupSignal();
+      closeResolve?.();
+      if (settled) return;
+      settled = true;
+      if (code === LOCK_BUSY_EXIT_CODE) {
+        resolve({ acquired: false, release: async () => {} });
+        return;
+      }
+      reject(
+        new Error(
+          errBuf.trim() || `Heavy queue lock helper exited with code ${code ?? "unknown"}.`,
+        ),
+      );
+    });
+  });
+}
+
+/**
+ * Acquires the shared heavy-job queue lock for the duration of `fn`, then releases it immediately.
+ * When an ancestor already holds the lock or no OS lock tool is available, runs `fn` directly.
+ */
+export async function withHeavyQueueLock<T>(
+  options: WithHeavyQueueLockOptions,
+  fn: () => Promise<T>,
+): Promise<{ readonly value: T; readonly waitedMs: number }> {
+  const baseEnv: NodeJS.ProcessEnv = { ...(options.env ?? process.env) };
+  if (baseEnv[HEAVY_JOBS_LOCKED_ENV] === "1") {
+    return { value: await fn(), waitedMs: 0 };
+  }
+
+  const lockTool = resolveLockTool(options.platform, baseEnv);
+  if (lockTool === null) {
+    return { value: await fn(), waitedMs: 0 };
+  }
+
+  const paths = resolveHeavyQueuePaths(options);
+  ensurePrivateDirectory(paths.queueDir);
+  ensurePrivateDirectory(paths.waitersDir);
+
+  const jobId = NodeCrypto.randomUUID();
+  const { who, repo, branch } = describeHeavyJob(options.command, options.cwd);
+  const tmpDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-heavy-"));
+  const pidPath = NodePath.join(tmpDir, "sh.pid");
+  const markPath = NodePath.join(tmpDir, "started");
+  const waiterPath = NodePath.join(paths.waitersDir, `${jobId}.json`);
+  const foreground = options.foreground === true;
+
+  const metaPrefix = JSON.stringify({
+    id: jobId,
+    who,
+    command: [...options.command],
+    cwd: options.cwd,
+    repo,
+    branch,
+    source: options.source,
+    foreground,
+  }).slice(0, -1);
+
+  const buildInnerEnv = (includeWaiter: boolean): NodeJS.ProcessEnv => ({
+    ...baseEnv,
+    _T3_HEAVY_PID_FILE: pidPath,
+    _T3_HEAVY_MARK: markPath,
+    _T3_HEAVY_HOLDER_JSON: paths.holderJsonPath,
+    _T3_HEAVY_META_PREFIX: metaPrefix,
+    _T3_HEAVY_HOLDER_PATH: paths.holderPath,
+    _T3_HEAVY_WHO: who,
+    _T3_HEAVY_JOB_ID: jobId,
+    ...(includeWaiter ? { _T3_HEAVY_WAITER: waiterPath } : {}),
+  });
+
+  let release: (() => Promise<void>) | undefined;
+  let waitedMs = 0;
+
+  try {
+    const firstAttempt = await spawnLockHolder({
+      executable: lockTool.command,
+      args: [
+        ...lockTool.tryArgs(paths.lockPath),
+        "/bin/sh",
+        "-c",
+        INNER_HOLD_LOCK_SCRIPT,
+        "t3-heavy",
+      ],
+      cwd: options.cwd,
+      env: buildInnerEnv(false),
+      signal: options.signal,
+    });
+
+    if (firstAttempt.acquired) {
+      release = firstAttempt.release;
+    } else {
+      const waitStartedAt = Date.now();
+      const waiterRecord: HeavyQueueWaiter = {
+        id: jobId,
+        pid: process.pid,
+        who,
+        command: [...options.command],
+        cwd: options.cwd,
+        repo,
+        branch,
+        source: options.source,
+        queuedAt: new Date(waitStartedAt).toISOString(),
+      };
+      writeJsonAtomic(waiterPath, waiterRecord);
+
+      const status = readHeavyQueueStatus(options);
+      options.onWaiting?.({ lockPath: paths.lockPath, holder: status.holder });
+
+      const blockedAttempt = await spawnLockHolder({
+        executable: lockTool.command,
+        args: [
+          ...lockTool.blockArgs(paths.lockPath),
+          "/bin/sh",
+          "-c",
+          INNER_HOLD_LOCK_SCRIPT,
+          "t3-heavy",
+        ],
+        cwd: options.cwd,
+        env: buildInnerEnv(true),
+        signal: options.signal,
+      });
+      waitedMs = Math.max(0, Date.now() - waitStartedAt);
+      release = blockedAttempt.release;
+    }
+
+    const value = await fn();
+    return { value, waitedMs };
+  } finally {
+    if (release) {
+      await release();
+    }
     removeFileIfExists(waiterPath);
     cleanupOwnHolderFiles(paths, jobId);
     try {

@@ -149,11 +149,50 @@ it.effect("refuses Review while Review is turned off without blocking Implement"
 
 it.effect("refuses while the Labs worktree workflow is off", () =>
   Effect.gen(function* () {
-    for (const playbook of ["implement", "review"] as const) {
+    for (const playbook of ["implement", "review", "screenshots"] as const) {
       const error = yield* (yield* PlaybookService.PlaybookService)
         .prepare({ playbook })
         .pipe(Effect.flip);
       assert.equal(error.reason, "disabled");
     }
   }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect("writes the screenshots playbook without appending review settings", () =>
+  Effect.gen(function* () {
+    const settings = yield* ServerSettingsService;
+    yield* settings.updateSettings({ worktreeWorkflowEnabled: true });
+
+    const builtIn = yield* prepareAndRead("screenshots");
+    assert.isTrue(builtIn.filePath.endsWith(`/${PLAYBOOKS.screenshots.fileName}`));
+    assert.equal(builtIn.text, `${PLAYBOOKS.screenshots.text.trimEnd()}\n`);
+    assert.notInclude(builtIn.text, "## Review settings");
+
+    yield* settings.updateSettings({
+      playbooks: {
+        screenshots: { instructions: "# Custom screenshots playbook\n" },
+      },
+    });
+    const edited = yield* prepareAndRead("screenshots");
+    assert.notEqual(edited.filePath, builtIn.filePath);
+    assert.equal(edited.text, "# Custom screenshots playbook\n");
+    assert.notInclude(edited.text, "## Review settings");
+  }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect(
+  "refuses Screenshots while Screenshots is turned off without blocking other playbooks",
+  () =>
+    Effect.gen(function* () {
+      yield* (yield* ServerSettingsService).updateSettings({
+        worktreeWorkflowEnabled: true,
+        playbooks: { screenshots: { enabled: false } },
+      });
+      const error = yield* (yield* PlaybookService.PlaybookService)
+        .prepare({ playbook: "screenshots" })
+        .pipe(Effect.flip);
+      assert.equal(error.reason, "disabled");
+      const implement = yield* prepareAndRead("implement");
+      assert.isTrue(implement.filePath.endsWith(`/${PLAYBOOKS.implement.fileName}`));
+    }).pipe(Effect.provide(TestLayer)),
 );

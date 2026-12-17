@@ -46,11 +46,13 @@ const make = Effect.gen(function* () {
         return yield* new ServerPreparePlaybookError({ playbook: playbook.id, reason: "disabled" });
       }
       const instructions = settings.playbooks[playbook.id].instructions ?? playbook.text;
-      const reviewSection = reviewSettingsSection(
-        settings.playbooks.reviewers,
-        playbook.id === "review" ? { sizing: "risk" } : undefined,
-      );
-      const text = `${instructions.trimEnd()}\n\n${reviewSection}`;
+      const text =
+        playbook.id === "screenshots"
+          ? `${instructions.trimEnd()}\n`
+          : `${instructions.trimEnd()}\n\n${reviewSettingsSection(
+              settings.playbooks.reviewers,
+              playbook.id === "review" ? { sizing: "risk" } : undefined,
+            )}`;
       const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text));
       // In the state dir, never the project: nothing T3-specific may land in the agent's repo.
       // Named by content, so a thread that linked an older version keeps its file.

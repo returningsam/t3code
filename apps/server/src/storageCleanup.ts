@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// @effect-diagnostics nodeBuiltinImport:off -- Low-level fs dirent walking and gh subprocess spawning for screenshot cache pruning.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import {
   CheckpointScopeId,
@@ -72,6 +73,11 @@ import {
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import { isNonRepositoryGitStderr } from "./vcs/GitVcsDriverCore.ts";
 import { isLinkedWorktree, removeLinkedWorktree } from "./vcs/worktreeRemoval.ts";
+import {
+  LEGACY_WT_SHOTS_CACHE_DIR,
+  resolveFallbackScreenshotsCacheDir,
+  SCREENSHOTS_CONTAINER_CACHE_DIR,
+} from "./screenshots/config.ts";
 import * as TaskFolders from "./workspace/TaskFolders.ts";
 import { withWorkspaceLease } from "./workspace/workspaceLease.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -124,6 +130,101 @@ const ORPHAN_WORKTREE_GRACE_MS = 60 * 60 * 1_000;
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const REPORT_ENTRY_LIMIT = 200;
+const SCREENSHOT_CACHE_OPEN_PR_LIMIT = 1000;
+const SCREENSHOT_CACHE_SHA_FOLDER_PATTERN = /^([0-9a-f]{7,40})(-.+)?$/;
+
+export interface ScreenshotCacheGhRunInput {
+  readonly cwd: string;
+  readonly args: ReadonlyArray<string>;
+}
+
+export interface ScreenshotCacheGhRunResult {
+  readonly code: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/** Optional test/runtime seam for `gh` calls during screenshot cache pruning. */
+export class ScreenshotCacheGhRunner extends Context.Service<
+  ScreenshotCacheGhRunner,
+  {
+    readonly run: (input: ScreenshotCacheGhRunInput) => Effect.Effect<ScreenshotCacheGhRunResult>;
+  }
+>()("t3/storageCleanup/ScreenshotCacheGhRunner") {}
+
+export function parseOriginGhRepo(remoteUrl: string): string | null {
+  const trimmed = remoteUrl.trim().replace(/\/+$/, "");
+  if (!trimmed || trimmed.startsWith("/") || /^file:\/\//i.test(trimmed)) return null;
+  const urlMatch = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]+@)?([^:/]+)(?::\d+)?\/(.+\/[^/]+)$/i.exec(
+    trimmed,
+  );
+  if (urlMatch) {
+    return `${urlMatch[1]!}/${urlMatch[2]!.replace(/\.git$/i, "")}`;
+  }
+  const scpMatch = /^(?:[^@/]+@)?([^:/]+):(.+\/[^/]+)$/.exec(trimmed);
+  if (scpMatch) {
+    return `${scpMatch[1]!}/${scpMatch[2]!.replace(/\.git$/i, "")}`;
+  }
+  return null;
+}
+
+const OpenPrListItemSchema = Schema.Struct({
+  number: Schema.Number,
+  headRefOid: Schema.String,
+  baseRefName: Schema.String,
+});
+const decodeOpenPrList = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(OpenPrListItemSchema)),
+);
+
+function runGhSubprocess(
+  input: ScreenshotCacheGhRunInput,
+  baseEnv: Readonly<Record<string, string | undefined>>,
+): Effect.Effect<ScreenshotCacheGhRunResult> {
+  return Effect.callback<ScreenshotCacheGhRunResult>((resume) => {
+    const child = NodeChildProcess.spawn("gh", [...input.args], {
+      cwd: input.cwd,
+      env: {
+        ...baseEnv,
+        GH_PROMPT_DISABLED: "1",
+        GIT_TERMINAL_PROMPT: "0",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (stdout.length < 4 * 1024 * 1024) stdout += chunk.toString("utf8");
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      if (stderr.length < 64 * 1024) stderr += chunk.toString("utf8");
+    });
+    child.once("error", (error) => {
+      if (settled) return;
+      settled = true;
+      resume(Effect.succeed({ code: 127, stdout, stderr: error.message }));
+    });
+    child.once("close", (code) => {
+      if (settled) return;
+      settled = true;
+      resume(Effect.succeed({ code: code ?? 1, stdout, stderr }));
+    });
+    return Effect.sync(() => {
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        // Already exited.
+      }
+    });
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: "30 seconds",
+      orElse: () => Effect.succeed({ code: 124, stdout: "", stderr: "gh timed out" }),
+    }),
+  );
+}
 const isGitCommandError = Schema.is(GitCommandError);
 const errorCode = (error: PlatformError) =>
   error.cause instanceof Error && "code" in error.cause ? error.cause.code : undefined;
@@ -355,6 +456,8 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const taskFolders = yield* TaskFolders.TaskFolders;
+  const customGhRunner = yield* Effect.serviceOption(ScreenshotCacheGhRunner);
+  const hostEnv = yield* HostProcess.Environment;
   const orphanSizes = new Map<string, number | null>();
 
   const isWindows = yield* HostProcess.isWindows;
@@ -2414,6 +2517,420 @@ const make = Effect.gen(function* () {
     return removed;
   });
 
+  const runGhForScreenshotCache = (input: ScreenshotCacheGhRunInput) =>
+    Option.isSome(customGhRunner)
+      ? customGhRunner.value.run(input)
+      : runGhSubprocess(input, hostEnv);
+
+  const measureDirectoryBytes = Effect.fn("StorageCleanup.measureDirectoryBytes")(
+    function* (root: string) {
+      let bytes = 0;
+      const realRoot = yield* fs.realPath(root);
+      const pending = [realRoot];
+      let visited = 0;
+      while (pending.length > 0 && visited < 200_000) {
+        const current = pending.pop()!;
+        visited += 1;
+        const stat = yield* fs.lstat(current);
+        if (stat.type === "SymbolicLink") continue;
+        if (stat.type === "Directory") {
+          for (const name of yield* fs.readDirectory(current)) {
+            const child = path.join(current, name);
+            if (inside(realRoot, child)) pending.push(child);
+          }
+        } else if (stat.type === "File") {
+          bytes += Number(stat.size);
+        }
+      }
+      return bytes;
+    },
+    Effect.orElseSucceed(() => null),
+  );
+
+  const cleanScreenshotCaches = Effect.fn("StorageCleanup.cleanScreenshotCaches")(function* (
+    initialSettings: ServerSettings,
+    now: number,
+    entries: StorageCleanupReportEntry[],
+  ) {
+    const days = initialSettings.storageCleanup.screenshotCacheAfterDays;
+    if (!initialSettings.worktreeWorkflowEnabled || days === null) return;
+
+    const cutoffMs = now - days * DAY_MS;
+    const projects = yield* projectStore.list({ includeDeleted: false });
+    const wtShotsDir = hostEnv.WT_SHOTS_DIR?.trim() ?? "";
+
+    const settingsStillActive = () =>
+      settingsService.getSettings.pipe(
+        Effect.map(
+          (current) =>
+            current.worktreeWorkflowEnabled &&
+            current.storageCleanup.screenshotCacheAfterDays === days,
+        ),
+        Effect.orElseSucceed(() => false),
+      );
+
+    interface RepoCacheGroup {
+      readonly mainCheckout: string;
+      readonly cacheDirs: Array<string>;
+    }
+    const reposByMain = new Map<string, RepoCacheGroup>();
+    const seenCacheKeys = new Set<string>();
+
+    const registerCacheDir = (group: RepoCacheGroup, candidate: string) => {
+      const key = pathKey(candidate);
+      if (seenCacheKeys.has(key)) return;
+      seenCacheKeys.add(key);
+      group.cacheDirs.push(candidate);
+    };
+
+    for (const project of projects) {
+      if (isWslSharePath(project.workspaceRoot)) continue;
+      const resolvedWorkspace = path.resolve(project.workspaceRoot);
+      const workspaceExists = yield* fs
+        .exists(resolvedWorkspace)
+        .pipe(Effect.orElseSucceed(() => false));
+      if (!workspaceExists) continue;
+
+      const commonDirResult = yield* git
+        .execute({
+          operation: "StorageCleanup.screenshotCacheRepo",
+          cwd: resolvedWorkspace,
+          args: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+          allowNonZeroExit: true,
+        })
+        .pipe(Effect.orElseSucceed(() => null));
+      if (commonDirResult === null || commonDirResult.exitCode !== 0) continue;
+      const rawCommonDir = commonDirResult.stdout.trim();
+      if (!rawCommonDir) continue;
+      const realCommonDir = yield* fs
+        .realPath(rawCommonDir)
+        .pipe(Effect.orElseSucceed(() => path.resolve(resolvedWorkspace, rawCommonDir)));
+      const state = yield* readContainerLayoutState(fs, path, realCommonDir);
+      if (state === null) continue;
+
+      const mainKey = pathKey(state.mainCheckout);
+      let group = reposByMain.get(mainKey);
+      if (group === undefined) {
+        group = { mainCheckout: state.mainCheckout, cacheDirs: [] };
+        reposByMain.set(mainKey, group);
+      }
+
+      if (state.container !== null && !state.insideWorkTree) {
+        registerCacheDir(group, path.join(state.container, SCREENSHOTS_CONTAINER_CACHE_DIR));
+        registerCacheDir(group, path.join(state.container, LEGACY_WT_SHOTS_CACHE_DIR));
+        if (wtShotsDir.length > 0 && state.legacy !== null) {
+          const wtName = state.legacy.name ?? path.basename(state.container);
+          const candidate = path.resolve(wtShotsDir, wtName);
+          if (inside(wtShotsDir, candidate)) {
+            registerCacheDir(group, candidate);
+          }
+        }
+      }
+      registerCacheDir(
+        group,
+        resolveFallbackScreenshotsCacheDir(config.stateDir, state.mainCheckout, path),
+      );
+    }
+
+    const gitEnv = {
+      GIT_NO_LAZY_FETCH: "1",
+      GIT_OPTIONAL_LOCKS: "0",
+      GIT_TERMINAL_PROMPT: "0",
+    };
+
+    const resolveValidCacheDir = Effect.fnUntraced(function* (candidate: string) {
+      if (!(yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false)))) return null;
+      const stat = yield* fs.lstat(candidate).pipe(Effect.orElseSucceed(() => null));
+      if (stat === null || stat.type !== "Directory") return null;
+      const realRoot = yield* fs.realPath(candidate).pipe(Effect.orElseSucceed(() => null));
+      const realParent = yield* fs
+        .realPath(path.dirname(candidate))
+        .pipe(Effect.orElseSucceed(() => null));
+      if (
+        realRoot === null ||
+        realParent === null ||
+        realRoot !== path.join(realParent, path.basename(candidate))
+      ) {
+        return null;
+      }
+      return realRoot;
+    });
+
+    const listRealSubdirs = Effect.fnUntraced(function* (parent: string) {
+      const names = yield* fs.readDirectory(parent).pipe(Effect.orElseSucceed((): string[] => []));
+      const subdirs: Array<{
+        readonly name: string;
+        readonly fullPath: string;
+        readonly mtimeMs: number;
+      }> = [];
+      for (const name of names) {
+        const target = path.join(parent, name);
+        if (!inside(parent, target)) continue;
+        const stat = yield* fs.lstat(target).pipe(Effect.orElseSucceed(() => null));
+        if (stat === null || stat.type !== "Directory") continue;
+        const realTarget = yield* fs.realPath(target).pipe(Effect.orElseSucceed(() => null));
+        if (realTarget !== target) continue;
+        const modified = Option.getOrNull(stat.mtime);
+        if (modified === null) continue;
+        subdirs.push({ name, fullPath: target, mtimeMs: modified.getTime() });
+      }
+      return subdirs;
+    });
+
+    for (const group of reposByMain.values()) {
+      const existingCaches: Array<string> = [];
+      for (const candidate of group.cacheDirs) {
+        const resolved = yield* resolveValidCacheDir(candidate);
+        if (resolved !== null) existingCaches.push(resolved);
+      }
+      if (existingCaches.length === 0) continue;
+
+      // 1. Prune expired subdirs in tmp/ regardless of gh availability (matches wt gc).
+      for (const cacheRoot of existingCaches) {
+        const tmpRoot = path.join(cacheRoot, "tmp");
+        const validTmp = yield* resolveValidCacheDir(tmpRoot);
+        if (validTmp === null) continue;
+        for (const sub of yield* listRealSubdirs(validTmp)) {
+          if (sub.mtimeMs >= cutoffMs) continue;
+          if (!(yield* settingsStillActive())) return;
+          const bytes = yield* measureDirectoryBytes(sub.fullPath);
+          const removed = yield* fs.remove(sub.fullPath, { recursive: true }).pipe(
+            Effect.as(null),
+            Effect.catch((error) => Effect.succeed(cleanupFailureReason(error))),
+          );
+          entries.push({
+            kind: "screenshot-cache",
+            outcome: removed === null ? "removed" : "failed",
+            reason:
+              removed === null
+                ? `Pruned expired temporary screenshots (${sub.name})`
+                : `Could not prune temporary screenshots (${sub.name}): ${removed}`,
+            path: sub.fullPath,
+            branch: null,
+            projectPath: group.mainCheckout,
+            threadId: null,
+            threadTitle: null,
+            bytes: removed === null ? bytes : null,
+            files: null,
+          });
+        }
+      }
+
+      // 2. Collect expired <sha>[-...] folders across all caches for this repository.
+      const expiredShaFolders: Array<{
+        readonly sha: string;
+        readonly name: string;
+        readonly fullPath: string;
+      }> = [];
+      for (const cacheRoot of existingCaches) {
+        for (const sub of yield* listRealSubdirs(cacheRoot)) {
+          if (sub.name === "runner" || sub.name === "tmp") continue;
+          const match = SCREENSHOT_CACHE_SHA_FOLDER_PATTERN.exec(sub.name);
+          if (match === null) continue;
+          if (sub.mtimeMs >= cutoffMs) continue;
+          expiredShaFolders.push({
+            sha: match[1]!,
+            name: sub.name,
+            fullPath: sub.fullPath,
+          });
+        }
+      }
+      if (expiredShaFolders.length === 0) continue;
+
+      // 3. Resolve open PR heads and merge bases via gh + git; skip SHA pruning safely on any failure.
+      yield* git
+        .execute({
+          operation: "StorageCleanup.screenshotCacheFetch",
+          cwd: group.mainCheckout,
+          args: ["fetch", "-q", "--prune", "--no-write-fetch-head", "origin"],
+          env: gitEnv,
+          allowNonZeroExit: true,
+        })
+        .pipe(Effect.ignore);
+
+      const originUrl = yield* git
+        .execute({
+          operation: "StorageCleanup.screenshotCacheOrigin",
+          cwd: group.mainCheckout,
+          args: ["remote", "get-url", "origin"],
+          env: gitEnv,
+          allowNonZeroExit: true,
+        })
+        .pipe(
+          Effect.map((result) => (result.exitCode === 0 ? result.stdout.trim() : "")),
+          Effect.orElseSucceed(() => ""),
+        );
+      const ghRepo = parseOriginGhRepo(originUrl);
+      const ghArgs = [
+        "pr",
+        "list",
+        "--state",
+        "open",
+        "--limit",
+        String(SCREENSHOT_CACHE_OPEN_PR_LIMIT),
+        "--json",
+        "number,headRefOid,baseRefName",
+        ...(ghRepo !== null ? ["-R", ghRepo] : []),
+      ];
+      const ghResult = yield* runGhForScreenshotCache({
+        cwd: group.mainCheckout,
+        args: ghArgs,
+      });
+
+      const skipShaPruning = (reason: string) => {
+        entries.push({
+          kind: "screenshot-cache",
+          outcome: "kept",
+          reason,
+          path: existingCaches[0]!,
+          branch: null,
+          projectPath: group.mainCheckout,
+          threadId: null,
+          threadTitle: null,
+          bytes: null,
+          files: null,
+        });
+      };
+
+      if (ghResult.code !== 0) {
+        const detail = ghResult.stderr.trim().split(/\r?\n/)[0] || "gh failed";
+        skipShaPruning(`Skipped screenshot SHA cache: ${detail}`);
+        continue;
+      }
+
+      const parsedPrs = decodeOpenPrList(ghResult.stdout.trim() || "[]");
+      if (Option.isNone(parsedPrs)) {
+        skipShaPruning("Skipped screenshot SHA cache: could not parse open pull requests from gh");
+        continue;
+      }
+      const openPrs = parsedPrs.value;
+      if (openPrs.length >= SCREENSHOT_CACHE_OPEN_PR_LIMIT) {
+        skipShaPruning(
+          `Skipped screenshot SHA cache: ${SCREENSHOT_CACHE_OPEN_PR_LIMIT} or more open PRs`,
+        );
+        continue;
+      }
+
+      const haveCommit = Effect.fnUntraced(function* (prNumber: number, oid: string) {
+        const local = yield* git
+          .execute({
+            operation: "StorageCleanup.screenshotCacheHaveCommit",
+            cwd: group.mainCheckout,
+            args: ["cat-file", "-e", `${oid}^{commit}`],
+            env: gitEnv,
+            allowNonZeroExit: true,
+          })
+          .pipe(Effect.orElseSucceed(() => null));
+        if (local !== null && local.exitCode === 0) return true;
+        yield* git
+          .execute({
+            operation: "StorageCleanup.screenshotCacheFetchPrHead",
+            cwd: group.mainCheckout,
+            args: ["fetch", "-q", "--no-write-fetch-head", "origin", `refs/pull/${prNumber}/head`],
+            env: gitEnv,
+            allowNonZeroExit: true,
+          })
+          .pipe(Effect.ignore);
+        const afterFetch = yield* git
+          .execute({
+            operation: "StorageCleanup.screenshotCacheHaveCommitAfterFetch",
+            cwd: group.mainCheckout,
+            args: ["cat-file", "-e", `${oid}^{commit}`],
+            env: gitEnv,
+            allowNonZeroExit: true,
+          })
+          .pipe(Effect.orElseSucceed(() => null));
+        return afterFetch !== null && afterFetch.exitCode === 0;
+      });
+
+      const keepShas: Array<string> = [];
+      let prResolutionFailed: string | null = null;
+      for (const pr of openPrs) {
+        const oid = pr.headRefOid.trim().toLowerCase();
+        if (!oid || !(yield* haveCommit(pr.number, oid))) {
+          prResolutionFailed = `Skipped screenshot SHA cache: commit unavailable for PR #${pr.number}`;
+          break;
+        }
+        const mergeBaseResult = yield* git
+          .execute({
+            operation: "StorageCleanup.screenshotCacheMergeBase",
+            cwd: group.mainCheckout,
+            args: ["merge-base", `origin/${pr.baseRefName}`, oid],
+            env: gitEnv,
+            allowNonZeroExit: true,
+          })
+          .pipe(Effect.orElseSucceed(() => null));
+        if (
+          mergeBaseResult === null ||
+          mergeBaseResult.exitCode !== 0 ||
+          mergeBaseResult.stdout.trim().length === 0
+        ) {
+          prResolutionFailed = `Skipped screenshot SHA cache: no merge base for PR #${pr.number}`;
+          break;
+        }
+        keepShas.push(oid, mergeBaseResult.stdout.trim().toLowerCase());
+      }
+
+      if (prResolutionFailed !== null) {
+        skipShaPruning(prResolutionFailed);
+        continue;
+      }
+
+      // 4. Prune each expired <sha>[-...] folder that no open PR needs and whose commit exists here.
+      for (const folder of expiredShaFolders) {
+        const shaLower = folder.sha.toLowerCase();
+        if (keepShas.some((keptSha) => keptSha.startsWith(shaLower))) {
+          continue;
+        }
+        const isCommit = yield* git
+          .execute({
+            operation: "StorageCleanup.screenshotCacheVerifyCommit",
+            cwd: group.mainCheckout,
+            args: ["cat-file", "-e", `${folder.sha}^{commit}`],
+            env: gitEnv,
+            allowNonZeroExit: true,
+          })
+          .pipe(
+            Effect.map((result) => result.exitCode === 0),
+            Effect.orElseSucceed(() => false),
+          );
+        if (!isCommit) continue;
+        if (!(yield* settingsStillActive())) return;
+        const latestStat = yield* fs.lstat(folder.fullPath).pipe(Effect.orElseSucceed(() => null));
+        const latestMtime = latestStat !== null ? Option.getOrNull(latestStat.mtime) : null;
+        if (
+          latestStat === null ||
+          latestStat.type !== "Directory" ||
+          latestMtime === null ||
+          latestMtime.getTime() >= cutoffMs
+        ) {
+          continue;
+        }
+
+        const bytes = yield* measureDirectoryBytes(folder.fullPath);
+        const removed = yield* fs.remove(folder.fullPath, { recursive: true }).pipe(
+          Effect.as(null),
+          Effect.catch((error) => Effect.succeed(cleanupFailureReason(error))),
+        );
+        entries.push({
+          kind: "screenshot-cache",
+          outcome: removed === null ? "removed" : "failed",
+          reason:
+            removed === null
+              ? `Pruned expired screenshot cache (${folder.name})`
+              : `Could not prune screenshot cache (${folder.name}): ${removed}`,
+          path: folder.fullPath,
+          branch: null,
+          projectPath: group.mainCheckout,
+          threadId: null,
+          threadTitle: null,
+          bytes: removed === null ? bytes : null,
+          files: null,
+        });
+      }
+    }
+  });
+
   const reportRef = yield* SubscriptionRef.make<StorageCleanupReport | null>(null);
   const cleanCheckpointRefs = Effect.fn("StorageCleanup.cleanCheckpointRefs")(function* () {
     // Forks display their source history even after its thread is deleted. Keep
@@ -2643,6 +3160,25 @@ const make = Effect.gen(function* () {
         ),
       );
     }
+    yield* cleanScreenshotCaches(serverSettings, now, entries).pipe(
+      Effect.catch((error) =>
+        Effect.gen(function* () {
+          entries.push({
+            kind: "screenshot-cache",
+            outcome: "failed",
+            reason: cleanupFailureReason(error),
+            path: null,
+            branch: null,
+            projectPath: null,
+            threadId: null,
+            threadTitle: null,
+            bytes: null,
+            files: null,
+          });
+          yield* Effect.logWarning("screenshot cache cleanup failed", { error });
+        }),
+      ),
+    );
     const counts = { removed: 0, kept: 0, failed: 0 };
     let bytesFreed = 0;
     for (const entry of entries) {
@@ -2717,7 +3253,14 @@ const make = Effect.gen(function* () {
           !sameProjectWorktreePolicies(settings, lastSettings);
         if (!policyChanged && !worktreeWorkflowChanged) return Effect.void;
         lastSettings = settings;
-        if (!policyChanged && !anyWorktreePolicy(settings, worktreeCleanupEnabled)) {
+        if (
+          !policyChanged &&
+          !anyWorktreePolicy(settings, worktreeCleanupEnabled) &&
+          !(
+            settings.worktreeWorkflowEnabled &&
+            settings.storageCleanup.screenshotCacheAfterDays !== null
+          )
+        ) {
           return Effect.void;
         }
         return requestSweep;

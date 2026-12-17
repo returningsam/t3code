@@ -41,7 +41,7 @@ import { searchProviderSkills } from "../../providerSkillSearch";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
 import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
-import { implementOfferedAtom, reviewOfferedAtom } from "~/state/playbooks";
+import { implementOfferedAtom, reviewOfferedAtom, screenshotsOfferedAtom } from "~/state/playbooks";
 import {
   pullRequestEnvironment,
   usePullRequestList,
@@ -149,6 +149,7 @@ export function useComposerMenuItems({
   const offersMachines = useAtomValue(offersLinkedEnvironmentsAtom(environmentId));
   const implementIsOffered = useAtomValue(implementOfferedAtom(environmentId));
   const reviewIsOffered = useAtomValue(reviewOfferedAtom(environmentId));
+  const screenshotsIsOffered = useAtomValue(screenshotsOfferedAtom(environmentId));
   const mentionableEnvironments = environmentIdentities.map((identity) => ({
     ...identity,
     machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
@@ -235,6 +236,11 @@ export function useComposerMenuItems({
         id: "review",
         enabled: reviewIsOffered,
         description: gt`Review changes or a pull request with independent reviewers`,
+      },
+      {
+        id: "screenshots",
+        enabled: screenshotsIsOffered,
+        description: gt`Capture, diff, and attach pull request screenshots`,
       },
     ];
     const items: Array<Extract<ComposerCommandItem, { type: "playbook" }>> = [];

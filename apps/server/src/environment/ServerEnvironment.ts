@@ -363,14 +363,15 @@ export const make = Effect.gen(function* () {
   );
 
   // A settings `environmentName` renames this environment live; empty uses the machine's name.
-  // The Labs worktree workflow switch turns the `playbooks` capability on and off the same way.
+  // The Labs worktree workflow switch turns `playbooks` and `screenshots` on and off the same way.
   // Settings are cached in memory, but a reload can wait on disk, so a stall keeps the last values.
-  let lastSettingsFields = { name: "", playbooks: false };
+  let lastSettingsFields = { name: "", playbooks: false, screenshots: false };
   const settingsFields = serverSettings.getSettings.pipe(
     Effect.map((settings) => {
       lastSettingsFields = {
         name: settings.environmentName.trim(),
         playbooks: settings.worktreeWorkflowEnabled,
+        screenshots: settings.worktreeWorkflowEnabled,
       };
       return lastSettingsFields;
     }),
@@ -385,7 +386,7 @@ export const make = Effect.gen(function* () {
       const [
         { label: machineLabel, machine },
         { agentActivityPublishing, alwaysOn },
-        { name, playbooks },
+        { name, playbooks, screenshots },
       ] = yield* Effect.all([Fiber.join(hostMetadataFiber), runtimeFields, settingsFields], {
         concurrency: "unbounded",
       });
@@ -398,7 +399,12 @@ export const make = Effect.gen(function* () {
           ...(machine === null ? {} : { machine }),
         },
         ...(alwaysOn === undefined ? {} : { alwaysOn }),
-        capabilities: { ...baseDescriptor.capabilities, agentActivityPublishing, playbooks },
+        capabilities: {
+          ...baseDescriptor.capabilities,
+          agentActivityPublishing,
+          playbooks,
+          screenshots,
+        },
       };
     }),
   });

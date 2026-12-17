@@ -8,11 +8,13 @@ import {
   ProviderInstanceEnvironment,
   ProviderInstanceId,
 } from "./providerInstance.ts";
+import { PLAYBOOK_NAMES, PlaybookId, PlaybookSettings } from "./playbooks.ts";
 import {
   ClientSettingsSchema,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
+  requiredScopesForServerSettingsPatch,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
@@ -21,6 +23,8 @@ import {
   StorageCleanupReportEntry,
   withIdleCompaction,
 } from "./settings.ts";
+
+const decodePlaybookSettings = Schema.decodeSync(PlaybookSettings);
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
@@ -51,6 +55,13 @@ describe("storage cleanup settings", () => {
       worktreeKeepWhen: "uncommitted-changes",
       browserArtifactsAfterDays: null,
       logsAfterDays: null,
+      screenshotCacheAfterDays: 3,
+    });
+    expect(
+      decodeServerSettingsPatch({ storageCleanup: { screenshotCacheAfterDays: null } }),
+    ).toEqual({ storageCleanup: { screenshotCacheAfterDays: null } });
+    expect(decodeServerSettingsPatch({ storageCleanup: { screenshotCacheAfterDays: 7 } })).toEqual({
+      storageCleanup: { screenshotCacheAfterDays: 7 },
     });
   });
 
@@ -112,6 +123,41 @@ describe("storage cleanup settings", () => {
       bytes: null,
       files: null,
     });
+
+    const screenshotCacheEntry = decodeStorageCleanupReportEntry({
+      kind: "screenshot-cache",
+      outcome: "removed",
+      reason: "Pruned expired screenshot cache (abcdef1)",
+      path: "/repo/.t3-shots/abcdef1",
+      branch: null,
+      projectPath: "/repo/main",
+      threadId: null,
+      threadTitle: null,
+      bytes: 2048,
+      files: null,
+    });
+    expect(screenshotCacheEntry).toMatchObject({
+      kind: "screenshot-cache",
+      outcome: "removed",
+      bytes: 2048,
+    });
+  });
+
+  it("supports the screenshots playbook settings and operate-scope check", () => {
+    expect(PlaybookId.literals).toContain("screenshots");
+    expect(PLAYBOOK_NAMES.screenshots).toBe("Screenshots");
+    const decoded = decodePlaybookSettings({
+      screenshots: { enabled: false, instructions: "# Custom shots" },
+    });
+    expect(decoded.screenshots).toEqual({
+      enabled: false,
+      instructions: "# Custom shots",
+    });
+    expect(
+      requiredScopesForServerSettingsPatch({
+        playbooks: { screenshots: { instructions: "# Custom" } },
+      }),
+    ).toContain("orchestration:operate");
   });
 });
 

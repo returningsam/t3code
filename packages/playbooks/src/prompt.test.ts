@@ -6,15 +6,19 @@ const IMPLEMENT_A = "[implement-playbook.md](/a/playbooks/1/implement-playbook.m
 const IMPLEMENT_B = "[implement-playbook.md](/b/playbooks/2/implement-playbook.md)";
 const REVIEW_A = "[review-playbook.md](/a/playbooks/1/review-playbook.md)";
 const REVIEW_B = "[review-playbook.md](/b/playbooks/2/review-playbook.md)";
+const SCREENSHOTS_A = "[screenshots-playbook.md](/a/playbooks/1/screenshots-playbook.md)";
+const SCREENSHOTS_B = "[screenshots-playbook.md](/b/playbooks/2/screenshots-playbook.md)";
 
 describe("playbook prompt links", () => {
-  it("detects implement, review, and combined playbook links", () => {
+  it("detects implement, review, screenshots, and combined playbook links", () => {
     expect(linkedPlaybooks("Plain prompt without a playbook")).toEqual([]);
     expect(linkedPlaybooks(`Read ${IMPLEMENT_A} and follow it. Fix #123`)).toEqual(["implement"]);
     expect(linkedPlaybooks(`Read ${REVIEW_A} and follow it. #456`)).toEqual(["review"]);
-    expect(linkedPlaybooks(`Read ${IMPLEMENT_A} and ${REVIEW_A}.`)).toEqual([
+    expect(linkedPlaybooks(`Read ${SCREENSHOTS_A} and follow it. #789`)).toEqual(["screenshots"]);
+    expect(linkedPlaybooks(`Read ${IMPLEMENT_A}, ${REVIEW_A}, and ${SCREENSHOTS_A}.`)).toEqual([
       "implement",
       "review",
+      "screenshots",
     ]);
   });
 
@@ -34,6 +38,14 @@ describe("playbook prompt links", () => {
         "review",
       ),
     ).toBe(`Read ${REVIEW_B} and follow it. #456`);
+
+    expect(
+      replacePlaybookLink(
+        `Read ${SCREENSHOTS_A} and follow it. #789`,
+        `Read ${SCREENSHOTS_B} and follow it. `,
+        "screenshots",
+      ),
+    ).toBe(`Read ${SCREENSHOTS_B} and follow it. #789`);
 
     expect(
       replacePlaybookLink(

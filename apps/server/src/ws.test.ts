@@ -22,6 +22,7 @@ import {
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
+  DEFAULT_SERVER_SETTINGS,
   NodeId,
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
@@ -70,6 +71,7 @@ import {
   type OrchestrationProjectShell,
   type ProviderOptionDescriptor,
   type ServerProvider,
+  type StorageCleanupReport,
   UsageLimitSourceId,
   type UsageLimitSourceSnapshot,
 } from "@t3tools/contracts";
@@ -245,9 +247,11 @@ import * as ProjectEnrichment from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import {
   layerWsRpc,
+  redactStorageCleanupReportForClient,
   sameProvidersIgnoringCheckedAt,
   subscribeOrchestrationV2Shell,
   subscribeOrchestrationV2Thread,
+  withLateConfigDiscovery,
   WS_RPC_SERVER_OPTIONS,
 } from "./ws.ts";
 
@@ -333,6 +337,145 @@ it("sameProvidersIgnoringCheckedAt ignores volatile check stamps but catches rea
     ),
   );
 });
+
+it("redactStorageCleanupReportForClient drops screenshot-cache entries for older clients", () => {
+  const report: StorageCleanupReport = {
+    trigger: "manual",
+    startedAt: "2026-06-10T12:00:00.000Z",
+    finishedAt: "2026-06-10T12:00:05.000Z",
+    entries: [
+      {
+        kind: "logs",
+        outcome: "removed",
+        reason: "Rotated log expired",
+        path: "/tmp/old.log",
+        branch: null,
+        projectPath: null,
+        threadId: null,
+        threadTitle: null,
+        bytes: 1024,
+        files: null,
+      },
+      {
+        kind: "screenshot-cache",
+        outcome: "removed",
+        reason: "Pruned expired screenshot cache (abcdef1)",
+        path: "/repo/.t3-shots/abcdef1",
+        branch: null,
+        projectPath: "/repo/main",
+        threadId: null,
+        threadTitle: null,
+        bytes: 4096,
+        files: null,
+      },
+      {
+        kind: "screenshot-cache",
+        outcome: "kept",
+        reason: "Skipped screenshot SHA cache: gh auth required",
+        path: "/repo/.t3-shots",
+        branch: null,
+        projectPath: "/repo/main",
+        threadId: null,
+        threadTitle: null,
+        bytes: null,
+        files: null,
+      },
+    ],
+    counts: { removed: 2, kept: 1, failed: 0 },
+    omittedCount: 0,
+    bytesFreed: 5120,
+  };
+
+  assert.strictEqual(
+    redactStorageCleanupReportForClient(report, {
+      secretReferences: true,
+      screenshotCacheCleanupReport: true,
+    }),
+    report,
+  );
+
+  const redacted = redactStorageCleanupReportForClient(report, {
+    secretReferences: true,
+    screenshotCacheCleanupReport: false,
+  });
+  assert.deepEqual(
+    redacted.entries.map((entry) => entry.kind),
+    ["logs"],
+  );
+  assert.deepEqual(redacted.counts, { removed: 1, kept: 0, failed: 0 });
+  assert.equal(redacted.bytesFreed, 1024);
+});
+
+it.effect(
+  "withLateConfigDiscovery resends a snapshot when settingsUpdated toggles live capabilities",
+  () =>
+    Effect.gen(function* () {
+      const initialConfig = {
+        cwd: "/repo",
+        keybindingsConfigPath: "/tmp/keybindings.json",
+        keybindings: [],
+        issues: [],
+        providers: [],
+        availableEditors: [],
+        remoteOpenTargets: [],
+        directEndpoints: [],
+        settings: DEFAULT_SERVER_SETTINGS,
+        environment: {
+          environmentId: EnvironmentId.make("env-live-cap"),
+          label: "Dev Mac",
+          platform: { os: "darwin" as const, arch: "arm64" as const },
+          serverVersion: "1.0.0",
+          capabilities: {
+            repositoryIdentity: true,
+            playbooks: false,
+            screenshots: false,
+          },
+        },
+      };
+      const enabledSettings = {
+        ...initialConfig.settings,
+        worktreeWorkflowEnabled: true,
+      };
+      let liveEnabled = false;
+      const events = yield* withLateConfigDiscovery(
+        initialConfig as never,
+        Stream.make({
+          version: 1,
+          type: "settingsUpdated",
+          payload: { settings: enabledSettings },
+        } as ServerConfigStreamEvent).pipe(
+          Stream.tap(() =>
+            Effect.sync(() => {
+              liveEnabled = true;
+            }),
+          ),
+        ),
+        {
+          resolveAvailableEditors: () => Effect.succeed([]),
+          resolveFileManagerRevealKind: () => Effect.undefined,
+        },
+        { resolveTargets: () => Effect.succeed([]) },
+        { resolve: () => Effect.succeed([]) },
+        Effect.sync(() => ({
+          label: "Dev Mac",
+          capabilities: {
+            ...initialConfig.environment.capabilities,
+            playbooks: liveEnabled,
+            screenshots: liveEnabled,
+          },
+        })),
+      ).pipe(Stream.runCollect);
+
+      assert.equal(events.length, 1);
+      const first = events[0]!;
+      assert.equal(first.type, "snapshot");
+      if (first.type === "snapshot") {
+        assert.isTrue(first.config.settings.worktreeWorkflowEnabled);
+        assert.isTrue(first.config.environment.capabilities.playbooks);
+        assert.isTrue(first.config.environment.capabilities.screenshots);
+      }
+    }),
+);
 const ReplayTestLayer = OrchestrationEventStore.layer.pipe(
   Layer.provideMerge(SqlitePersistence.layerMemory),
 );

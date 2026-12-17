@@ -23,6 +23,8 @@ export const CLIENT_CAPABILITIES_QUERY_PARAM = "clientCapabilities";
 export const SETTINGS_SECRET_REFERENCES_CAPABILITY = "settingsSecretReferences";
 /** Usage limit sources may be of kind "http", not only "cliproxy". */
 export const HTTP_USAGE_LIMIT_SOURCES_CAPABILITY = "httpUsageLimitSources";
+/** Storage cleanup reports may include entries of kind "screenshot-cache". */
+export const SCREENSHOT_CACHE_CLEANUP_REPORT_CAPABILITY = "screenshotCacheCleanupReport";
 
 export const ExecutionEnvironmentPlatformOs = Schema.Literals([
   "darwin",
@@ -220,6 +222,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   triage: Schema.optionalKey(Schema.Boolean),
   /** Server answers server.preparePlaybook. */
   playbooks: Schema.optionalKey(Schema.Boolean),
+  /** Server supports the Screenshots playbook, runner CLI, and cache cleanup. */
+  screenshots: Schema.optionalKey(Schema.Boolean),
   /** Server answers workflows.start. */
   workflowsStart: Schema.optionalKey(Schema.Boolean),
   /** Server answers workspace.heavyQueueStatus. */

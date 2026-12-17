@@ -9,7 +9,11 @@ import "~/index.css";
 
 const state = vi.hoisted(() => ({
   settings: {} as typeof DEFAULT_SERVER_SETTINGS,
-  targets: [] as Array<{ environmentId: string; settings: typeof DEFAULT_SERVER_SETTINGS }>,
+  targets: [] as Array<{
+    environmentId: string;
+    settings: typeof DEFAULT_SERVER_SETTINGS;
+    screenshots?: boolean;
+  }>,
   run: vi.fn(),
   update: vi.fn(),
   report: null as StorageCleanupReport | null,
@@ -39,7 +43,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
 vi.mock(import("./SettingsScopeContext"), async (original) => ({
   ...(await original()),
   useSettingsScope: (() => {
-    const environments = state.targets.map(({ environmentId, settings }) => ({
+    const environments = state.targets.map(({ environmentId, settings, screenshots }) => ({
       environmentId,
       label: environmentId,
       serverConfig: {
@@ -49,6 +53,7 @@ vi.mock(import("./SettingsScopeContext"), async (original) => ({
             storageCleanup: true,
             storageCleanupRun: true,
             settledWorktreeCleanup: true,
+            ...(screenshots === undefined ? {} : { screenshots }),
           },
         },
       },
@@ -113,6 +118,7 @@ function setup() {
       worktreeUnchanged: false,
       browserArtifactsAfterDays: null,
       logsAfterDays: null,
+      screenshotCacheAfterDays: null,
     },
     projectSettingsOverrides: {},
   };
@@ -290,4 +296,57 @@ it("renders removed and kept branch cleanup report entries", async () => {
   await expect.element(screen.getByText("Removed", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Kept", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Has unpushed commits")).toBeVisible();
+});
+
+it("enables Delete now for screenshot cache cleanup and renders Screenshot cache entries", async () => {
+  setup();
+  state.settings = {
+    ...state.settings,
+    worktreeWorkflowEnabled: true,
+    storageCleanup: { ...state.settings.storageCleanup, screenshotCacheAfterDays: 3 },
+  };
+  state.targets = [{ environmentId: "env-a", settings: state.settings, screenshots: true }];
+  state.report = {
+    trigger: "manual",
+    startedAt: "2026-06-10T12:00:00.000Z",
+    finishedAt: "2026-06-10T12:00:05.000Z",
+    entries: [
+      {
+        kind: "screenshot-cache",
+        outcome: "removed",
+        reason: "Pruned expired screenshot cache (abcdef1)",
+        path: "/repo/.t3-shots/abcdef1",
+        branch: null,
+        projectPath: "/repo/main",
+        threadId: null,
+        threadTitle: null,
+        bytes: 8192,
+        files: null,
+      },
+    ],
+    counts: { removed: 1, kept: 0, failed: 0 },
+    omittedCount: 0,
+    bytesFreed: 8192,
+  };
+
+  await using screen = await render(panel());
+  await expect.element(screen.getByRole("button", { name: "Delete now" })).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: /Last run/i }));
+  await expect
+    .element(screen.getByRole("heading", { name: "Screenshot cache", exact: true }))
+    .toBeVisible();
+  await expect.element(screen.getByText("Pruned expired screenshot cache (abcdef1)")).toBeVisible();
+});
+
+it("keeps Delete now disabled on older servers without capabilities.screenshots", async () => {
+  setup();
+  state.settings = {
+    ...state.settings,
+    worktreeWorkflowEnabled: true,
+    storageCleanup: { ...state.settings.storageCleanup, screenshotCacheAfterDays: 3 },
+  };
+  state.targets = [{ environmentId: "env-a", settings: state.settings }];
+
+  await using screen = await render(panel());
+  await expect.element(screen.getByRole("button", { name: "Delete now" })).toBeDisabled();
 });
