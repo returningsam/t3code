@@ -67,11 +67,23 @@ const gitEnv: Record<string, string> = {
 const FAKE_GT_SCRIPT = `
 import fs from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
+
+const isCheck = process.argv.includes("--check");
+const skipped = process.env.FAKE_GT_SKIPPED === "1";
+if (skipped && isCheck) {
+  console.error("Some source files could not be parsed, so the translation files could not be checked against them");
+  process.exit(1);
+}
+if (skipped) {
+  console.warn("Some source files could not be parsed, so their messages were not found");
+}
 
 const cwd = process.cwd();
 const config = JSON.parse(fs.readFileSync(path.join(cwd, "gt.config.json"), "utf8"));
 const template = config.files.gt.output;
 const allLocales = [config.defaultLocale, ...config.locales];
+const savedByLocale = new Map();
 
 for (const locale of allLocales) {
   const filePath = path.join(cwd, template.replaceAll("[locale]", locale));
@@ -81,6 +93,7 @@ for (const locale of allLocales) {
     console.error("Invalid catalog JSON object: " + filePath);
     process.exit(1);
   }
+  savedByLocale.set(locale, parsed);
 }
 
 if (process.env.FAKE_GT_FAIL === "1") {
@@ -88,17 +101,34 @@ if (process.env.FAKE_GT_FAIL === "1") {
   process.exit(2);
 }
 
-const sourceKeys = JSON.parse(fs.readFileSync(path.join(cwd, "src/source-keys.json"), "utf8"));
+const allSourceKeys = JSON.parse(fs.readFileSync(path.join(cwd, "src/source-keys.json"), "utf8"));
+const scannedKeys = skipped
+  ? Object.fromEntries(Object.entries(allSourceKeys).filter(([key]) => !key.startsWith("skipped")))
+  : allSourceKeys;
+const savedDefault = savedByLocale.get(config.defaultLocale);
+const nextDefault = skipped && savedDefault ? { ...savedDefault, ...scannedKeys } : scannedKeys;
+
+if (isCheck) {
+  if (!isDeepStrictEqual(savedDefault, nextDefault)) {
+    console.error("Translation files are out of date with the source code");
+    process.exit(1);
+  }
+  process.exit(0);
+}
+
+// Mirror real gt generate: skip writing en.json when isDeepStrictEqual ignores key-order drift.
 const defaultPath = path.join(cwd, template.replaceAll("[locale]", config.defaultLocale));
-fs.mkdirSync(path.dirname(defaultPath), { recursive: true });
-fs.writeFileSync(defaultPath, JSON.stringify(sourceKeys, null, 2) + "\\n");
+if (!isDeepStrictEqual(savedDefault, nextDefault)) {
+  fs.mkdirSync(path.dirname(defaultPath), { recursive: true });
+  fs.writeFileSync(defaultPath, JSON.stringify(nextDefault, null, 2) + "\\n");
+}
 
 // Real gt generate seeds missing keys with English; writing English seeds here verifies
 // rebuildCatalogs overwrites locale catalogs with merged translations and never leaves seeds.
 for (const locale of config.locales) {
   const localePath = path.join(cwd, template.replaceAll("[locale]", locale));
   fs.mkdirSync(path.dirname(localePath), { recursive: true });
-  fs.writeFileSync(localePath, JSON.stringify(sourceKeys, null, 2) + "\\n");
+  fs.writeFileSync(localePath, JSON.stringify(nextDefault, null, 2) + "\\n");
 }
 `;
 
@@ -189,12 +219,16 @@ function createFixtureRepo(options?: {
   }
 
   if (options?.withFakeVp) {
-    const vpPath = NodePath.join(root, "node_modules/.bin/vp");
-    NodeFS.mkdirSync(NodePath.dirname(vpPath), { recursive: true });
-    NodeFS.writeFileSync(
-      vpPath,
-      `#!${process.execPath}\n` +
-        `import fs from "node:fs";\n` +
+    writeJson("node_modules/vite-plus/package.json", {
+      name: "vite-plus",
+      type: "module",
+      exports: {
+        "./bin": { import: "./dist/bin.js" },
+      },
+    });
+    write(
+      "node_modules/vite-plus/dist/bin.js",
+      `import fs from "node:fs";\n` +
         `import path from "node:path";\n` +
         `const args = process.argv.slice(2);\n` +
         `fs.writeFileSync(path.join(process.cwd(), "vp-calls.json"), JSON.stringify(args));\n` +
@@ -206,7 +240,6 @@ function createFixtureRepo(options?: {
         `  }\n` +
         `}\n`,
     );
-    NodeFS.chmodSync(vpPath, 0o755);
   }
 
   gitOk("init");
@@ -549,6 +582,64 @@ describe("i18n-merge-catalogs", () => {
       });
     });
 
+    it("preserves single-line array formatting and 3-way deletions on clean merges with driver installed", () => {
+      using repo = createFixtureRepo({ apps: ["apps/web"], locales: ["de"] });
+
+      repo.write(
+        "apps/web/src/i18n/translations/de.json",
+        '{\n  "a": "A",\n  "b": ["Version ", ["version"]],\n  "c": "C",\n  "d": "D",\n  "e": "E",\n  "f": "F",\n  "g": "G"\n}\n',
+      );
+      repo.commitAll("base");
+
+      repo.gitOk("checkout", "-b", "upstream");
+      repo.write(
+        "apps/web/src/i18n/translations/de.json",
+        '{\n  "a": "A",\n  "b": ["Version ", ["version"]],\n  "c": "C",\n  "d": "D",\n  "e": "E",\n  "f": "F",\n  "g": "G-upstream"\n}\n',
+      );
+      repo.commitAll("upstream");
+
+      repo.gitOk("checkout", "main");
+      repo.write(
+        "apps/web/src/i18n/translations/de.json",
+        '{\n  "b": ["Version ", ["version"]],\n  "c": "C",\n  "d": "D",\n  "e": "E",\n  "f": "F",\n  "g": "G"\n}\n',
+      );
+      repo.commitAll("fork");
+
+      assert.strictEqual(repo.runCli(["--install-driver"]).status, 0);
+      const merge = repo.git(["merge", "--no-edit", "upstream"]);
+      assert.strictEqual(merge.status, 0, merge.stdout + merge.stderr);
+
+      const raw = repo.read("apps/web/src/i18n/translations/de.json");
+      assert.include(raw, '  "b": ["Version ", ["version"]],');
+      const parsed = JSON.parse(raw) as Catalog;
+      assert.isFalse(Object.hasOwn(parsed, "a"));
+      assert.strictEqual(parsed.g, "G-upstream");
+    });
+
+    it("falls back to git merge-file with conflict markers when node_modules is missing", () => {
+      using repo = createFixtureRepo({ apps: ["apps/web"], locales: ["de"] });
+
+      repo.writeJson("apps/web/src/i18n/translations/de.json", { a: "base", b: "B" });
+      repo.commitAll("base");
+
+      repo.gitOk("checkout", "-b", "upstream");
+      repo.writeJson("apps/web/src/i18n/translations/de.json", { b: "B", a: "upstream" });
+      repo.commitAll("upstream");
+
+      repo.gitOk("checkout", "main");
+      repo.writeJson("apps/web/src/i18n/translations/de.json", { a: "fork", b: "B" });
+      repo.commitAll("fork");
+
+      assert.strictEqual(repo.runCli(["--install-driver"]).status, 0);
+      NodeFS.rmSync(NodePath.join(repo.root, "node_modules"), { recursive: true, force: true });
+
+      const merge = repo.git(["merge", "--no-edit", "upstream"]);
+      assert.notStrictEqual(merge.status, 0);
+      const raw = repo.read("apps/web/src/i18n/translations/de.json");
+      assert.include(raw, "<<<<<<<");
+      assert.include(raw, ">>>>>>>");
+    });
+
     it("fails non-zero with a clear message when --driver receives invalid or non-object JSON", () => {
       using repo = createFixtureRepo({ apps: ["apps/web"], locales: ["de"] });
       const baseFile = NodePath.join(repo.root, "base.json");
@@ -678,7 +769,12 @@ describe("i18n-merge-catalogs", () => {
       const conflictedMerge = repo.git(["merge", "--no-commit", "upstream"]);
       assert.notStrictEqual(conflictedMerge.status, 0);
 
-      // Resolve merged source-keys.json: upstream order + keptInFork + forkNew (droppedUpstream removed).
+      // Reject rebuilding while non-catalog source files remain unmerged.
+      const unmergedRebuild = repo.runCli([]);
+      assert.strictEqual(unmergedRebuild.status, 1);
+      assert.include(unmergedRebuild.stderr, "Resolve non-catalog merge conflicts");
+
+      // Resolve and stage merged source-keys.json: upstream order + keptInFork + forkNew.
       const mergedSource: Catalog = {
         upstreamNew: "Upstream new",
         upstreamEdited: "Old",
@@ -689,9 +785,10 @@ describe("i18n-merge-catalogs", () => {
       };
       for (const app of ["apps/web", "apps/mobile", "apps/desktop"]) {
         repo.writeJson(`${app}/src/source-keys.json`, mergedSource);
+        repo.gitOk("add", `${app}/src/source-keys.json`);
       }
 
-      // First verify that when gt generate fails, conflict-marked working-tree catalogs are restored.
+      // First verify that when gt generate fails, conflict-marked and readable catalogs are restored.
       const brokenEnBefore = repo.read("apps/web/src/i18n/translations/en.json");
       const brokenDeBefore = repo.read("apps/web/src/i18n/translations/de.json");
       assert.include(brokenEnBefore, "<<<<<<<");
@@ -801,6 +898,72 @@ describe("i18n-merge-catalogs", () => {
       const webDe = repo.readJson("apps/web/src/i18n/translations/de.json");
       assert.deepStrictEqual(webDe, { ok: "OK" });
       assert.isFalse(Object.hasOwn(webDe, "brandNewKey"));
+      assert.include(result.stderr, "local Vite+ binary not found");
+
+      // Translating missing keys into the working tree and rerunning preserves them.
+      repo.writeJson("apps/web/src/i18n/translations/de.json", {
+        ok: "OK",
+        brandNewKey: ["Version ", ["version"], " bereit"],
+      });
+      repo.writeJson("apps/web/src/i18n/translations/es.json", {
+        ok: "OK",
+        brandNewKey: ["Versión ", ["version"], " lista"],
+      });
+      const rerun = repo.runCli(["--ours", oursSha, "--theirs", oursSha, "--no-format"]);
+      assert.strictEqual(rerun.status, 0, rerun.stdout + rerun.stderr);
+      assert.deepStrictEqual(repo.readJson("apps/web/src/i18n/translations/de.json"), {
+        ok: "OK",
+        brandNewKey: ["Version ", ["version"], " bereit"],
+      });
+    });
+
+    it("rewrites reversed en.json into canonical order and rejects skipped source files with full restore", () => {
+      using repo = createFixtureRepo({
+        apps: ["apps/web", "apps/mobile", "apps/desktop"],
+        locales: ["de"],
+      });
+
+      for (const app of ["apps/web", "apps/mobile", "apps/desktop"]) {
+        repo.writeJson(`${app}/src/source-keys.json`, { first: "First", skippedKey: "Second" });
+        repo.writeJson(`${app}/src/i18n/translations/en.json`, {
+          first: "First",
+          skippedKey: "Second",
+        });
+        repo.writeJson(`${app}/src/i18n/translations/de.json`, {
+          first: "Erste",
+          skippedKey: "Zweite",
+        });
+      }
+      const baseSha = repo.commitAll("base");
+
+      // Reverse en.json while keeping identical keys/values (gt generate skips via isDeepStrictEqual unless removed).
+      repo.writeJson("apps/web/src/i18n/translations/en.json", {
+        skippedKey: "Second",
+        first: "First",
+      });
+      const deBefore = repo.read("apps/web/src/i18n/translations/de.json");
+      const enBefore = repo.read("apps/web/src/i18n/translations/en.json");
+
+      // When gt generate exits 0 after skipping a source file, --check rejects it and restores every catalog.
+      const skippedResult = repo.runCli(["--ours", baseSha, "--theirs", baseSha, "--no-format"], {
+        FAKE_GT_SKIPPED: "1",
+      });
+      assert.strictEqual(skippedResult.status, 1);
+      assert.include(skippedResult.stderr, "Some source files could not be parsed");
+      assert.strictEqual(repo.read("apps/web/src/i18n/translations/en.json"), enBefore);
+      assert.strictEqual(repo.read("apps/web/src/i18n/translations/de.json"), deBefore);
+
+      // Without skipped files, rebuild restores canonical source key order in both en.json and de.json.
+      const rebuild = repo.runCli(["--ours", baseSha, "--theirs", baseSha, "--no-format"]);
+      assert.strictEqual(rebuild.status, 0, rebuild.stdout + rebuild.stderr);
+      assert.deepStrictEqual(Object.keys(repo.readJson("apps/web/src/i18n/translations/en.json")), [
+        "first",
+        "skippedKey",
+      ]);
+      assert.deepStrictEqual(Object.keys(repo.readJson("apps/web/src/i18n/translations/de.json")), [
+        "first",
+        "skippedKey",
+      ]);
     });
 
     it("fails clearly when run outside a merge without explicit refs", () => {
@@ -858,8 +1021,8 @@ describe("i18n-merge-catalogs", () => {
     });
   });
 
-  it.layer(NodeServices.layer)("programmatic Effect API", (it) => {
-    it.effect("installs driver and rebuilds catalogs via Effect services", () =>
+  describe("programmatic Effect API", () => {
+    it.live("installs driver and rebuilds catalogs via Effect services", () =>
       Effect.gen(function* () {
         using repo = createFixtureRepo({ apps: ["apps/web"], locales: ["de"] });
         repo.writeJson("apps/web/src/source-keys.json", { greeting: "Hello" });
@@ -886,7 +1049,7 @@ describe("i18n-merge-catalogs", () => {
           "apps/web/src/i18n/translations/en.json",
           "apps/web/src/i18n/translations/de.json",
         ]);
-      }),
+      }).pipe(Effect.provide(NodeServices.layer)),
     );
   });
 });

@@ -15,7 +15,10 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 export const I18N_APPS = ["apps/web", "apps/mobile", "apps/desktop"] as const;
 export const MERGE_DRIVER_NAME = "Merge GT translation catalogs by key";
-export const MERGE_DRIVER_COMMAND = "node scripts/i18n-merge-catalogs.ts --driver %O %A %B";
+// Try git merge-file first so clean merges keep oxfmt layout and 3-way deletions;
+// fall back to git merge-file when dependencies or node are absent (e.g. a fresh worktree).
+export const MERGE_DRIVER_COMMAND =
+  'sh -c \'t="$2.i18n-tmp"; cp "$2" "$t" && git merge-file -q "$t" "$1" "$3" && mv -f "$t" "$2" && exit 0; rm -f "$t"; if [ -f scripts/i18n-merge-catalogs.ts ] && { [ -f scripts/node_modules/effect/package.json ] || [ -f node_modules/effect/package.json ]; } && command -v node >/dev/null 2>&1; then exec node scripts/i18n-merge-catalogs.ts --driver "$1" "$2" "$3" "$4"; fi; exec git merge-file -q -L ours -L base -L theirs "$2" "$1" "$3"\' _ "%O" "%A" "%B" "%P"';
 
 export type Catalog = Readonly<Record<string, unknown>>;
 
@@ -238,6 +241,7 @@ export function mergeCatalogForLocale(input: {
   readonly base: Catalog | undefined;
   readonly ours: Catalog;
   readonly theirs: Catalog;
+  readonly existing?: Catalog | undefined;
 }): { readonly catalog: Catalog; readonly missingKeys: ReadonlyArray<string> } {
   const merged: Record<string, unknown> = {};
   const missingKeys: Array<string> = [];
@@ -245,6 +249,8 @@ export function mergeCatalogForLocale(input: {
     const value = mergeCatalogValue(input.base, input.ours, input.theirs, key);
     if (Option.isSome(value)) {
       setOwnProperty(merged, key, value.value);
+    } else if (input.existing !== undefined && Object.hasOwn(input.existing, key)) {
+      setOwnProperty(merged, key, input.existing[key]);
     } else {
       missingKeys.push(key);
     }
@@ -511,101 +517,152 @@ const readCatalogAtCommit = Effect.fn("i18nMergeCatalogs.readCatalogAtCommit")(f
   return yield* parseCatalogJson(raw, spec);
 });
 
-const sanitizeUnreadableCatalogFiles = Effect.fn(
-  "i18nMergeCatalogs.sanitizeUnreadableCatalogFiles",
-)(function* (filePaths: ReadonlyArray<string>) {
+interface CatalogBackup {
+  readonly filePath: string;
+  readonly bytes: Uint8Array | undefined;
+}
+
+const readReadableCatalogFile = Effect.fn("i18nMergeCatalogs.readReadableCatalogFile")(function* (
+  filePath: string,
+) {
   const fs = yield* FileSystem.FileSystem;
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  const backups: Array<{ readonly filePath: string; readonly bytes: Uint8Array }> = [];
-
-  for (const filePath of filePaths) {
-    if (!(yield* fs.exists(filePath))) continue;
-    const bytes = yield* fs.readFile(filePath);
-    const readable = yield* Effect.try({
-      try: () => decoder.decode(bytes),
-      catch: () => new InvalidCatalogJsonError({ source: filePath, reason: "invalid UTF-8" }),
-    }).pipe(
-      Effect.flatMap((text) => parseCatalogJson(text, filePath, { allowEmpty: false })),
-      Effect.as(true),
-      Effect.orElseSucceed(() => false),
-    );
-    if (!readable) {
-      backups.push({ filePath, bytes });
-      yield* fs.writeFileString(filePath, "{}\n");
-    }
+  if (!(yield* fs.exists(filePath))) {
+    return undefined;
   }
+  const bytes = yield* fs.readFile(filePath);
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  return yield* Effect.try({
+    try: () => decoder.decode(bytes),
+    catch: () => new InvalidCatalogJsonError({ source: filePath, reason: "invalid UTF-8" }),
+  }).pipe(
+    Effect.flatMap((text) => parseCatalogJson(text, filePath, { allowEmpty: false })),
+    Effect.orElseSucceed(() => undefined),
+  );
+});
 
+const backupCatalogFiles = Effect.fn("i18nMergeCatalogs.backupCatalogFiles")(function* (
+  filePaths: ReadonlyArray<string>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const backups: Array<CatalogBackup> = [];
+  for (const filePath of filePaths) {
+    const exists = yield* fs.exists(filePath);
+    backups.push({
+      filePath,
+      bytes: exists ? yield* fs.readFile(filePath) : undefined,
+    });
+  }
   return backups;
 });
 
 const restoreCatalogFiles = Effect.fn("i18nMergeCatalogs.restoreCatalogFiles")(function* (
-  backups: ReadonlyArray<{ readonly filePath: string; readonly bytes: Uint8Array }>,
+  backups: ReadonlyArray<CatalogBackup>,
 ) {
   const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   for (const backup of backups) {
-    yield* fs.writeFile(backup.filePath, backup.bytes);
+    if (backup.bytes === undefined) {
+      yield* fs.remove(backup.filePath, { force: true });
+    } else {
+      yield* fs.makeDirectory(path.dirname(backup.filePath), { recursive: true });
+      yield* fs.writeFile(backup.filePath, backup.bytes);
+    }
   }
 });
 
-// Conflict markers in working-tree catalogs make gt generate abort before it scans source;
-// replace unreadable files temporarily and restore them if gt generate fails.
+const assertNoUnmergedNonCatalogFiles = Effect.fn(
+  "i18nMergeCatalogs.assertNoUnmergedNonCatalogFiles",
+)(function* (repoRoot: string, catalogRelPaths: ReadonlySet<string>) {
+  const output = yield* runGitChecked(repoRoot, ["diff", "--name-only", "--diff-filter=U"]);
+  const unmerged = output
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !catalogRelPaths.has(line));
+  if (unmerged.length > 0) {
+    const list = unmerged.map((file) => `  - ${file}`).join("\n");
+    return yield* new InvalidCliArgumentsError({
+      reason: `Resolve non-catalog merge conflicts before rebuilding i18n catalogs:\n${list}`,
+    });
+  }
+});
+
+// Remove en.json so gt generate rewrites it in canonical source-walk order instead of
+// skipping via isDeepStrictEqual, and run --check to reject skipped unparseable source files.
 const runGtGenerate = Effect.fn("i18nMergeCatalogs.runGtGenerate")(function* (
   appDir: string,
-  catalogFiles: ReadonlyArray<string>,
+  defaultAbsPath: string,
+  localeAbsPaths: ReadonlyArray<string>,
 ) {
+  const fs = yield* FileSystem.FileSystem;
   const execPath = yield* HostProcess.ExecutablePath;
-  const backups = yield* sanitizeUnreadableCatalogFiles(catalogFiles);
-  return yield* Effect.gen(function* () {
-    const result = yield* runProcess(execPath, ["node_modules/gt/bin/main.js", "generate"], appDir);
-    if (result.exitCode !== 0) {
-      return yield* new CatalogToolError({
-        tool: "gt generate",
-        cwd: appDir,
-        exitCode: result.exitCode,
-        output: `${result.stdout}${result.stderr}`,
-      });
+
+  yield* fs.remove(defaultAbsPath, { force: true });
+  for (const filePath of localeAbsPaths) {
+    const readable = yield* readReadableCatalogFile(filePath);
+    if (readable === undefined) {
+      yield* fs.remove(filePath, { force: true });
     }
-  }).pipe(Effect.onError(() => restoreCatalogFiles(backups).pipe(Effect.ignore)));
+  }
+
+  const generateResult = yield* runProcess(
+    execPath,
+    ["node_modules/gt/bin/main.js", "generate"],
+    appDir,
+  );
+  if (generateResult.exitCode !== 0) {
+    return yield* new CatalogToolError({
+      tool: "gt generate",
+      cwd: appDir,
+      exitCode: generateResult.exitCode,
+      output: `${generateResult.stdout}${generateResult.stderr}`,
+    });
+  }
+
+  const checkResult = yield* runProcess(
+    execPath,
+    ["node_modules/gt/bin/main.js", "generate", "--check"],
+    appDir,
+  );
+  if (checkResult.exitCode !== 0) {
+    return yield* new CatalogToolError({
+      tool: "gt generate --check",
+      cwd: appDir,
+      exitCode: checkResult.exitCode,
+      output: `${checkResult.stdout}${checkResult.stderr}`,
+    });
+  }
 });
 
 const resolveLocalVitePlusCommand = Effect.fn("i18nMergeCatalogs.resolveLocalVitePlusCommand")(
   function* (rootDir: string, args: ReadonlyArray<string>) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const platform = yield* HostProcess.Platform;
     const execPath = yield* HostProcess.ExecutablePath;
 
-    if (platform === "win32") {
-      // Windows cannot spawn the package manager's vp.cmd shim without a shell.
-      const packageJsonPath = path.join(rootDir, "node_modules/vite-plus/package.json");
-      if (!(yield* fs.exists(packageJsonPath))) {
-        return Option.none<readonly [string, ReadonlyArray<string>]>();
-      }
-      const pkg = yield* fs
-        .readFileString(packageJsonPath)
-        .pipe(Effect.flatMap(decodeVitePlusPackage), Effect.option);
-      const binExport = Option.isSome(pkg) ? pkg.value.exports?.["./bin"] : undefined;
-      const relativeBin =
-        typeof binExport === "string"
-          ? binExport
-          : isPlainJsonObject(binExport)
-            ? (binExport.import ?? binExport.default)
-            : undefined;
-      const binPath =
-        typeof relativeBin === "string"
-          ? path.resolve(path.dirname(packageJsonPath), relativeBin)
-          : path.join(rootDir, "node_modules/vite-plus/dist/bin.js");
-      if (!(yield* fs.exists(binPath))) {
-        return Option.none<readonly [string, ReadonlyArray<string>]>();
-      }
-      return Option.some([execPath, [binPath, ...args]] as const);
-    }
-
-    const localVp = path.join(rootDir, "node_modules/.bin/vp");
-    if (!(yield* fs.exists(localVp))) {
+    // Invoke Vite+'s JS entry with Node on every platform so Windows avoids .cmd shims
+    // and POSIX avoids requiring node or vp on PATH.
+    const packageJsonPath = path.join(rootDir, "node_modules/vite-plus/package.json");
+    if (!(yield* fs.exists(packageJsonPath))) {
       return Option.none<readonly [string, ReadonlyArray<string>]>();
     }
-    return Option.some([localVp, [...args]] as const);
+    const pkg = yield* fs
+      .readFileString(packageJsonPath)
+      .pipe(Effect.flatMap(decodeVitePlusPackage), Effect.option);
+    const binExport = Option.isSome(pkg) ? pkg.value.exports?.["./bin"] : undefined;
+    const relativeBin =
+      typeof binExport === "string"
+        ? binExport
+        : isPlainJsonObject(binExport)
+          ? (binExport.import ?? binExport.default)
+          : undefined;
+    const binPath =
+      typeof relativeBin === "string"
+        ? path.resolve(path.dirname(packageJsonPath), relativeBin)
+        : path.join(rootDir, "node_modules/vite-plus/dist/bin.js");
+    if (!(yield* fs.exists(binPath))) {
+      return Option.none<readonly [string, ReadonlyArray<string>]>();
+    }
+    return Option.some([execPath, [binPath, ...args]] as const);
   },
 );
 
@@ -647,8 +704,18 @@ export const rebuildCatalogs = Effect.fn("i18nMergeCatalogs.rebuildCatalogs")(fu
     base: input.base,
   });
 
-  const writtenFiles: Array<string> = [];
-  const missing: Array<MissingCatalogTranslation> = [];
+  const appPlans: Array<{
+    readonly app: string;
+    readonly defaultRelPath: string;
+    readonly defaultAbsPath: string;
+    readonly localeEntries: ReadonlyArray<{
+      readonly locale: string;
+      readonly relPath: string;
+      readonly absPath: string;
+    }>;
+  }> = [];
+  const allCatalogRelPaths = new Set<string>();
+  const allCatalogAbsPaths: Array<string> = [];
 
   for (const app of apps) {
     const config = yield* readGtConfig(repoRoot, app);
@@ -657,63 +724,81 @@ export const rebuildCatalogs = Effect.fn("i18nMergeCatalogs.rebuildCatalogs")(fu
     ];
     const defaultRelPath = toPosixRelativePath(app, config.files.gt.output, config.defaultLocale);
     const defaultAbsPath = path.join(repoRoot, ...defaultRelPath.split("/"));
+    allCatalogRelPaths.add(defaultRelPath);
+    allCatalogAbsPaths.push(defaultAbsPath);
 
     const localeEntries = nonDefaultLocales.map((locale) => {
       const relPath = toPosixRelativePath(app, config.files.gt.output, locale);
-      return {
-        locale,
-        relPath,
-        absPath: path.join(repoRoot, ...relPath.split("/")),
-      };
+      const absPath = path.join(repoRoot, ...relPath.split("/"));
+      allCatalogRelPaths.add(relPath);
+      allCatalogAbsPaths.push(absPath);
+      return { locale, relPath, absPath };
     });
 
-    const snapshots = yield* Effect.forEach(
-      localeEntries,
-      (entry) =>
-        Effect.all(
-          {
-            base:
-              baseCommit !== undefined
-                ? readCatalogAtCommit(repoRoot, baseCommit, entry.relPath)
-                : Effect.succeed<Catalog | undefined>(undefined),
-            ours: readCatalogAtCommit(repoRoot, oursCommit, entry.relPath),
-            theirs: readCatalogAtCommit(repoRoot, theirsCommit, entry.relPath),
-          },
-          { concurrency: "unbounded" },
-        ).pipe(Effect.map((catalogs) => ({ ...entry, ...catalogs }))),
-      { concurrency: 4 },
-    );
-
-    const appDir = path.join(repoRoot, app);
-    yield* runGtGenerate(appDir, [defaultAbsPath, ...localeEntries.map((entry) => entry.absPath)]);
-
-    const enRaw = yield* fs.readFileString(defaultAbsPath);
-    const enCatalog = yield* parseCatalogJson(enRaw, defaultRelPath, { allowEmpty: false });
-    writtenFiles.push(defaultRelPath);
-
-    for (const snapshot of snapshots) {
-      const { catalog, missingKeys } = mergeCatalogForLocale({
-        enCatalog,
-        base: snapshot.base,
-        ours: snapshot.ours,
-        theirs: snapshot.theirs,
-      });
-      yield* fs.makeDirectory(path.dirname(snapshot.absPath), { recursive: true });
-      yield* fs.writeFileString(snapshot.absPath, serializeCatalog(catalog));
-      writtenFiles.push(snapshot.relPath);
-      for (const key of missingKeys) {
-        missing.push({
-          app,
-          locale: snapshot.locale,
-          key,
-          english: enCatalog[key],
-        });
-      }
-    }
+    appPlans.push({ app, defaultRelPath, defaultAbsPath, localeEntries });
   }
 
-  const formatted =
-    input.format === false ? false : yield* formatCatalogFiles(repoRoot, writtenFiles);
+  yield* assertNoUnmergedNonCatalogFiles(repoRoot, allCatalogRelPaths);
+
+  const writtenFiles: Array<string> = [];
+  const missing: Array<MissingCatalogTranslation> = [];
+  const backups = yield* backupCatalogFiles(allCatalogAbsPaths);
+
+  const formatted = yield* Effect.gen(function* () {
+    for (const plan of appPlans) {
+      const snapshots = yield* Effect.forEach(
+        plan.localeEntries,
+        (entry) =>
+          Effect.all(
+            {
+              base:
+                baseCommit !== undefined
+                  ? readCatalogAtCommit(repoRoot, baseCommit, entry.relPath)
+                  : Effect.succeed<Catalog | undefined>(undefined),
+              ours: readCatalogAtCommit(repoRoot, oursCommit, entry.relPath),
+              theirs: readCatalogAtCommit(repoRoot, theirsCommit, entry.relPath),
+              existing: readReadableCatalogFile(entry.absPath),
+            },
+            { concurrency: "unbounded" },
+          ).pipe(Effect.map((catalogs) => ({ ...entry, ...catalogs }))),
+        { concurrency: 4 },
+      );
+
+      const appDir = path.join(repoRoot, plan.app);
+      yield* runGtGenerate(
+        appDir,
+        plan.defaultAbsPath,
+        plan.localeEntries.map((entry) => entry.absPath),
+      );
+
+      const enRaw = yield* fs.readFileString(plan.defaultAbsPath);
+      const enCatalog = yield* parseCatalogJson(enRaw, plan.defaultRelPath, { allowEmpty: false });
+      writtenFiles.push(plan.defaultRelPath);
+
+      for (const snapshot of snapshots) {
+        const { catalog, missingKeys } = mergeCatalogForLocale({
+          enCatalog,
+          base: snapshot.base,
+          ours: snapshot.ours,
+          theirs: snapshot.theirs,
+          existing: snapshot.existing,
+        });
+        yield* fs.makeDirectory(path.dirname(snapshot.absPath), { recursive: true });
+        yield* fs.writeFileString(snapshot.absPath, serializeCatalog(catalog));
+        writtenFiles.push(snapshot.relPath);
+        for (const key of missingKeys) {
+          missing.push({
+            app: plan.app,
+            locale: snapshot.locale,
+            key,
+            english: enCatalog[key],
+          });
+        }
+      }
+    }
+
+    return input.format === false ? false : yield* formatCatalogFiles(repoRoot, writtenFiles);
+  }).pipe(Effect.onError(() => restoreCatalogFiles(backups).pipe(Effect.ignore)));
 
   return {
     oursCommit,
@@ -801,6 +886,12 @@ const runCli = Effect.fn("i18nMergeCatalogs.runCli")(function* (input: {
     base: Option.getOrUndefined(input.base),
     format: input.format,
   });
+
+  if (input.format && !result.formatted && result.writtenFiles.length > 0) {
+    yield* Console.warn(
+      "Warning: local Vite+ binary not found; skipped formatting written catalogs.",
+    );
+  }
 
   if (result.missing.length > 0) {
     yield* Console.error(formatMissingTranslationsReport(result.missing));
