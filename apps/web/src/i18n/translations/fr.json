@@ -17836,6 +17836,7 @@
   "186789c94ac9930b": "Utilisation : période : 7 jours",
   "c84b603e23d52495": "Utilisation : période : 30 jours",
   "503511783615a85c": "Utilisation : période : 90 jours",
+  "16d641702b7cfe51": "Utilisation : période : Depuis toujours",
   "b9dfc7a0e0eda610": "Rouvrir l’onglet fermé",
   "e18fd44f484b3828": "Aperçu : focus sur l’URL",
   "12d674360d35e41c": "Aperçu : rechercher dans la page",
@@ -22766,6 +22767,7 @@
     }
   ],
   "982fab1ffc4881b4": [["label"], " (", ["shortcut"], ")"],
+  "3ab4f889a53e08cf": "Depuis toujours",
   "8b0f4fd2fc72dc41": ["Du ", ["start"], " au ", ["end"]],
   "40093c0b46900f0d": "Fil d’Ariane de l’utilisation",
   "5adbe01453656c71": "Période d’utilisation",
