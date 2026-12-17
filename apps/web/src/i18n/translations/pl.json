@@ -17392,11 +17392,7 @@
   "dba32cb5a125346e": "Domyślne dla modelu",
   "95e2dbc011342486": ["Zmniejsz ", ["label"]],
   "878dfa56ffa95ed2": ["Zwiększ ", ["label"]],
-  "a7e77b28c0eaba20": [
-    "Routing odczytuje limity użycia tylko wtedy, gdy agenci mogą je widzieć (",
-    ["setting"],
-    ")."
-  ],
+  "38c66db8a46c8638": "Routing odczytuje limity użycia tylko wtedy, gdy ten serwer pozwala agentom je widzieć. Domyślnie jest to wyłączone i ustawia się to w pliku ustawień serwera, zgodnie z dokumentacją użycia.",
   "ced2db740cccebd7": ["Zresetuj routing dla ", ["role"], " do domyślnego"],
   "3e3af548c10c529b": ["Dostawca kandydata ", ["position"]],
   "f5fc98c76ec1e8b1": ["Model kandydata ", ["position"]],
@@ -22990,7 +22986,7 @@
   "625f25278bc683ba": "Wybrane środowisko (niedostępne)",
   "e69e34d4f44d4136": "Wbudowane",
   "ebc22f728cf4c02e": "Przepływ pracy z worktree",
-  "4dd63d7f517da831": "Routing agentów według ról, układ kontenera worktree, współdzielona kolejka ciężkich zadań, wyniki PR na stronie Użycie oraz akcje Implement, /herd-review, /screenshots i /coordinate. Wyłączenie zachowuje standardowe zachowanie.",
+  "e99c81f7f5ca49f7": "Routing agentów według ról, układ kontenera worktree, współdzielona kolejka ciężkich zadań, wyniki PR na stronie Użycie oraz polecenia /implement, /herd-review, /screenshots i /coordinate. Wyłączenie zachowuje standardowe zachowanie.",
   "6f8581c081cc2162": "Narzędzia przepływu pracy z worktree",
   "cddc988a3dec56bf": "Używa najnowszego commita gałęzi zdalnej śledzonej przez gałąź bazową, nawet gdy jej nazwa się różni. W przeciwnym razie używa gałęzi o tej samej nazwie na origin. Jeśli takiej gałęzi zdalnej nie ma, używa Twojej gałęzi lokalnej.",
   "16c4d5f3c37666d0": "Zresetuj początek nowych worktree od zdalnego repo do domyślnego",

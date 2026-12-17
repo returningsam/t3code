@@ -123,6 +123,7 @@ import {
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
+import { MIXED_REVIEW_ROLES } from "@t3tools/agent-routing/policy";
 import { type AgentRoutingContext, routedDelegationTarget, routingChoice } from "./agentRouting.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -1841,12 +1842,12 @@ const make = Effect.gen(function* () {
   const withRoutingRoleGate = Effect.fn("OrchestratorMcpService.withRoutingRoleGate")(function* (
     input: OrchestratorMcpDelegateTaskInput,
   ) {
-    if (input.routingRole === undefined) return input;
+    if (input.routingRole === undefined && input.mixedReview === undefined) return input;
     const settings = yield* serverSettings.getSettings.pipe(
       Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
     );
     if (settings.worktreeWorkflowEnabled) return input;
-    return { ...input, routingRole: undefined };
+    return { ...input, routingRole: undefined, mixedReview: undefined };
   });
 
   /** Background agents miss foreground-only health probes; re-probe once before refusing. */
@@ -3080,12 +3081,23 @@ const make = Effect.gen(function* () {
       const searchTerms =
         input.search?.normalize("NFD").toLowerCase().split(/\s+/).filter(Boolean) ?? [];
       const capabilitiesNow = yield* Clock.currentTimeMillis;
+      if (
+        settings.worktreeWorkflowEnabled &&
+        input.mixedReview !== undefined &&
+        (input.routingRole === undefined || !MIXED_REVIEW_ROLES.has(input.routingRole))
+      ) {
+        return yield* failure(
+          "invalid_request",
+          "mixedReview requires routingRole to be `reviewer-core` or `reviewer-risk`.",
+        );
+      }
       const routing =
         input.routingRole === undefined || !settings.worktreeWorkflowEnabled
           ? undefined
           : routingChoice(
               input.routingRole,
               yield* agentRoutingContext(providers, parent, scope.thread !== undefined),
+              input.mixedReview,
             );
       return {
         parentThreadId: parent?.thread.id ?? null,
@@ -3181,7 +3193,7 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
-        if (input.routingRole !== undefined) {
+        if (input.routingRole !== undefined || input.mixedReview !== undefined) {
           return yield* failure(
             "invalid_request",
             "routingRole routes only in this environment; pass target.providerInstanceId and model for a linked environment.",
@@ -3229,6 +3241,16 @@ const make = Effect.gen(function* () {
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
       const cwd = yield* parentWorkspaceCwd(parent);
+      if (
+        !isRetryOfAcceptedDelegation &&
+        input.mixedReview !== undefined &&
+        (input.routingRole === undefined || !MIXED_REVIEW_ROLES.has(input.routingRole))
+      ) {
+        return yield* failure(
+          "invalid_request",
+          "mixedReview requires routingRole to be `reviewer-core` or `reviewer-risk`.",
+        );
+      }
       // A retry replays the accepted task; routing again could fail or name a pick that is not running.
       const routed =
         input.routingRole === undefined || isRetryOfAcceptedDelegation
@@ -3237,6 +3259,7 @@ const make = Effect.gen(function* () {
               input.routingRole,
               input.target,
               yield* agentRoutingContext(withWorkspaceModels(providers, cwd), parent, true),
+              input.mixedReview,
             );
       if (routed !== undefined && "error" in routed) {
         return yield* failure("provider_unavailable", routed.error);

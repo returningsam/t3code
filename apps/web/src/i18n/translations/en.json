@@ -15837,11 +15837,7 @@
   "dba32cb5a125346e": "Model default",
   "95e2dbc011342486": ["Decrease ", ["label"]],
   "878dfa56ffa95ed2": ["Increase ", ["label"]],
-  "a7e77b28c0eaba20": [
-    "Routing reads usage limits only while agents may see them (",
-    ["setting"],
-    ")."
-  ],
+  "38c66db8a46c8638": "Routing reads usage limits only when this server lets agents see them. That is off by default and is set in the server settings file, as described in the usage docs.",
   "ced2db740cccebd7": ["Reset ", ["role"], " routing to default"],
   "3e3af548c10c529b": ["Candidate ", ["position"], " provider"],
   "f5fc98c76ec1e8b1": ["Candidate ", ["position"], " model"],
@@ -21234,7 +21230,7 @@
   "625f25278bc683ba": "Chosen environment (unavailable)",
   "e69e34d4f44d4136": "Built-in",
   "ebc22f728cf4c02e": "Worktree workflow",
-  "4dd63d7f517da831": "Role-based agent routing, the container worktree layout, the shared heavy-job queue, PR outcomes on the Usage page, and the Implement, /herd-review, /screenshots, and /coordinate actions. Off keeps the standard behavior.",
+  "e99c81f7f5ca49f7": "Role-based agent routing, the container worktree layout, the shared heavy-job queue, PR outcomes on the Usage page, and the /implement, /herd-review, /screenshots and /coordinate commands. Off keeps the standard behavior.",
   "6f8581c081cc2162": "Worktree workflow tools",
   "cddc988a3dec56bf": "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
   "16c4d5f3c37666d0": "Reset new worktrees start from remote to default",

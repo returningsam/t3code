@@ -82,6 +82,15 @@ function scoreSlashCommandItem(item: SlashSearchItem, query: string): number | n
   return Math.min(...scores);
 }
 
+/** The `$` menu lists a playbook when the query is empty or starts the command or one of its hyphen-separated words. */
+export function playbookCommandMatchesQuery(command: string, query: string): boolean {
+  return (
+    query === "" ||
+    command.startsWith(query) ||
+    command.split("-").some((segment) => segment.startsWith(query))
+  );
+}
+
 export function searchSlashCommandItems(
   items: ReadonlyArray<SlashSearchItem>,
   query: string,

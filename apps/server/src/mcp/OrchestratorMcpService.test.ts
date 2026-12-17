@@ -2214,7 +2214,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             instanceId: agyInstanceId,
             driver: ProviderDriverKind.make("antigravityCli"),
           }),
-          models: [model("hydrogen-l-tf")],
+          models: [model("hydrogen-l-tf"), model("gemini-4-neon-2")],
           usageLimits: {
             checkedAt: "2026-12-06T12:00:00.000Z",
             windows: [
@@ -2225,8 +2225,23 @@ describe("OrchestratorMcpService provider resolution", () => {
                 usedPercent: 20,
                 modelIds: ["hydrogen-l-tf"],
               },
+              {
+                id: "gemini-teamfood",
+                kind: "session",
+                label: "Gemini Teamfood Models",
+                usedPercent: 40,
+                modelIds: ["gemini-4-neon-2"],
+              },
             ],
           },
+        },
+        {
+          ...providerSnapshot({
+            instanceId: ProviderInstanceId.make("antigravityCli_antigravity_cli_deny_and_continue"),
+            driver: ProviderDriverKind.make("antigravityCli"),
+          }),
+          displayName: "Antigravity CLI (deny and continue)",
+          models: [model("hydrogen-l-tf"), model("gemini-4-neon-2")],
         },
       ];
       const task = {
@@ -2241,10 +2256,14 @@ describe("OrchestratorMcpService provider resolution", () => {
         status: "running",
         result: null,
       };
+      const denyInstanceId = ProviderInstanceId.make(
+        "antigravityCli_antigravity_cli_deny_and_continue",
+      );
       const run = (
         agentUsageLimitsVisible: boolean,
         input: OrchestratorMcpDelegateTaskInput,
         worktreeWorkflowEnabled = true,
+        parentSelection = { instanceId: claudeInstanceId, model: "claude-opus-5-5" },
       ) =>
         Effect.gen(function* () {
           const commands: Array<unknown> = [];
@@ -2258,10 +2277,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               getThreadRecords: (threadId) =>
                 Effect.succeed(
                   threadId === parentThreadId
-                    ? parentProjection([task], {
-                        instanceId: claudeInstanceId,
-                        model: "claude-opus-5-5",
-                      })
+                    ? parentProjection([task], parentSelection)
                     : childProjection,
                 ),
               getThreadEventSequence: () => Effect.succeed(0),
@@ -2288,10 +2304,14 @@ describe("OrchestratorMcpService provider resolution", () => {
                   driver: ProviderDriverKind.make("antigravityCli"),
                   enabled: true,
                 },
+                [denyInstanceId]: {
+                  driver: ProviderDriverKind.make("antigravityCli"),
+                  enabled: true,
+                },
               },
             }),
             providerRegistryLayer(providers),
-            adapterRegistryLayer([claudeInstanceId, agyInstanceId]),
+            adapterRegistryLayer([claudeInstanceId, agyInstanceId, denyInstanceId]),
             Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
             Layer.mock(SecretRequests.SecretRequests)({}),
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
@@ -2301,21 +2321,27 @@ describe("OrchestratorMcpService provider resolution", () => {
             const service = yield* OrchestratorMcpService.OrchestratorMcpService;
             const capabilities = yield* service.capabilities(scope, {
               routingRole: input.routingRole,
+              ...(input.mixedReview === undefined ? {} : { mixedReview: input.mixedReview }),
             });
-            const result = yield* service.delegateTask(scope, input);
+            const result = yield* service.delegateTask(scope, input).pipe(
+              Effect.map((value) => ({ ok: true as const, value })),
+              Effect.catch((error) => Effect.succeed({ ok: false as const, error })),
+            );
             return {
               offered: capabilities.routing,
-              routing: result.routing,
-              modelSelection: (commands[0] as { modelSelection: unknown }).modelSelection,
+              result,
+              modelSelection: (commands[0] as { modelSelection?: unknown } | undefined)
+                ?.modelSelection,
             };
           }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
         });
 
-      const routed = yield* run(true, { task: "Review.", routingRole: "reviewer-core" });
-      const flash = {
+      // Cross-provider role (`question`) routes off a floored caller and keeps default Antigravity.
+      const routed = yield* run(true, { task: "Check.", routingRole: "question" });
+      const flashMedium = {
         instanceId: agyInstanceId,
         model: "hydrogen-l-tf",
-        options: [{ id: "effort", value: "high" }],
+        options: [{ id: "effort", value: "medium" }],
       };
       const headroom = {
         leftPercent: 80,
@@ -2329,35 +2355,157 @@ describe("OrchestratorMcpService provider resolution", () => {
           },
         ],
       } as const;
-      assert.deepEqual(routed, {
-        offered: {
-          role: "reviewer-core",
+      assert.deepEqual(routed.offered, {
+        role: "question",
+        reason: "hard_floor",
+        headroom,
+        providerInstanceId: agyInstanceId,
+        model: "hydrogen-l-tf",
+        options: flashMedium.options,
+      });
+      assert.equal(routed.result.ok, true);
+      if (routed.result.ok) {
+        assert.deepEqual(routed.result.value.routing, {
+          role: "question",
           reason: "hard_floor",
           headroom,
-          providerInstanceId: agyInstanceId,
-          model: "hydrogen-l-tf",
-          options: flash.options,
-        },
-        routing: { role: "reviewer-core", reason: "hard_floor", headroom },
-        modelSelection: flash,
-      });
+        });
+      }
+      assert.deepEqual(routed.modelSelection, flashMedium);
 
-      const hidden = yield* run(false, { task: "Review.", routingRole: "reviewer-core" });
-      const sonnet = {
+      const hidden = yield* run(false, { task: "Check.", routingRole: "question" });
+      const sonnetMedium = {
         instanceId: claudeInstanceId,
         model: "claude-sonnet-5-5",
-        options: [{ id: "effort", value: "high" }],
+        options: [{ id: "effort", value: "medium" }],
       };
-      assert.deepEqual(hidden, {
-        offered: {
-          role: "reviewer-core",
+      assert.deepEqual(hidden.offered, {
+        role: "question",
+        reason: "no_usage_data",
+        providerInstanceId: claudeInstanceId,
+        model: sonnetMedium.model,
+        options: sonnetMedium.options,
+      });
+      assert.equal(hidden.result.ok, true);
+      if (hidden.result.ok) {
+        assert.deepEqual(hidden.result.value.routing, {
+          role: "question",
           reason: "no_usage_data",
-          providerInstanceId: claudeInstanceId,
-          model: sonnet.model,
-          options: sonnet.options,
+        });
+      }
+      assert.deepEqual(hidden.modelSelection, sonnetMedium);
+
+      // Same-provider role (`reviewer-core`) stays on caller's provider and refuses at the 15% floor.
+      const floored = yield* run(true, { task: "Review.", routingRole: "reviewer-core" });
+      assert.equal(floored.result.ok, false);
+      if (!floored.result.ok) {
+        assert.equal(floored.result.error.code, "provider_unavailable");
+        assert.include(floored.result.error.message, "Every claudeAgent pool for reviewer-core");
+        assert.include(floored.result.error.message, "15% usage floor");
+        assert.include(floored.result.error.message, "Stop and ask the user");
+        assert.include(floored.result.error.message, "Do not retry without routingRole");
+      }
+
+      // `capabilities` routes `implementer-high` to the coordinated deny instance (inheriting default usage);
+      // `delegate_task` stays on the caller's own Antigravity instance.
+      const coordinated = yield* run(
+        true,
+        { task: "Implement.", routingRole: "implementer-high" },
+        true,
+        { instanceId: agyInstanceId, model: "gemini-4-neon-2" },
+      );
+      assert.deepEqual(coordinated.offered, {
+        role: "implementer-high",
+        reason: "default",
+        headroom: {
+          leftPercent: 60,
+          window: "session",
+          others: [
+            {
+              providerInstanceId: claudeInstanceId,
+              model: "claude-opus-5-5",
+              leftPercent: 10,
+              window: "session",
+            },
+          ],
         },
-        routing: { role: "reviewer-core", reason: "no_usage_data" },
-        modelSelection: sonnet,
+        providerInstanceId: denyInstanceId,
+        model: "gemini-4-neon-2",
+        options: [{ id: "effort", value: "high" }],
+      });
+      assert.equal(coordinated.result.ok, true);
+      assert.deepEqual(coordinated.modelSelection, {
+        instanceId: agyInstanceId,
+        model: "gemini-4-neon-2",
+        options: [{ id: "effort", value: "high" }],
+      });
+
+      // When Claude is at the floor, `capabilities` moves new-thread `implementer-high` to the deny instance,
+      // while `delegate_task` stays pinned to Claude and refuses.
+      const dispatchVsSubagent = yield* run(true, {
+        task: "Implement.",
+        routingRole: "implementer-high",
+      });
+      assert.deepEqual(dispatchVsSubagent.offered, {
+        role: "implementer-high",
+        reason: "hard_floor",
+        headroom: {
+          leftPercent: 60,
+          window: "session",
+          others: [
+            {
+              providerInstanceId: claudeInstanceId,
+              model: "claude-opus-5-5",
+              leftPercent: 10,
+              window: "session",
+            },
+          ],
+        },
+        providerInstanceId: denyInstanceId,
+        model: "gemini-4-neon-2",
+        options: [{ id: "effort", value: "high" }],
+      });
+      assert.equal(dispatchVsSubagent.result.ok, false);
+      if (!dispatchVsSubagent.result.ok) {
+        assert.equal(dispatchVsSubagent.result.error.code, "provider_unavailable");
+        assert.include(
+          dispatchVsSubagent.result.error.message,
+          "Every claudeAgent pool for implementer-high",
+        );
+      }
+
+      // Mixed-review slot uses top tier on the deny instance when Claude is at the hard floor.
+      const mixed = yield* run(true, {
+        task: "Review.",
+        routingRole: "reviewer-core",
+        mixedReview: { slot: 0 },
+      });
+      assert.deepEqual(mixed.offered, {
+        role: "reviewer-core",
+        reason: "headroom_gap",
+        family: "gemini",
+        mixed: false,
+        headroom: {
+          leftPercent: 60,
+          window: "session",
+          others: [
+            {
+              providerInstanceId: claudeInstanceId,
+              model: "claude-opus-5-5",
+              leftPercent: 10,
+              window: "session",
+            },
+          ],
+        },
+        providerInstanceId: denyInstanceId,
+        model: "gemini-4-neon-2",
+        options: [{ id: "effort", value: "high" }],
+      });
+      assert.equal(mixed.result.ok, true);
+      assert.deepEqual(mixed.modelSelection, {
+        instanceId: denyInstanceId,
+        model: "gemini-4-neon-2",
+        options: [{ id: "effort", value: "high" }],
       });
 
       const explicit = yield* run(true, {
@@ -2365,18 +2513,37 @@ describe("OrchestratorMcpService provider resolution", () => {
         routingRole: "reviewer-core",
         target: { providerInstanceId: claudeInstanceId, model: "claude-opus-5-5" },
       });
-      assert.deepEqual(explicit.routing, { role: "reviewer-core", reason: "explicit_target" });
+      assert.equal(explicit.result.ok, true);
+      if (explicit.result.ok) {
+        assert.deepEqual(explicit.result.value.routing, {
+          role: "reviewer-core",
+          reason: "explicit_target",
+        });
+      }
       assert.deepEqual(explicit.modelSelection, {
         instanceId: claudeInstanceId,
         model: "claude-opus-5-5",
       });
 
-      const gatedOff = yield* run(true, { task: "Review.", routingRole: "reviewer-core" }, false);
-      assert.deepEqual(gatedOff, {
-        offered: undefined,
-        routing: undefined,
-        modelSelection: { instanceId: claudeInstanceId, model: "claude-opus-5-5" },
+      const gatedOff = yield* run(
+        true,
+        { task: "Review.", routingRole: "reviewer-core", mixedReview: { slot: 0 } },
+        false,
+      );
+      assert.equal(gatedOff.offered, undefined);
+      assert.equal(gatedOff.result.ok, true);
+      if (gatedOff.result.ok) assert.equal(gatedOff.result.value.routing, undefined);
+      assert.deepEqual(gatedOff.modelSelection, {
+        instanceId: claudeInstanceId,
+        model: "claude-opus-5-5",
       });
+
+      const invalidMixed = yield* run(true, {
+        task: "Review.",
+        routingRole: "reviewer-conventions",
+        mixedReview: { slot: 0 },
+      }).pipe(Effect.flip);
+      assert.equal("code" in invalidMixed ? invalidMixed.code : undefined, "invalid_request");
     }),
   );
 
