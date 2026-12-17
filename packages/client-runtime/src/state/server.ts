@@ -1962,6 +1962,14 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverPrepareTriage,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
+    preparePlaybook: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:prepare-playbook",
+      tag: WS_METHODS.serverPreparePlaybook,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input]),
+      },
+    }),
     databaseStorage,
     databaseCompactionRecommendations,
     reclaimDatabaseSpace: createEnvironmentRpcCommand(runtime, {

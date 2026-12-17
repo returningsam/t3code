@@ -200,6 +200,7 @@ import * as AnalyticsService from "../src/telemetry/AnalyticsService.ts";
 import * as TerminalManager from "../src/terminal/Manager.ts";
 import * as TextGenerators from "../src/textGeneration/TextGenerators.ts";
 import * as TriageService from "../src/triage/TriageService.ts";
+import * as PlaybookService from "../src/playbooks/PlaybookService.ts";
 import * as UsageLimitSources from "../src/usage/UsageLimitSources.ts";
 import * as UsageService from "../src/usage/UsageService.ts";
 import * as PrOutcomes from "../src/prOutcomes/PrOutcomes.ts";
@@ -1316,6 +1317,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(WorkspacePaths.WorkspacePaths)({}),
         Layer.mock(TraceDiagnostics.TraceDiagnostics)({}),
         Layer.mock(TriageService.TriageService)({}),
+        Layer.mock(PlaybookService.PlaybookService)({}),
         Layer.mock(TextGenerators.TextGenerators)({}),
         Layer.mock(ProjectFaviconResolver.ProjectFaviconResolver)({}),
         Layer.mock(AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator)({}),

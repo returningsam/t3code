@@ -35,6 +35,7 @@ import type {
   ChatFileAttachment,
   EnvironmentId,
   ModelSelection,
+  PlaybookId,
   ProjectId,
   PreviewAnnotationPayload,
   ThreadContextRecord,
@@ -58,7 +59,12 @@ import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
 } from "@t3tools/contracts";
 import type { EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
@@ -221,6 +227,8 @@ import { useThreadContextDrop, threadContextDropTargetProps } from "./threadCont
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
 import { readThreadShell } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
+import { serverEnvironment } from "~/state/server";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import type {
   ComposerContextRecord,
@@ -2206,6 +2214,86 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     };
   };
 
+  const preparePlaybook = useAtomCommand(serverEnvironment.preparePlaybook, {
+    reportFailure: false,
+  });
+  const playbookRequestTargetsRef = useRef(new Set<string>());
+  const sameDraftMounted = (targetKey: string) =>
+    composerMountedRef.current && attachmentTargetKeyRef.current === targetKey;
+  // Replaces the trigger the user picked from, even after they typed on past it.
+  const applyPreparedPlaybook = (
+    request: {
+      readonly environmentId: EnvironmentId;
+      readonly targetKey: string;
+      readonly rangeStart: number;
+      readonly triggerText: string;
+    },
+    prompt: string,
+  ) => {
+    if (!sameDraftMounted(request.targetKey) || environmentId !== request.environmentId) return;
+    const snapshot = readComposerSnapshot();
+    const rangeEnd = request.rangeStart + request.triggerText.length;
+    const following = snapshot.value.charAt(rangeEnd);
+    if (
+      snapshot.value.slice(request.rangeStart, rangeEnd) !== request.triggerText ||
+      (following !== "" && !/\s/u.test(following))
+    ) {
+      toastManager.add({
+        id: "playbook-trigger-changed",
+        type: "info",
+        title: gt`Implement wasn't added`,
+        description: gt`The text you picked it from changed. Pick Implement again.`,
+      });
+      return;
+    }
+    const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
+      snapshot.value,
+      rangeEnd,
+      prompt,
+    );
+    const cursor = snapshot.expandedCursor;
+    const applied = applyPromptReplacement(request.rangeStart, replacementRangeEnd, prompt, {
+      expectedText: snapshot.value.slice(request.rangeStart, replacementRangeEnd),
+      expandedCursorAfterReplace:
+        cursor <= request.rangeStart
+          ? cursor
+          : cursor < replacementRangeEnd
+            ? request.rangeStart + prompt.length
+            : cursor + prompt.length - (replacementRangeEnd - request.rangeStart),
+    });
+    if (applied) setComposerHighlightedItemId(null);
+  };
+  const applyPreparedPlaybookLatest = useStableCallback(applyPreparedPlaybook);
+  const insertPlaybook = async (
+    playbook: PlaybookId,
+    trigger: { readonly rangeStart: number; readonly text: string },
+  ) => {
+    const targetKey = attachmentTargetKeyRef.current;
+    if (playbookRequestTargetsRef.current.has(targetKey)) return;
+    playbookRequestTargetsRef.current.add(targetKey);
+    const request = {
+      environmentId,
+      targetKey,
+      rangeStart: trigger.rangeStart,
+      triggerText: trigger.text,
+    };
+    const prepared = await preparePlaybook({ environmentId, input: { playbook } }).finally(() =>
+      playbookRequestTargetsRef.current.delete(targetKey),
+    );
+    if (prepared._tag === "Success") {
+      applyPreparedPlaybookLatest(request, prepared.value.prompt);
+      return;
+    }
+    if (isAtomCommandInterrupted(prepared) || !sameDraftMounted(targetKey)) return;
+    toastManager.add({
+      id: "playbook-prepare-failed",
+      type: "error",
+      title: gt`Could not add ${{ command: "Implement" }}`,
+      description:
+        thrownErrorMessage(squashAtomCommandFailure(prepared), m) ?? gt`An error occurred.`,
+    });
+  };
+
   const { onUsageLimitsCommand } = props;
   const onSelectComposerItem = (item: ComposerCommandItem) => {
     if (composerSelectLockRef.current) return;
@@ -2290,6 +2378,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (applied) {
         setComposerHighlightedItemId(null);
       }
+      return;
+    }
+    if (item.type === "playbook") {
+      void insertPlaybook(item.playbook, {
+        rangeStart: trigger.rangeStart,
+        text: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+      });
       return;
     }
     if (item.type === "skill") {

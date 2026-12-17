@@ -94,6 +94,7 @@
     "@t3tools/agent-routing": "workspace:*",
     "@t3tools/audio-cpp": "workspace:*",
     "@t3tools/contracts": "workspace:*",
+    "@t3tools/playbooks": "workspace:*",
     "@t3tools/provider-testing": "workspace:*",
     "@t3tools/secret-provider-core": "workspace:*",
     "@t3tools/secret-provider-definitions": "workspace:*",

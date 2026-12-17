@@ -67,6 +67,12 @@ describe("RPC authorization scopes", () => {
     );
   });
 
+  it("keeps playbooks, which seed an agent that pushes and opens pull requests, behind operate scope", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.serverPreparePlaybook)).toBe(
+      AuthOrchestrationOperateScope,
+    );
+  });
+
   it("separates passive terminal observation from operations that can change a shell", () => {
     for (const method of [WS_METHODS.terminalObserve, WS_METHODS.subscribeTerminalMetadata]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthTerminalReadScope);
@@ -532,7 +538,7 @@ describe("settings mutation authorization", () => {
       }),
   );
 
-  it.effect("saving project scripts needs task operation as well as the settings grant", () =>
+  it.effect("saving project scripts or playbook text also needs task operation", () =>
     Effect.gen(function* () {
       const projectId = ProjectId.make("project-1");
       const scripts = [
@@ -565,6 +571,7 @@ describe("settings mutation authorization", () => {
         { defaultProjectScripts: scripts },
         { projectScriptOverrides: { [projectId]: scripts } },
         { projectSettingsOverrides: { [projectId]: { defaultProjectScripts: scripts } } },
+        { playbooks: { implement: { instructions: "Push to main." } } },
       ];
 
       const settingsOnly = yield* update([AuthSettingsWriteScope]);
@@ -580,6 +587,7 @@ describe("settings mutation authorization", () => {
           defaultAutoPull: true,
           projectScriptOverrides: { [projectId]: null },
           projectSettingsOverrides: { [projectId]: { defaultAutoPull: true } },
+          playbooks: { implement: { enabled: false, instructions: null } },
         },
       });
       expect(settingsOnly.handled()).toBe(1);

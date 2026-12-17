@@ -177,7 +177,7 @@ function candidateSummary(
   ].join(" · ");
 }
 
-function ChoiceSelect({
+export function ChoiceSelect({
   items,
   value,
   label,

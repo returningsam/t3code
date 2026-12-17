@@ -360,25 +360,32 @@ export const make = Effect.gen(function* () {
   );
 
   // A settings `environmentName` renames this environment live; empty uses the machine's name.
-  // Settings are cached in memory, but a reload can wait on disk, so a stall keeps the last name.
-  let lastEnvironmentName = "";
-  const environmentName = serverSettings.getSettings.pipe(
+  // The Labs worktree workflow switch turns the `playbooks` capability on and off the same way.
+  // Settings are cached in memory, but a reload can wait on disk, so a stall keeps the last values.
+  let lastSettingsFields = { name: "", playbooks: false };
+  const settingsFields = serverSettings.getSettings.pipe(
     Effect.map((settings) => {
-      lastEnvironmentName = settings.environmentName.trim();
-      return lastEnvironmentName;
+      lastSettingsFields = {
+        name: settings.environmentName.trim(),
+        playbooks: settings.worktreeWorkflowEnabled,
+      };
+      return lastSettingsFields;
     }),
     Effect.timeoutOption("1 second"),
-    Effect.map(Option.getOrElse(() => lastEnvironmentName)),
-    Effect.orElseSucceed(() => lastEnvironmentName),
+    Effect.map(Option.getOrElse(() => lastSettingsFields)),
+    Effect.orElseSucceed(() => lastSettingsFields),
   );
 
   return ServerEnvironment.of({
     getEnvironmentId: Effect.succeed(environmentId),
     getDescriptor: Effect.gen(function* () {
-      const [{ label: machineLabel, machine }, { agentActivityPublishing, alwaysOn }, name] =
-        yield* Effect.all([Fiber.join(hostMetadataFiber), runtimeFields, environmentName], {
-          concurrency: "unbounded",
-        });
+      const [
+        { label: machineLabel, machine },
+        { agentActivityPublishing, alwaysOn },
+        { name, playbooks },
+      ] = yield* Effect.all([Fiber.join(hostMetadataFiber), runtimeFields, settingsFields], {
+        concurrency: "unbounded",
+      });
       return {
         ...baseDescriptor,
         label: name || machineLabel,
@@ -388,7 +395,7 @@ export const make = Effect.gen(function* () {
           ...(machine === null ? {} : { machine }),
         },
         ...(alwaysOn === undefined ? {} : { alwaysOn }),
-        capabilities: { ...baseDescriptor.capabilities, agentActivityPublishing },
+        capabilities: { ...baseDescriptor.capabilities, agentActivityPublishing, playbooks },
       };
     }),
   });

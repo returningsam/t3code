@@ -26,6 +26,7 @@ import {
   withLinkedComposerPullRequestsFirst,
 } from "@t3tools/shared/composerPullRequestMatches";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
+import { normalizeSearchQuery } from "@t3tools/shared/searchRanking";
 
 import type { ComposerTrigger } from "../../composer-logic";
 import type { DraftId } from "../../composerDraftStore";
@@ -38,6 +39,7 @@ import { searchProviderSkills } from "../../providerSkillSearch";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
 import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
+import { implementOfferedAtom } from "~/state/playbooks";
 import {
   pullRequestEnvironment,
   usePullRequestList,
@@ -139,6 +141,7 @@ export function useComposerMenuItems({
   const environmentIdentities = useEnvironmentIdentities();
   const environmentMachines = useEnvironmentMachines();
   const offersMachines = useAtomValue(offersLinkedEnvironmentsAtom(environmentId));
+  const implementIsOffered = useAtomValue(implementOfferedAtom(environmentId));
   const mentionableEnvironments = environmentIdentities.map((identity) => ({
     ...identity,
     machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
@@ -209,6 +212,19 @@ export function useComposerMenuItems({
     pullRequestProjectId === null
       ? []
       : composerPullRequestsFromLinks(threadPullRequests ?? [], pullRequestProjectId);
+
+  const implementItems = (label: string) =>
+    implementIsOffered
+      ? [
+          {
+            id: "playbook:implement",
+            type: "playbook" as const,
+            playbook: "implement" as const,
+            label,
+            description: gt`Implement a change and open a pull request`,
+          },
+        ]
+      : [];
 
   const items = ((): ComposerCommandItem[] => {
     if (!composerTrigger) return [];
@@ -337,23 +353,36 @@ export function useComposerMenuItems({
           (item.command.name !== "clear" || !freshSessionAvailable),
       );
       const slashCommandItems = slashCommandItemsForPromptPosition(
-        [...builtInSlashCommandItems, ...visibleProviderSlashCommandItems, ...skillItems],
+        [
+          ...builtInSlashCommandItems,
+          ...implementItems("/implement"),
+          ...visibleProviderSlashCommandItems,
+          ...skillItems,
+        ],
         composerTrigger.rangeStart === 0,
       );
       return searchSlashCommandItems(slashCommandItems, query);
     }
     if (composerTrigger.kind === "skill") {
-      return searchProviderSkills(selectedProviderSkills, composerTrigger.query).map((skill) => ({
-        id: `skill:${selectedProvider}:${skill.name}`,
-        type: "skill" as const,
-        provider: selectedProvider,
-        skill,
-        label: formatProviderSkillDisplayName(skill),
-        description:
-          skill.shortDescription ??
-          skill.description ??
-          (skill.scope ? gt`${{ scope: skill.scope }} skill` : gt`Run provider skill`),
-      }));
+      const skillQuery = normalizeSearchQuery(composerTrigger.query, {
+        trimLeadingPattern: /^\p{Sc}+/u,
+      });
+      return [
+        ...searchProviderSkills(selectedProviderSkills, composerTrigger.query).map((skill) => ({
+          id: `skill:${selectedProvider}:${skill.name}`,
+          type: "skill" as const,
+          provider: selectedProvider,
+          skill,
+          label: formatProviderSkillDisplayName(skill),
+          description:
+            skill.shortDescription ??
+            skill.description ??
+            (skill.scope ? gt`${{ scope: skill.scope }} skill` : gt`Run provider skill`),
+        })),
+        ...(skillQuery !== "" && "implement".startsWith(skillQuery)
+          ? implementItems("implement")
+          : []),
+      ];
     }
     if (
       composerTrigger.kind === "pull-request" &&

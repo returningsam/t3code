@@ -7,6 +7,7 @@ import {
 import {
   type EnvironmentId,
   type EnvironmentMachineKind,
+  type PlaybookId,
   type ProjectEntry,
   type ProviderDriverKind,
   type ProviderInstanceId,
@@ -68,6 +69,13 @@ export type ComposerCommandItem =
       type: "skill";
       provider: ProviderDriverKind;
       skill: ServerProviderSkill;
+      label: string;
+      description: string;
+    }
+  | {
+      id: string;
+      type: "playbook";
+      playbook: PlaybookId;
       label: string;
       description: string;
     }
@@ -396,6 +404,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
             showSkillSuffix={props.triggerKind === "skill"}
           />
         ) : null}
+        {props.item.type === "playbook" ? <BuiltInBadge /> : null}
       </span>
     </CommandItem>
   );
@@ -451,6 +460,14 @@ const SKILL_SOURCE_LABEL_BY_KIND: Record<
     skillLabel: msg("Provider Skill"),
   },
 };
+
+function BuiltInBadge() {
+  return (
+    <Badge className="ms-auto" variant="secondary">
+      T3 Code
+    </Badge>
+  );
+}
 
 function SkillSourceBadge(props: { kind: ProviderSkillSourceKind; showSkillSuffix: boolean }) {
   const m = useMessages();

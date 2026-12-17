@@ -65,6 +65,7 @@ export interface SettingsSearchItem {
   readonly secretProvidersOnly?: boolean;
   /** Shown only where the Labs MCP gateway is on. */
   readonly mcpGatewayOnly?: boolean;
+  readonly playbooksOnly?: boolean;
   readonly worktreeWorkflowOnly?: boolean;
   readonly cloudOnly?: boolean;
   readonly environmentOnly?: boolean;
@@ -99,6 +100,7 @@ export interface SettingsSearchAvailability {
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
   readonly hasMcpGatewayEnvironment?: boolean;
+  readonly hasPlaybooksEnvironment?: boolean;
   readonly hasWorktreeWorkflowEnvironment?: boolean;
 }
 
@@ -557,6 +559,16 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/labs",
     searchTerms: [msg("delegate subagent hard sticky floor gap tie usage limits headroom")],
     environmentOnly: true,
+    worktreeWorkflowOnly: true,
+    scope: "environment-defaults",
+  },
+  {
+    id: "implement",
+    title: msg("Implement"),
+    to: "/settings/labs",
+    searchTerms: [msg("playbook skill pull request review reviewers worktree instructions")],
+    environmentOnly: true,
+    playbooksOnly: true,
     worktreeWorkflowOnly: true,
     scope: "environment-defaults",
   },
@@ -1833,6 +1845,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
       (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true) &&
+      (!item.playbooksOnly || availability.hasPlaybooksEnvironment === true) &&
       (!item.worktreeWorkflowOnly || availability.hasWorktreeWorkflowEnvironment === true),
   );
 }
