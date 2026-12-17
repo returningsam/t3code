@@ -2,7 +2,12 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import { AgentRoutingChoice, AgentRoutingReport, AgentRoutingRole } from "./agentRouting.ts";
+import {
+  AgentRoutingChoice,
+  AgentRoutingMixedReview,
+  AgentRoutingReport,
+  AgentRoutingRole,
+} from "./agentRouting.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
@@ -183,6 +188,12 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   routingRole: Schema.optional(
     AgentRoutingRole.annotate({
       description: "Settings picks provider, model, and effort. A `target` provider or model wins.",
+    }),
+  ),
+  mixedReview: Schema.optional(
+    AgentRoutingMixedReview.annotate({
+      description:
+        "For 3+ or risk-flag reviews with `reviewer-core` or `reviewer-risk`: pick a top-tier family slot (0 = other, 1 = same, 2 = third, then highest headroom).",
     }),
   ),
   isolation: Schema.optional(
@@ -669,7 +680,14 @@ export const OrchestratorMcpCapabilitiesInput = Schema.Struct({
   ),
   routingRole: Schema.optional(
     AgentRoutingRole.annotate({
-      description: "Also return what `delegate_task` would pick for this role.",
+      description:
+        "Return the routed pick for this role. For `implementer-*`, routes across providers for a new thread; `delegate_task` stays on the caller's instance.",
+    }),
+  ),
+  mixedReview: Schema.optional(
+    AgentRoutingMixedReview.annotate({
+      description:
+        "For 3+ or risk-flag reviews with `reviewer-core` or `reviewer-risk`: pick a top-tier family slot (0 = other, 1 = same, 2 = third, then highest headroom).",
     }),
   ),
 });

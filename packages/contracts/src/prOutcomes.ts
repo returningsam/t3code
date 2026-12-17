@@ -108,7 +108,7 @@ const reviewerCounts = {
   rejected: NonNegativeInt,
   nits: NonNegativeInt,
   unique_confirmed: NonNegativeInt.annotate({
-    description: "Confirmed findings no other reviewer found.",
+    description: "Confirmed findings no other model family found.",
   }),
 };
 

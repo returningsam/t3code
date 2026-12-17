@@ -155,10 +155,27 @@ export const AgentRoutingHeadroom = Schema.Struct({
 });
 export type AgentRoutingHeadroom = typeof AgentRoutingHeadroom.Type;
 
+const AgentRoutingFamily = Schema.Literals(["anthropic", "gemini", "openai"]);
+
+export const AgentRoutingMixedReview = Schema.Struct({
+  /** Zero-based slot index: 0 picks Family B, 1 picks Family A, 2 picks Family C, then highest headroom. */
+  slot: NonNegativeInt.check(Schema.isLessThanOrEqualTo(19)),
+  /** The implementer's model family (Family A); defaults to the caller's model family. */
+  implementerFamily: Schema.optional(
+    AgentRoutingFamily.annotate({
+      description: "Implementer's model family (Family A); defaults to the caller's family.",
+    }),
+  ),
+});
+export type AgentRoutingMixedReview = typeof AgentRoutingMixedReview.Type;
+
 export const AgentRoutingReport = Schema.Struct({
   role: AgentRoutingRole,
   reason: AgentRoutingReason,
   headroom: Schema.optional(AgentRoutingHeadroom),
+  family: Schema.optional(Schema.String),
+  /** True when more than one top-tier family is routable; false on single-family fallback. */
+  mixed: Schema.optional(Schema.Boolean),
 });
 export type AgentRoutingReport = typeof AgentRoutingReport.Type;
 
