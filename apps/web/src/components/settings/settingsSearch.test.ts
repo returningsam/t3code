@@ -119,7 +119,7 @@ describe("searchSettings", () => {
     }
   });
 
-  it("finds Coordinate only when an environment supports workflowsStart with worktree workflow on", () => {
+  it("finds Coordinate only when an environment advertises coordinate with worktree workflow on", () => {
     for (const [hasCoordinateEnvironment, hasWorktreeWorkflowEnvironment, expected] of [
       [false, false, false],
       [true, false, false],

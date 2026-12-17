@@ -5,10 +5,11 @@ import {
   MIN_COORDINATE_CONCURRENCY,
   MIN_COORDINATE_MAX_FIX_ROUNDS,
 } from "@t3tools/contracts";
+import { PLAYBOOKS } from "@t3tools/playbooks/registry";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
-import { coordinateSettingsAvailable } from "../../state/coordinate";
+import { coordinateSettingsAvailable } from "../../state/playbooks";
 import {
   NumberField,
   NumberFieldDecrement,
@@ -18,6 +19,7 @@ import {
 } from "../ui/number-field";
 import { Switch } from "../ui/switch";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
+import { PlaybookInstructionsRow } from "./PlaybookInstructionsRow";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
@@ -76,22 +78,28 @@ export function CoordinateSettings() {
   const setting = useSearchableSetting();
   const gt = useGT();
   const coordinate = useScopedSettings((settings) => settings.coordinate);
-  const workflowsEnabled = useScopedSettings((settings) => settings.workflowsEnabled);
+  const playbooks = useScopedSettings((settings) => settings.playbooks);
   const updateSettings = useUpdateScopedSettings();
-  const { connectedEnvironments } = useSettingsScope();
-  const locked = connectedEnvironments.some((target) =>
+  const { connectedEnvironments, targets } = useSettingsScope();
+  const canWrite = useScopedSettingsWriteAllowed();
+  const coordinateLocked = connectedEnvironments.some((target) =>
     isManagedSettingPath(target.serverConfig?.managedPolicy, "coordinate"),
   );
-  const writable = useScopedSettingsWriteAllowed() && !locked;
+  const playbooksLocked = connectedEnvironments.some((target) =>
+    isManagedSettingPath(target.serverConfig?.managedPolicy, "playbooks"),
+  );
+  const coordinateWritable = canWrite && !coordinateLocked;
+  const playbooksWritable = canWrite && !playbooksLocked;
   if (
     connectedEnvironments.length === 0 ||
     !connectedEnvironments.every((target) => coordinateSettingsAvailable(target.serverConfig))
-  )
+  ) {
     return null;
+  }
 
   const section = setting("coordinate");
-  const slashCommand = "/coordinate";
-  const skillCommand = "$coordinate";
+  const slashCommand = `/${PLAYBOOKS.coordinate.command}`;
+  const skillCommand = `$${PLAYBOOKS.coordinate.command}`;
   const concurrencyLabel = gt`Default concurrency`;
   const maxFixRoundsLabel = gt`Max automatic fix rounds`;
 
@@ -103,25 +111,19 @@ export function CoordinateSettings() {
     >
       <SettingsRow
         serverScoped
-        settingKeys={["coordinate"]}
+        settingKeys={["playbooks"]}
         title={gt`Offer ${{ slashCommand }}`}
         description={gt`Show ${{ slashCommand }} and ${{ skillCommand }} in the composer's / and $ menus.`}
         control={
           <Switch
-            checked={coordinate.enabled}
+            checked={playbooks.coordinate.enabled}
             onCheckedChange={(checked) =>
-              updateSettings({ coordinate: { enabled: Boolean(checked) } })
+              updateSettings({ playbooks: { coordinate: { enabled: Boolean(checked) } } })
             }
             aria-label={gt`Offer ${{ slashCommand }}`}
           />
         }
-      >
-        {workflowsEnabled ? null : (
-          <p className="pt-1 pb-2 text-xs text-muted-foreground">
-            {gt`Turn on Workflows in Labs settings to load the built-in Coordinate workflow and show it in the composer.`}
-          </p>
-        )}
-      </SettingsRow>
+      />
       <SettingsRow
         serverScoped
         settingKeys={["coordinate"]}
@@ -133,7 +135,7 @@ export function CoordinateSettings() {
             value={coordinate.concurrency}
             min={MIN_COORDINATE_CONCURRENCY}
             max={MAX_COORDINATE_CONCURRENCY}
-            disabled={!writable}
+            disabled={!coordinateWritable}
             onCommit={(concurrency, onFailed) =>
               updateSettings({ coordinate: { concurrency } }, { onFailed })
             }
@@ -151,11 +153,26 @@ export function CoordinateSettings() {
             value={coordinate.maxFixRounds}
             min={MIN_COORDINATE_MAX_FIX_ROUNDS}
             max={MAX_COORDINATE_MAX_FIX_ROUNDS}
-            disabled={!writable}
+            disabled={!coordinateWritable}
             onCommit={(maxFixRounds, onFailed) =>
               updateSettings({ coordinate: { maxFixRounds } }, { onFailed })
             }
           />
+        }
+      />
+      <PlaybookInstructionsRow
+        key={targets.map((target) => target.environmentId).join(",")}
+        builtIn={PLAYBOOKS.coordinate.text}
+        saved={playbooks.coordinate.instructions}
+        writable={playbooksWritable}
+        description={gt`The instructions Coordinate follows. The concurrency, fix-round, and companion playbook settings are added at the end.`}
+        resetAriaLabel={gt`Reset the Coordinate playbook to the built-in text`}
+        textareaAriaLabel={gt`Coordinate playbook`}
+        onSave={(instructions, onFailed) =>
+          updateSettings(
+            { playbooks: { coordinate: { instructions } } },
+            onFailed === undefined ? undefined : { onFailed },
+          )
         }
       />
     </SettingsSection>

@@ -1,7 +1,6 @@
 // The workflow service on Effect's workflow engine. Loaded only when workflows are enabled: the
 // engine's modules are not worth their load time on a server that registers none.
 import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
 import {
   ClusterWorkflowEngine,
   EntityAddress,
@@ -39,8 +38,6 @@ import {
 } from "@t3tools/contracts";
 
 import { checkOutput, rejectionText } from "../orchestration-v2/runOutput.ts";
-import * as PlaybookService from "../playbooks/PlaybookService.ts";
-import * as PrOutcomes from "../prOutcomes/PrOutcomes.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   currentFixedTimeSlot,
@@ -62,19 +59,7 @@ import {
   type WorkflowDefinition,
 } from "./workflow.ts";
 import { issueReference, noteFor, stepReferences, subjectSet } from "./runReferences.ts";
-import {
-  forStep,
-  KeyValues,
-  layerKeyValues,
-  EngineLink,
-  layerEngineLink,
-  unavailablePlaybooks,
-  unavailablePrOutcomes,
-  WorkflowPlaybooks,
-  WorkflowPlaybooksError,
-  WorkflowPrOutcomes,
-  WorkflowPrOutcomesError,
-} from "./stepServices.ts";
+import { forStep, KeyValues, layerKeyValues, EngineLink, layerEngineLink } from "./stepServices.ts";
 import { WorkflowAgents } from "./WorkflowAgents.ts";
 import { answerProblem, settleTurn, TurnEnd, TurnWatch } from "./workflowAgent.ts";
 import {
@@ -148,8 +133,6 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   const keyValues = yield* KeyValues;
   const link = yield* EngineLink;
   const trackers = Option.getOrElse(yield* Effect.serviceOption(WorkflowForge), () => unavailable);
-  const workflowPlaybooks = yield* WorkflowPlaybooks;
-  const workflowPrOutcomes = yield* WorkflowPrOutcomes;
   const messages = yield* Effect.serviceOption(MessageStorage.MessageStorage);
   const sharding = yield* Effect.serviceOption(Sharding.Sharding);
   const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
@@ -891,18 +874,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
             }),
           ),
         ),
-        Effect.provideContext(
-          forStep(
-            store,
-            keyValues,
-            link,
-            forge,
-            workflowPlaybooks,
-            workflowPrOutcomes,
-            row.run_id,
-            END_STEP,
-          ),
-        ),
+        Effect.provideContext(forStep(store, keyValues, link, forge, row.run_id, END_STEP)),
         // The sweep that runs it reads the engine's BigInts; the cleanup's own code must not.
         Effect.provideService(SqlClient.SafeIntegers, false),
         Effect.matchCauseEffect({
@@ -1647,65 +1619,6 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   });
 });
 
-const plainStep =
-  <Args extends ReadonlyArray<unknown>, A, E>(call: (...args: Args) => Effect.Effect<A, E>) =>
-  (...args: Args) =>
-    call(...args).pipe(Effect.provideService(SqlClient.SafeIntegers, false));
-
-const layerStepIntegrations = Layer.effectContext(
-  Effect.gen(function* () {
-    const directPlaybooks = yield* Effect.serviceOption(WorkflowPlaybooks);
-    const directPrOutcomes = yield* Effect.serviceOption(WorkflowPrOutcomes);
-    const playbookService = yield* Effect.serviceOption(PlaybookService.PlaybookService);
-    const prOutcomesService = yield* Effect.serviceOption(PrOutcomes.PrOutcomes);
-    const workflowPlaybooks = Option.match(directPlaybooks, {
-      onSome: (service) => WorkflowPlaybooks.of({ prepare: plainStep(service.prepare) }),
-      onNone: () =>
-        Option.match(playbookService, {
-          onNone: () => unavailablePlaybooks,
-          onSome: (service) =>
-            WorkflowPlaybooks.of({
-              prepare: plainStep((playbook) =>
-                service.prepare({ playbook }).pipe(
-                  Effect.mapError(
-                    (cause) =>
-                      new WorkflowPlaybooksError({
-                        reason: "Could not prepare playbook",
-                        cause,
-                      }),
-                  ),
-                ),
-              ),
-            }),
-        }),
-    });
-    const workflowPrOutcomes = Option.match(directPrOutcomes, {
-      onSome: (service) => WorkflowPrOutcomes.of({ record: plainStep(service.record) }),
-      onNone: () =>
-        Option.match(prOutcomesService, {
-          onNone: () => unavailablePrOutcomes,
-          onSome: (service) =>
-            WorkflowPrOutcomes.of({
-              record: plainStep((event) =>
-                service.record(event).pipe(
-                  Effect.mapError(
-                    (cause) =>
-                      new WorkflowPrOutcomesError({
-                        reason: "Could not record PR outcome",
-                        cause,
-                      }),
-                  ),
-                ),
-              ),
-            }),
-        }),
-    });
-    return Context.make(WorkflowPlaybooks, workflowPlaybooks).pipe(
-      Context.add(WorkflowPrOutcomes, workflowPrOutcomes),
-    );
-  }),
-);
-
 /**
  * The workflow service with these definitions registered, on the SQLite database provided to it.
  * Only one process may run this layer against a database.
@@ -1724,7 +1637,7 @@ export const layer = (
   return Layer.effect(Workflows, make(registered)).pipe(
     Layer.provide(layerDefinitions),
     Layer.provide(store),
-    Layer.provide(Layer.mergeAll(layerKeyValues, layerEngineLink, layerStepIntegrations)),
+    Layer.provide(Layer.merge(layerKeyValues, layerEngineLink)),
     Layer.provide(
       registered.length === 0
         ? WorkflowEngine.layerMemory

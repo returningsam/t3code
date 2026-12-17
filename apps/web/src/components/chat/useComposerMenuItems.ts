@@ -41,7 +41,12 @@ import { searchProviderSkills } from "../../providerSkillSearch";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
 import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
-import { implementOfferedAtom, reviewOfferedAtom, screenshotsOfferedAtom } from "~/state/playbooks";
+import {
+  coordinateOfferedAtom,
+  implementOfferedAtom,
+  reviewOfferedAtom,
+  screenshotsOfferedAtom,
+} from "~/state/playbooks";
 import {
   pullRequestEnvironment,
   usePullRequestList,
@@ -80,8 +85,6 @@ export function useComposerMenuItems({
   sideChatAvailable,
   sideChatDisabledReason,
   freshSessionAvailable,
-  coordinateSlashAvailable,
-  coordinateSkillAvailable,
   compactSlashCommandAvailable,
   selectedProvider,
   selectedProviderSkills,
@@ -102,8 +105,6 @@ export function useComposerMenuItems({
   readonly sideChatAvailable: boolean;
   readonly sideChatDisabledReason: string | null;
   readonly freshSessionAvailable: boolean;
-  readonly coordinateSlashAvailable: boolean;
-  readonly coordinateSkillAvailable: boolean;
   readonly compactSlashCommandAvailable: boolean;
   readonly selectedProvider: ProviderDriverKind;
   readonly selectedProviderSkills: ServerProvider["skills"];
@@ -150,6 +151,7 @@ export function useComposerMenuItems({
   const implementIsOffered = useAtomValue(implementOfferedAtom(environmentId));
   const reviewIsOffered = useAtomValue(reviewOfferedAtom(environmentId));
   const screenshotsIsOffered = useAtomValue(screenshotsOfferedAtom(environmentId));
+  const coordinateIsOffered = useAtomValue(coordinateOfferedAtom(environmentId));
   const mentionableEnvironments = environmentIdentities.map((identity) => ({
     ...identity,
     machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
@@ -241,6 +243,11 @@ export function useComposerMenuItems({
         id: "screenshots",
         enabled: screenshotsIsOffered,
         description: gt`Capture, diff, and attach pull request screenshots`,
+      },
+      {
+        id: "coordinate",
+        enabled: coordinateIsOffered,
+        description: gt`Plan and coordinate pull requests across multiple threads`,
       },
     ];
     const items: Array<Extract<ComposerCommandItem, { type: "playbook" }>> = [];
@@ -357,17 +364,6 @@ export function useComposerMenuItems({
               },
             ] as const)
           : []),
-        ...(coordinateSlashAvailable
-          ? ([
-              {
-                id: "slash:coordinate",
-                type: "slash-command",
-                command: "coordinate",
-                label: "/coordinate",
-                description: gt`Plan and coordinate pull requests across multiple threads`,
-              },
-            ] as const)
-          : []),
       ] satisfies ReadonlyArray<Extract<ComposerCommandItem, { type: "slash-command" }>>;
       const slashMenuSkills = getProviderSkillsForSlashMenu(
         selectedProviderSkills,
@@ -417,23 +413,6 @@ export function useComposerMenuItems({
       const skillQuery = normalizeSearchQuery(composerTrigger.query, {
         trimLeadingPattern: /^\p{Sc}+/u,
       });
-      const coordinateSkillItems: ReadonlyArray<
-        Extract<ComposerCommandItem, { type: "slash-command" }>
-      > =
-        coordinateSkillAvailable &&
-        composerTrigger.rangeStart === 0 &&
-        skillQuery !== "" &&
-        "coordinate".startsWith(skillQuery)
-          ? [
-              {
-                id: "slash:coordinate",
-                type: "slash-command",
-                command: "coordinate",
-                label: "coordinate",
-                description: gt`Plan and coordinate pull requests across multiple threads`,
-              },
-            ]
-          : [];
       return [
         ...searchProviderSkills(selectedProviderSkills, composerTrigger.query).map((skill) => ({
           id: `skill:${selectedProvider}:${skill.name}`,
@@ -447,7 +426,6 @@ export function useComposerMenuItems({
             (skill.scope ? gt`${{ scope: skill.scope }} skill` : gt`Run provider skill`),
         })),
         ...playbookItems("", skillQuery),
-        ...coordinateSkillItems,
       ];
     }
     if (

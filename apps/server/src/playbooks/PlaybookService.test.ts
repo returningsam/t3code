@@ -149,7 +149,7 @@ it.effect("refuses Review while Review is turned off without blocking Implement"
 
 it.effect("refuses while the Labs worktree workflow is off", () =>
   Effect.gen(function* () {
-    for (const playbook of ["implement", "review", "screenshots"] as const) {
+    for (const playbook of ["implement", "review", "screenshots", "coordinate"] as const) {
       const error = yield* (yield* PlaybookService.PlaybookService)
         .prepare({ playbook })
         .pipe(Effect.flip);
@@ -195,4 +195,87 @@ it.effect(
       const implement = yield* prepareAndRead("implement");
       assert.isTrue(implement.filePath.endsWith(`/${PLAYBOOKS.implement.fileName}`));
     }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect(
+  "writes the coordinate playbook with limits and prepared companion playbooks without requiring workflowsEnabled",
+  () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettingsService;
+      yield* settings.updateSettings({
+        worktreeWorkflowEnabled: true,
+        workflowsEnabled: false,
+        coordinate: { concurrency: 4, maxFixRounds: 1 },
+      });
+
+      const builtIn = yield* prepareAndRead("coordinate");
+      const implement = yield* prepareAndRead("implement");
+      const screenshots = yield* prepareAndRead("screenshots");
+      assert.isTrue(builtIn.filePath.endsWith(`/${PLAYBOOKS.coordinate.fileName}`));
+      assert.isTrue(builtIn.text.startsWith(PLAYBOOKS.coordinate.text.trimEnd()));
+      assert.notInclude(builtIn.text, "## Review settings");
+      assert.include(builtIn.text, "Default concurrency: 4 pull request threads running at once.");
+      assert.include(
+        builtIn.text,
+        "Max automatic fix rounds: 1 per pull request before asking the user.",
+      );
+      assert.include(
+        builtIn.text,
+        `Read ${serializeComposerFileLink(implement.filePath)} and follow it.`,
+      );
+      assert.include(
+        builtIn.text,
+        `Read ${serializeComposerFileLink(screenshots.filePath)} and follow it.`,
+      );
+
+      // Editing a companion playbook updates the coordinate hash so new threads link the fresh copy.
+      yield* settings.updateSettings({
+        playbooks: {
+          implement: { instructions: "# Updated implement\n" },
+          screenshots: { enabled: false },
+          coordinate: { instructions: "# Custom coordinate\n" },
+        },
+        coordinate: { concurrency: 1, maxFixRounds: 0 },
+      });
+      const edited = yield* prepareAndRead("coordinate");
+      assert.notEqual(edited.filePath, builtIn.filePath);
+      assert.isTrue(edited.text.startsWith("# Custom coordinate\n\n## Coordinate settings\n"));
+      assert.include(edited.text, "Default concurrency: 1 pull request thread running at once.");
+      assert.include(
+        edited.text,
+        "Max automatic fix rounds: 0 per pull request (ask the user before starting the first fix round).",
+      );
+      assert.notInclude(edited.text, implement.filePath);
+      assert.include(edited.text, "Screenshots playbook: turned off in Settings.");
+    }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect("omits a disabled implement playbook when preparing coordinate", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const config = yield* ServerConfig.ServerConfig;
+    yield* (yield* ServerSettingsService).updateSettings({
+      worktreeWorkflowEnabled: true,
+      playbooks: { implement: { enabled: false }, screenshots: { enabled: false } },
+    });
+    const prepared = yield* prepareAndRead("coordinate");
+    assert.include(prepared.text, "Implement playbook: turned off in Settings.");
+    assert.lengthOf(yield* fs.readDirectory(path.join(config.stateDir, "playbooks")), 1);
+  }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect("refuses Coordinate while Coordinate is turned off without blocking Implement", () =>
+  Effect.gen(function* () {
+    yield* (yield* ServerSettingsService).updateSettings({
+      worktreeWorkflowEnabled: true,
+      playbooks: { coordinate: { enabled: false } },
+    });
+    const error = yield* (yield* PlaybookService.PlaybookService)
+      .prepare({ playbook: "coordinate" })
+      .pipe(Effect.flip);
+    assert.equal(error.reason, "disabled");
+    const implement = yield* prepareAndRead("implement");
+    assert.isTrue(implement.filePath.endsWith(`/${PLAYBOOKS.implement.fileName}`));
+  }).pipe(Effect.provide(TestLayer)),
 );

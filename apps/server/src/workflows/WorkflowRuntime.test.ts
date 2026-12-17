@@ -44,9 +44,8 @@ workflow("greet", { version: 1, payload: Schema.Struct({}), returns: Schema.Stri
 `;
 
 /**
- * A folder holding `hold.ts`, an empty folder of built-in files, and the workflow runtime over
- * them on a fresh database. `engine` stands in for the real one, which needs the clock to run for
- * as long as it is up.
+ * A folder holding `hold.ts`, and the workflow runtime over it on a fresh database. `engine`
+ * stands in for the real one, which needs the clock to run for as long as it is up.
  */
 const setup = Effect.fn("setup")(function* (
   wrap: (
@@ -62,10 +61,7 @@ const setup = Effect.fn("setup")(function* (
   const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflow-defs-" });
   const directory = path.join(home, "workflows");
   const at = (name: string) => path.join(directory, name);
-  const builtIns = path.join(home, "built-in");
-  const shipped = (name: string) => path.join(builtIns, name);
   yield* fileSystem.makeDirectory(directory);
-  yield* fileSystem.makeDirectory(builtIns);
   yield* fileSystem.writeFileString(at("hold.ts"), hold);
   const database = NodeSqliteClient.layer({ filename: path.join(home, "state.sqlite") });
   yield* Effect.provide(
@@ -97,9 +93,8 @@ const setup = Effect.fn("setup")(function* (
     ),
     directory,
     Effect.succeed(true),
-    builtIns,
   ).pipe(Effect.provideService(FileSystem.FileSystem, wrap(fileSystem, folder)));
-  return { fileSystem, at, shipped, directory, made, runtime: Layer.effectContext(made) };
+  return { fileSystem, at, directory, made, runtime: Layer.effectContext(made) };
 });
 
 it.effect(
@@ -287,279 +282,6 @@ it.effect(
         Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
       );
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
-);
-
-/** A built-in file: `ship` says who wrote it, and `docked` waits to be let go. */
-const builtIn = `T3.workflow("ship", { version: 1, payload: Schema.Struct({}), returns: Schema.String }, () =>
-  Effect.succeed("built in"),
-);
-T3.workflow("docked", { version: 1, payload: Schema.Struct({}), returns: Schema.String }, () =>
-  Effect.map(T3.wait("go", { returns: Schema.String }), (said) => Option.getOrElse(said, () => "nobody")),
-);
-`;
-const mine = (name: string, version: number) =>
-  `T3.workflow(${JSON.stringify(name)}, { version: ${version}, payload: Schema.Struct({}), returns: Schema.String }, () =>
-  Effect.succeed("mine"),
-);
-`;
-
-it.effect(
-  "built-in files load read-only beside the folder, and a file in the folder overrides one by name",
-  () =>
-    Effect.gen(function* () {
-      const changed = yield* Queue.unbounded<FileSystem.WatchEvent>();
-      const { fileSystem, at, shipped, runtime } = yield* setup((fileSystem) => ({
-        ...fileSystem,
-        watch: () => Stream.fromQueue(changed),
-      }));
-      yield* fileSystem.writeFileString(shipped("fleet.ts"), builtIn);
-      yield* Effect.gen(function* () {
-        const workflows = yield* Workflows.Workflows;
-        const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
-        const summaries = (wanted: (names: ReadonlyArray<string>) => boolean) =>
-          Workflows.wholeLists(workflows.watch).pipe(
-            Stream.map((snapshot) =>
-              snapshot.workflows
-                .map((workflow) => `${workflow.name}${workflow.builtIn ? " (built in)" : ""}`)
-                .toSorted(),
-            ),
-            Stream.filter(wanted),
-            Stream.runHead,
-            Effect.map(Option.getOrThrow),
-          );
-        const result = Effect.fn(function* (name: string, key: string) {
-          const run = yield* workflows.start(name, {}, { idempotencyKey: key });
-          return (yield* workflows.waitFor(run.runId, (run) => run.status === "completed")).result;
-        });
-        const files = Effect.map(definitions.read, (read) =>
-          read.files.map(({ name, workflows, builtIn, overridden }) => ({
-            name,
-            workflows,
-            builtIn,
-            overridden,
-          })),
-        );
-        const fleet = Effect.map(files, (all) => {
-          const found = all.find((file) => file.name === "built-in/fleet.ts");
-          assert.isDefined(found);
-          return found;
-        });
-
-        assert.deepStrictEqual(yield* summaries(() => true), [
-          "docked (built in)",
-          "hold",
-          "ship (built in)",
-        ]);
-        assert.deepStrictEqual(yield* files, [
-          { name: "hold.ts", workflows: ["hold@1"], builtIn: undefined, overridden: undefined },
-          {
-            name: "built-in/fleet.ts",
-            workflows: ["ship@1", "docked@1"],
-            builtIn: true,
-            overridden: undefined,
-          },
-        ]);
-        assert.equal(yield* result("ship", "s1"), "built in");
-
-        // It cannot be changed or deleted in place.
-        for (const refused of [
-          yield* definitions.save("built-in/fleet.ts", mine("ship", 1)),
-          yield* definitions.remove("built-in/fleet.ts"),
-        ]) {
-          assert.isFalse(refused.changed);
-          assert.include(refused.problems[0]?.message ?? "", "comes with T3 Code");
-        }
-        assert.equal(yield* fileSystem.readFileString(shipped("fleet.ts")), builtIn);
-
-        // A file in the folder with the same workflow name runs in its place, with no clash.
-        assert.deepStrictEqual(yield* definitions.save("ship.ts", mine("ship", 1)), {
-          changed: true,
-          problems: [],
-        });
-        assert.equal(yield* result("ship", "s2"), "mine");
-        assert.deepStrictEqual(yield* summaries((names) => names.includes("ship")), [
-          "docked (built in)",
-          "hold",
-          "ship",
-        ]);
-        assert.deepStrictEqual((yield* fleet).overridden, [{ workflow: "ship", file: "ship.ts" }]);
-
-        // Overriding a version a run still needs is held back, as dropping it from a file is.
-        const docked = yield* workflows.start("docked", {}, { idempotencyKey: "d" });
-        yield* workflows.waitFor(docked.runId, (run) => run.status === "waiting");
-        const early = yield* definitions.save("docked.ts", mine("docked", 2));
-        assert.isFalse(early.changed);
-        assert.include(early.problems[0]?.message ?? "", "docked@1 is no longer defined");
-        yield* fileSystem.writeFileString(at("docked.ts"), mine("docked", 2));
-        yield* Queue.offer(changed, { _tag: "Update", path: at("docked.ts") });
-        const held = yield* Workflows.wholeLists(workflows.watch).pipe(
-          Stream.filter((snapshot) => snapshot.definition?.problem != null),
-          Stream.runHead,
-          Effect.map(Option.getOrThrow),
-        );
-        assert.include(held.definition?.problem ?? "", "docked@1 is no longer defined");
-        assert.include(held.workflows.find((workflow) => workflow.name === "docked") ?? {}, {
-          builtIn: true,
-        });
-        // Once the run ends, the override goes in with no further edit.
-        yield* workflows.signal({ runId: docked.runId, wait: "go" }, "go on", { id: "g" });
-        yield* workflows.waitFor(docked.runId, (run) => run.status === "completed");
-        assert.deepStrictEqual(yield* summaries((names) => names.includes("docked")), [
-          "docked",
-          "hold",
-          "ship",
-        ]);
-        assert.equal(yield* result("docked", "d2"), "mine");
-
-        // Taking the folder's file away brings the built-in one back.
-        assert.deepStrictEqual(yield* definitions.remove("ship.ts"), {
-          changed: true,
-          problems: [],
-        });
-        assert.equal(yield* result("ship", "s3"), "built in");
-        assert.deepStrictEqual(yield* summaries((names) => names.includes("ship (built in)")), [
-          "docked",
-          "hold",
-          "ship (built in)",
-        ]);
-        assert.deepStrictEqual((yield* fleet).overridden, [
-          { workflow: "docked", file: "docked.ts" },
-        ]);
-        // So does a file in the folder that stops defining that workflow.
-        assert.deepStrictEqual(yield* definitions.save("docked.ts", mine("moored", 1)), {
-          changed: true,
-          problems: [],
-        });
-        assert.deepStrictEqual(yield* summaries((names) => names.includes("docked (built in)")), [
-          "docked (built in)",
-          "hold",
-          "moored",
-          "ship (built in)",
-        ]);
-        assert.isUndefined((yield* fleet).overridden);
-      }).pipe(
-        Effect.provide(runtime),
-        Effect.scoped,
-        Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
-      );
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
-);
-
-/**
- * The runtime over `where` with built-in files from `builtIns`, behind an engine that only notes
- * what each boot was given.
- */
-const booting = Effect.fn("booting")(function* (
-  where: string,
-  builtIns: string,
-  gate?: Parameters<typeof WorkflowRuntime.make>[4],
-) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const boots: Array<ReadonlyArray<string>> = [];
-  const booted = yield* Queue.unbounded<ReadonlyArray<string>>();
-  const context = yield* WorkflowRuntime.make(
-    Effect.succeed((definitions: ReadonlyArray<WorkflowDefinition>) => {
-      const tags = definitions.map((definition) => `${definition.name}@${definition.version}`);
-      boots[boots.length] = tags;
-      Queue.offerUnsafe(booted, tags);
-      return Workflows.layerDisabled;
-    }),
-    where,
-    Effect.succeed(false),
-    builtIns,
-    gate,
-  ).pipe(
-    Effect.provideService(FileSystem.FileSystem, { ...fileSystem, watch: () => Stream.never }),
-  );
-  return { boots, booted, definitions: Context.get(context, WorkflowRuntime.WorkflowDefinitions) };
-});
-
-it.effect("built-ins load only while their gate is on, and the switch needs no restart", () =>
-  Effect.gen(function* () {
-    const { fileSystem, shipped, directory } = yield* setup();
-    yield* fileSystem.writeFileString(shipped("fleet.ts"), mine("fleet", 1));
-    let on = false;
-    const flipped = yield* Queue.unbounded<boolean>();
-    const { booted, definitions } = yield* booting(directory, shipped(""), {
-      enabled: Effect.sync(() => on),
-      changes: Stream.fromQueue(flipped),
-    });
-    const names = Effect.map(definitions.read, (read) => read.files.map((file) => file.name));
-    const flip = (next: boolean) =>
-      Effect.gen(function* () {
-        on = next;
-        yield* Queue.offer(flipped, next);
-        return yield* Effect.raceFirst(
-          Queue.take(booted),
-          Effect.forever(TestClock.adjust("1 second")),
-        );
-      });
-
-    assert.deepStrictEqual(yield* Queue.take(booted), ["hold@1"]);
-    assert.deepStrictEqual(yield* names, ["hold.ts"]);
-
-    assert.deepStrictEqual(yield* flip(true), ["fleet@1", "hold@1"]);
-    assert.deepStrictEqual(yield* names, ["hold.ts", "built-in/fleet.ts"]);
-
-    assert.deepStrictEqual(yield* flip(false), ["hold@1"]);
-    assert.deepStrictEqual(yield* names, ["hold.ts"]);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
-it.effect(
-  "a server pointed at one file, or at a built-in folder that is not there, loads no built-ins",
-  () =>
-    Effect.gen(function* () {
-      const { fileSystem, at, shipped, directory } = yield* setup();
-      yield* fileSystem.writeFileString(shipped("fleet.ts"), builtIn);
-
-      const alone = yield* booting(at("hold.ts"), shipped(""));
-      assert.deepStrictEqual(
-        (yield* alone.definitions.read).files.map((file) => file.name),
-        ["hold.ts"],
-      );
-      assert.deepStrictEqual(alone.boots.at(-1), ["hold@1"]);
-      assert.include(
-        (yield* alone.definitions.remove("built-in/fleet.ts")).problems[0]?.message ?? "",
-        "alone",
-      );
-
-      const missing = yield* booting(directory, shipped("nowhere"));
-      const read = yield* missing.definitions.read;
-      assert.deepStrictEqual(
-        read.files.map((file) => file.name),
-        ["hold.ts"],
-      );
-      assert.deepStrictEqual(read.problems, []);
-      assert.deepStrictEqual(missing.boots.at(-1), ["hold@1"]);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
-it.effect(
-  "built-in files that define a workflow twice clash even while the folder overrides it",
-  () =>
-    Effect.gen(function* () {
-      const { fileSystem, at, shipped, directory } = yield* setup();
-      yield* fileSystem.writeFileString(shipped("a.ts"), mine("twin", 1));
-      yield* fileSystem.writeFileString(shipped("b.ts"), mine("twin", 1));
-      yield* fileSystem.writeFileString(at("twin.ts"), mine("twin", 1));
-
-      const { boots, definitions } = yield* booting(directory, shipped(""));
-      const problems = (yield* definitions.read).files.map((file) => [
-        file.name,
-        file.problems.map((problem) => problem.message),
-      ]);
-      assert.deepStrictEqual(problems.slice(0, 3), [
-        ["hold.ts", []],
-        ["twin.ts", []],
-        ["built-in/a.ts", []],
-      ]);
-      assert.include(String(problems[3]?.[1]), "twin@1 is defined twice");
-      // Taking the override away runs the first built-in file only, never both.
-      assert.deepStrictEqual(yield* definitions.remove("twin.ts"), { changed: true, problems: [] });
-      assert.deepStrictEqual(boots.at(-1), ["twin@1", "hold@1"]);
-      for (const booted of boots) assert.equal(new Set(booted).size, booted.length);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 // Vitest's module runner loads a file its own way; only Node keeps a CommonJS file by its path.
@@ -927,12 +649,12 @@ it.effect(
   "workflows are off until turned on, and a run left waiting when they are turned off goes on once they are on again",
   () =>
     Effect.gen(function* () {
-      const { fileSystem, at, shipped, directory, made } = yield* setup();
-      // Its top level counts the times it was loaded, as a file in the folder and a built-in one.
-      const counted =
-        "globalThis.t3GatedLoads = (globalThis.t3GatedLoads ?? 0) + 1;\nexport default [];\n";
-      yield* fileSystem.writeFileString(at("counted.ts"), counted);
-      yield* fileSystem.writeFileString(shipped("counted.ts"), counted);
+      const { fileSystem, at, directory, made } = yield* setup();
+      // Its top level counts the times it was loaded.
+      yield* fileSystem.writeFileString(
+        at("counted.ts"),
+        "globalThis.t3GatedLoads = (globalThis.t3GatedLoads ?? 0) + 1;\nexport default [];\n",
+      );
       const loads = () => (globalThis as { t3GatedLoads?: number }).t3GatedLoads ?? 0;
       yield* Effect.gen(function* () {
         const { turn, context } = yield* WorkflowRuntime.gate(made, directory);
@@ -946,7 +668,7 @@ it.effect(
         assert.equal(loads(), 0);
 
         yield* turn(true);
-        assert.equal(loads(), 2);
+        assert.equal(loads(), 1);
         const held = yield* start;
         yield* workflows.waitFor(held.runId, (run) => run.status === "waiting");
 

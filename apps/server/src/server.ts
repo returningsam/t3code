@@ -366,6 +366,8 @@ const layerPrOutcomes = PrOutcomes.layer.pipe(
 
 const layerHeavyQueue = HeavyQueueService.layer.pipe(Layer.provide(layerServerSettings));
 
+// Shared between the runtime (which expands leading `/implement`-style commands on dispatch)
+// and RPC handlers so memoization keeps one instance.
 const layerPlaybooks = PlaybookService.layer.pipe(Layer.provide(layerServerSettings));
 
 const layerResourceDiagnostics = Layer.mergeAll(
@@ -696,7 +698,6 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
     ),
   ),
   Layer.provide(layerPlaybooks),
-  Layer.provide(layerPrOutcomes),
   Layer.provide(UsageLimitSources.layerResetFallback),
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),

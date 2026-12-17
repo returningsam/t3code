@@ -69,7 +69,6 @@ const workspaceFiles = [
   "packages/source-control-gitlab/package.json",
   "packages/source-control-tanstack-source/package.json",
   "packages/source-control-testing/package.json",
-  "packages/t3-workflows/package.json",
   "packages/effect-acp/package.json",
   "packages/effect-codex-app-server/package.json",
   "scripts/package.json",

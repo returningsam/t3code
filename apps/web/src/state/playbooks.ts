@@ -23,6 +23,12 @@ export const screenshotsSettingsAvailable = (
 ): config is PlaybookServerConfig =>
   config?.environment.capabilities.screenshots === true && config.settings.worktreeWorkflowEnabled;
 
+/** Whether a machine shows its Coordinate settings: it advertises coordinate and has the Labs worktree workflow on. */
+export const coordinateSettingsAvailable = (
+  config: PlaybookServerConfig | null | undefined,
+): config is PlaybookServerConfig =>
+  config?.environment.capabilities.coordinate === true && config.settings.worktreeWorkflowEnabled;
+
 /** Whether the composer offers `playbook` on a machine. */
 const playbookOffered = (
   config: PlaybookServerConfig | null | undefined,
@@ -30,6 +36,7 @@ const playbookOffered = (
 ): boolean =>
   playbookSettingsAvailable(config) &&
   (playbook !== "screenshots" || screenshotsSettingsAvailable(config)) &&
+  (playbook !== "coordinate" || coordinateSettingsAvailable(config)) &&
   playbookAvailable(config.settings, playbook);
 
 const makePlaybookOfferedAtom = (playbook: PlaybookId) =>
@@ -51,3 +58,6 @@ export const reviewOfferedAtom = makePlaybookOfferedAtom("review");
 
 /** Whether `environmentId` offers Screenshots and this client may start it there. */
 export const screenshotsOfferedAtom = makePlaybookOfferedAtom("screenshots");
+
+/** Whether `environmentId` offers Coordinate and this client may start it there. */
+export const coordinateOfferedAtom = makePlaybookOfferedAtom("coordinate");

@@ -529,21 +529,6 @@ export class BundledClientAssetsMissingError extends Schema.TaggedError<BundledC
   }
 }
 
-export class BundledBuiltInWorkflowsMissingError extends Schema.TaggedError<BundledBuiltInWorkflowsMissingError>()(
-  "BundledBuiltInWorkflowsMissingError",
-  {
-    sourceDir: Schema.String,
-    stagedDir: Schema.String,
-    missingFiles: Schema.Array(Schema.String),
-  },
-) {
-  override get message(): string {
-    const preview = this.missingFiles.slice(0, 6).join(", ");
-    const suffix = this.missingFiles.length > 6 ? ` (+${this.missingFiles.length - 6} more)` : "";
-    return `Staged built-in workflows in ${this.stagedDir} are missing files from ${this.sourceDir}: ${preview}${suffix}. Rebuild server artifacts.`;
-  }
-}
-
 export class UnsupportedDesktopBuildPlatformError extends Schema.TaggedError<UnsupportedDesktopBuildPlatformError>()(
   "UnsupportedDesktopBuildPlatformError",
   {
@@ -2737,101 +2722,6 @@ const validateBundledClientAssets = Effect.fn("build-desktop-artifact.validateBu
   },
 );
 
-const BUILT_IN_WORKFLOW_DEFINITION_FILE = /^[A-Za-z0-9_][\w.-]*\.(ts|mts|js|mjs)$/i;
-
-const listExpectedBuiltInWorkflows = Effect.fn(
-  "build-desktop-artifact.listExpectedBuiltInWorkflows",
-)(function* (sourceDir: string, stagedDir: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  if (!(yield* fs.exists(sourceDir))) {
-    return yield* new BundledBuiltInWorkflowsMissingError({
-      sourceDir,
-      stagedDir,
-      missingFiles: ["(source workflows directory missing)"],
-    });
-  }
-  const entries = yield* fs.readDirectory(sourceDir);
-  const expected: string[] = [];
-  for (const entry of entries.toSorted()) {
-    if (!BUILT_IN_WORKFLOW_DEFINITION_FILE.test(entry) || /\.d\.m?ts$/i.test(entry)) continue;
-    const stat = yield* fs.stat(path.join(sourceDir, entry)).pipe(Effect.orElseSucceed(() => null));
-    if (stat?.type === "File") expected.push(entry);
-  }
-  if (expected.length === 0) {
-    return yield* new BundledBuiltInWorkflowsMissingError({
-      sourceDir,
-      stagedDir,
-      missingFiles: ["(no built-in workflow files found in source directory)"],
-    });
-  }
-  return expected;
-});
-
-const validateAsarBuiltInWorkflows = Effect.fn(
-  "build-desktop-artifact.validateAsarBuiltInWorkflows",
-)(function* (asarPath: string, sourceDir: string) {
-  const path = yield* Path.Path;
-  const expected = yield* listExpectedBuiltInWorkflows(sourceDir, asarPath);
-  const missing: string[] = [];
-  for (const file of expected) {
-    const entryPath = path.join("apps", "server", "dist", "workflows", file);
-    const exists = yield* Effect.try({
-      try: () => {
-        statFile(asarPath, entryPath);
-        return true;
-      },
-      catch: () => false,
-    }).pipe(Effect.orElseSucceed(() => false));
-    if (!exists) missing.push(`apps/server/dist/workflows/${file}`);
-  }
-  if (missing.length > 0) {
-    return yield* new BundledBuiltInWorkflowsMissingError({
-      sourceDir,
-      stagedDir: asarPath,
-      missingFiles: missing,
-    });
-  }
-});
-
-export const validateBundledBuiltInWorkflows = Effect.fn(
-  "build-desktop-artifact.validateBundledBuiltInWorkflows",
-)(function* (sourceDir: string, stagedDir: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const expected = yield* listExpectedBuiltInWorkflows(sourceDir, stagedDir);
-  const missing: string[] = [];
-  for (const file of expected) {
-    const stagedPath = path.join(stagedDir, file);
-    const stat = yield* fs.stat(stagedPath).pipe(Effect.orElseSucceed(() => null));
-    if (stat === null) {
-      missing.push(file);
-      continue;
-    }
-    if (stat.type !== "File") {
-      missing.push(`${file} (not a file)`);
-      continue;
-    }
-    const [sourceBytes, stagedBytes] = yield* Effect.all([
-      fs.readFile(path.join(sourceDir, file)),
-      fs.readFile(stagedPath),
-    ]);
-    if (
-      sourceBytes.length !== stagedBytes.length ||
-      sourceBytes.some((byte, index) => byte !== stagedBytes[index])
-    ) {
-      missing.push(`${file} (stale)`);
-    }
-  }
-  if (missing.length > 0) {
-    return yield* new BundledBuiltInWorkflowsMissingError({
-      sourceDir,
-      stagedDir,
-      missingFiles: missing,
-    });
-  }
-});
-
 export function resolveDesktopRuntimeDependencies(
   dependencies: Record<string, string> | undefined,
   catalog: Record<string, string>,
@@ -3291,10 +3181,6 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
   const serverStageDir = path.join(input.stageRoot, "server");
   yield* fs.makeDirectory(path.join(serverStageDir, "apps/server"), { recursive: true });
   yield* fs.copy(input.serverDistDir, path.join(serverStageDir, "apps/server/dist"));
-  yield* validateBundledBuiltInWorkflows(
-    path.join(input.repoRoot, "packages/t3-workflows/workflows"),
-    path.join(serverStageDir, "apps/server/dist/workflows"),
-  );
 
   const sidecarDependencies = {
     ...input.runtimeExternalDependencies,
@@ -3514,7 +3400,6 @@ export const validateWindowsPackagedPayload = Effect.fn(
   readonly targetArch: typeof BuildArch.Type;
   readonly appVersion: string;
   readonly expectWslRuntime?: boolean;
-  readonly builtInWorkflowsSourceDir?: string;
   readonly fileLimit?: number;
   readonly verbose?: boolean;
 }) {
@@ -3575,9 +3460,6 @@ export const validateWindowsPackagedPayload = Effect.fn(
       packagedAppDir,
       cause: new Error("server.asar does not declare any unpacked native files"),
     });
-  }
-  if (input.builtInWorkflowsSourceDir !== undefined) {
-    yield* validateAsarBuiltInWorkflows(asarPath, input.builtInWorkflowsSourceDir);
   }
 
   const missingFiles: string[] = [];
@@ -3685,12 +3567,7 @@ export const validateWindowsPackagedPayload = Effect.fn(
         ),
       );
     }
-    const requiredMembers = [
-      `${stem}/t3`,
-      `${stem}/client`,
-      `${stem}/workflows`,
-      `${stem}/node_modules`,
-    ];
+    const requiredMembers = [`${stem}/t3`, `${stem}/client`, `${stem}/node_modules`];
     const missingMembers = requiredMembers.filter((member) => !members.includes(member));
     const ptyCandidates = [
       `${stem}/node_modules/node-pty/build/Release/pty.node`,
@@ -3748,11 +3625,7 @@ export class MacPackagedAppMissingError extends Schema.TaggedError<MacPackagedAp
 }
 
 export const validateMacPackagedPayload = Effect.fn("desktopArtifact.validateMacPackagedPayload")(
-  function* (input: {
-    readonly stageDistDir: string;
-    readonly builtInWorkflowsSourceDir?: string;
-    readonly verbose?: boolean;
-  }) {
+  function* (input: { readonly stageDistDir: string; readonly verbose?: boolean }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const asarPaths: string[] = [];
@@ -3770,9 +3643,6 @@ export const validateMacPackagedPayload = Effect.fn("desktopArtifact.validateMac
       return yield* new MacPackagedAppMissingError({ stageDistDir: input.stageDistDir });
     }
     for (const asarPath of asarPaths) {
-      if (input.builtInWorkflowsSourceDir !== undefined) {
-        yield* validateAsarBuiltInWorkflows(asarPath, input.builtInWorkflowsSourceDir);
-      }
       yield* verifyPackagedBundleIsSelfContained({ asarPath, verbose: input.verbose ?? false });
     }
     yield* Effect.log(
@@ -3836,11 +3706,7 @@ const readElfMachine = Effect.fn("desktopArtifact.readElfMachine")(function* (fi
 
 export const validateLinuxPackagedPayload = Effect.fn(
   "desktopArtifact.validateLinuxPackagedPayload",
-)(function* (input: {
-  readonly stageDistDir: string;
-  readonly builtInWorkflowsSourceDir?: string;
-  readonly verbose?: boolean;
-}) {
+)(function* (input: { readonly stageDistDir: string; readonly verbose?: boolean }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const hostArch = yield* HostProcess.Architecture;
@@ -3907,9 +3773,6 @@ export const validateLinuxPackagedPayload = Effect.fn(
     }
     if (missingFiles.length > 0 || wrongArchitectureFiles.length > 0) {
       return yield* invalid({ missingFiles, wrongArchitectureFiles });
-    }
-    if (input.builtInWorkflowsSourceDir !== undefined) {
-      yield* validateAsarBuiltInWorkflows(asarPath, input.builtInWorkflowsSourceDir);
     }
 
     // The probe runs the server on the host Node, which cannot load another arch's natives.
@@ -4126,10 +3989,6 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   }
   if (options.platform !== "win") {
     yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
-    yield* validateBundledBuiltInWorkflows(
-      path.join(repoRoot, "packages/t3-workflows/workflows"),
-      path.join(stageAppDir, "apps/server/dist/workflows"),
-    );
   }
   yield* stageResourceMonitor({
     repoRoot,
@@ -4423,7 +4282,6 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     });
   }
 
-  const builtInWorkflowsSourceDir = path.join(repoRoot, "packages/t3-workflows/workflows");
   if (options.platform === "win") {
     yield* validateWindowsPackagedPayload({
       stageDistDir,
@@ -4434,24 +4292,15 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         platform: options.platform,
         runtimeArchivePath: options.wslRuntime,
       }),
-      builtInWorkflowsSourceDir,
       verbose: options.verbose,
     });
   }
   if (options.platform === "linux") {
-    yield* validateLinuxPackagedPayload({
-      stageDistDir,
-      builtInWorkflowsSourceDir,
-      verbose: options.verbose,
-    });
+    yield* validateLinuxPackagedPayload({ stageDistDir, verbose: options.verbose });
   }
   // x64 builds on arm64 runners; the arm64 check covers the shared JS bundle.
   if (options.platform === "mac" && options.arch === "arm64" && hostPlatform === "darwin") {
-    yield* validateMacPackagedPayload({
-      stageDistDir,
-      builtInWorkflowsSourceDir,
-      verbose: options.verbose,
-    });
+    yield* validateMacPackagedPayload({ stageDistDir, verbose: options.verbose });
   }
 
   const copiedArtifacts = yield* copyDesktopBuildArtifacts(

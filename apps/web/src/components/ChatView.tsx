@@ -1,6 +1,6 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
+import { useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
@@ -242,9 +242,9 @@ import { isEditableFocused } from "../lib/editableFocus";
 import { hasPresentedActiveVoiceInput } from "../speech/voiceInputSession";
 import { DEFAULT_RESOLVED_KEYBINDINGS, isMacPlatform } from "@t3tools/shared/keybindings";
 import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "../keybindings";
-import { cn, newMessageId, randomUUID } from "~/lib/utils";
+import { cn, newMessageId } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
-import { stackedThreadToast, toastManager } from "./ui/toast";
+import { toastManager } from "./ui/toast";
 import { projectScriptIdFromCommand } from "~/projectScripts";
 import {
   isInSideChatPane,
@@ -297,7 +297,6 @@ import { filesystemEnvironment } from "../state/filesystem";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import { useEnvironmentScope } from "~/state/session";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
-import { coordinateOfferedAtom } from "../state/coordinate";
 import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { environmentThreadDetails, threadEnvironment } from "../state/threads";
@@ -614,9 +613,6 @@ export default function ChatView(props: ChatViewProps) {
   });
   const loadEarlierThreadHistory = useAtomCommand(threadEnvironment.loadEarlierHistory, {
     label: "load earlier thread history",
-    reportFailure: false,
-  });
-  const startWorkflowRun = useAtomCommand(serverEnvironment.startWorkflowRun, {
     reportFailure: false,
   });
   const { environments } = useEnvironments();
@@ -3277,54 +3273,6 @@ export default function ChatView(props: ChatViewProps) {
   );
   const openSurfaceInMainView = useOpenSurfaceInMainView(activeThreadRef);
   const sendSideChatStable = useStableCallback(sideChat.open);
-  const coordinateOffered = useAtomValue(coordinateOfferedAtom(environmentId));
-  const coordinateAvailable =
-    coordinateOffered &&
-    activeProject !== null &&
-    activePendingApproval === null &&
-    pendingUserInputs.length === 0 &&
-    !queuedRunEdit.isEditing;
-  const startCoordinate = async (request: string): Promise<string | null> => {
-    if (!activeProject) return null;
-    const coordinateSettings =
-      environmentById.get(environmentId)?.serverConfig?.settings.coordinate ??
-      serverConfig?.settings.coordinate;
-    const result = await startWorkflowRun({
-      environmentId,
-      input: {
-        workflow: "coordinate",
-        input: {
-          project: activeProject.id,
-          request,
-          ...(coordinateSettings === undefined
-            ? {}
-            : {
-                concurrency: coordinateSettings.concurrency,
-                maxFixRounds: coordinateSettings.maxFixRounds,
-              }),
-        },
-        idempotencyKey: `coordinate:${randomUUID()}`,
-      },
-    });
-    if (result._tag === "Success") {
-      return result.value.runId;
-    }
-    if (!isAtomCommandInterrupted(result)) {
-      const error = squashAtomCommandFailure(result);
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: m(msg("Could not start Coordinate")),
-          description:
-            error instanceof Error
-              ? error.message
-              : m(msg("Check that Workflows and Worktree workflow are enabled in Labs settings.")),
-        }),
-      );
-    }
-    return null;
-  };
-  const startCoordinateStable = useStableCallback(startCoordinate);
   const { onConfirmRevertStable, onForkFromRunStable, onRevertTimelineTurnStable } =
     useTimelineRewind({
       environmentId,
@@ -3472,8 +3420,6 @@ export default function ChatView(props: ChatViewProps) {
     acknowledgeActiveThreadWoke,
     onSideChat: sideChat.available ? sendSideChatStable : undefined,
     sideChatDisabledReason,
-    coordinateOffered,
-    onCoordinate: coordinateAvailable ? startCoordinateStable : undefined,
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
@@ -4299,7 +4245,6 @@ export default function ChatView(props: ChatViewProps) {
                                 onToggleKeepFullHistory={toggleKeepFullHistoryStable}
                                 sideChatAvailable={sideChat.available}
                                 sideChatDisabledReason={sideChatDisabledReason}
-                                coordinateAvailable={coordinateAvailable}
                                 onFreshSession={
                                   freshSessionCommandAvailable ? armFreshSessionStable : undefined
                                 }

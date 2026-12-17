@@ -224,8 +224,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   playbooks: Schema.optionalKey(Schema.Boolean),
   /** Server supports the Screenshots playbook, runner CLI, and cache cleanup. */
   screenshots: Schema.optionalKey(Schema.Boolean),
-  /** Server answers workflows.start. */
-  workflowsStart: Schema.optionalKey(Schema.Boolean),
+  /** Server supports the Coordinate playbook. */
+  coordinate: Schema.optionalKey(Schema.Boolean),
   /** Server answers workspace.heavyQueueStatus. */
   heavyQueue: Schema.optionalKey(Schema.Boolean),
   /** Server answers workspace.convertToContainerLayout. */

@@ -4,7 +4,8 @@ export const IMPLEMENT_PLAYBOOK = `# Implement playbook
 You implement one change in this thread's worktree and open a pull request for it. The
 message that linked this file names the task: an issue, or a description of the change.
 Nothing leaves the machine until independent reviews are triaged and the confirmed findings
-are applied.
+are applied. If the message says \`Coordinated run for the <name> coordinator\`, follow the
+"Coordinated runs" section below alongside these steps.
 
 Following this playbook authorizes commits on this thread's branch, one push of it, and one
 pull request. Nothing else: no other branch, no merge, never force-push, and never amend,
@@ -238,6 +239,9 @@ straight on to the PR. Leave nits alone. Rerun the verification command, then ad
 commit for the fixes. Never amend, rebase, or reset committed work. Keep the applied
 findings, and the rejected ones with a reason each, for the report.
 
+Log the completed review round once with \`record_pr_outcome\` when the tool is available,
+following "Outcome logging" below.
+
 ## 6. Push and open the PR
 
 Run \`git remote get-url origin\` first, since origin isn't always GitHub, and use that forge's
@@ -290,6 +294,156 @@ Then:
 - That no screenshots were taken, when the repo's rules call for them.
 
 Leave out every line with nothing to say.
+
+Log a \`pr_outcome\` event with \`event: "opened"\` or \`event: "stopped"\` through
+\`record_pr_outcome\` when the tool is available, following "Outcome logging" below.
+
+## Outcome logging
+
+Calls to \`record_pr_outcome\` are best-effort. If the tool is absent, disabled, or returns an
+error, carry on without stalling. Set \`repo\` to \`wt.name\` from a legacy \`<container>/.wt\`
+file when present, otherwise the container or repository folder basename (for example,
+\`"t3code"\`). Omit unknown fields instead of inventing values.
+
+- After step 5, log one \`review\` event per review round: \`type: "review"\`, \`repo\`, \`target\`
+  (PR URL, \`#N\`, or branch name), \`diff_lines\` (insertions plus deletions from
+  \`git diff --shortstat origin/<base>...HEAD\`), \`implementer_family\`, \`reviewer_count\`,
+  \`mixed\` (true when more than one model family reviewed), \`total_confirmed\` (unique
+  confirmed blocking and worth-fixing findings), and \`reviewers\` entries with \`lens\`
+  (\`correctness\`, \`regressions\`, \`conventions\`, \`risk\`, or \`subsystem\`), \`provider\`,
+  \`model\`, \`family\`, \`effort\`, \`proposed\`, \`blocking\`, \`worth_fixing\`, \`rejected\`, \`nits\`,
+  \`unique_confirmed\`, and \`fallback\`.
+- In step 7 and after each fix round, log \`type: "pr_outcome"\` with \`event\` set to
+  \`"opened"\`, \`"stopped"\`, or \`"fix_round"\`, plus \`repo\`, \`pr_key\` (in coordinated runs),
+  \`pr_thread_id\`, \`pr_url\`, \`provider\`, \`model\`, \`implementer_model\`, \`effort\`, \`fix_rounds\`,
+  \`review_blocking_applied\`, \`review_worth_fixing_applied\`, and \`harness_fallbacks\`. Never
+  log \`"merged"\`, \`"dropped"\`, or \`"rate_limited"\`; the coordinator records those.
+
+## Coordinated runs
+
+A message containing \`Coordinated run for the <name> coordinator\` comes from a coordinator
+thread. The coordinator speaks for the user: wherever this playbook says to ask or tell the
+user, ask or tell the coordinator. Talk only to the coordinator, never to another PR or helper
+thread. The brief settles the restatement, scope, starting point, PR base, and container
+folder, so do not ask about those again. Wherever this playbook refers to the base, including
+the implementer brief and the review diff command, use the brief's PR base.
+
+**Messages.** Never use an interactive user-question tool (\`AskUserQuestion\`, \`ask_question\`,
+or equivalent) in a coordinated run. Send every message to the coordinator thread ID from the
+brief using \`t3_thread_send\` with \`mode: "queue"\`. Start each message with your key (for
+example \`P3\`) and its kind:
+
+- \`P3 question:\` for anything you need decided. End your turn after sending it.
+- \`P3 screenshots: <request path>\` to ask the coordinator to run a screenshot request. End
+  your turn after sending it.
+- \`P3 need: <exact command> in <absolute dir>, because <reason>\` for a declined command, as
+  described below. Keep working on what does not depend on it.
+- \`P3 report:\` with the report at the end of the first run and each fix round, or when the
+  coordinator sends \`Send your report.\` Make it the final message of your turn as well.
+
+Send nothing else. Each message wakes the coordinator for a full turn, so do not announce that
+a PR opened, a push landed, or a step finished; put progress in the report instead.
+
+Coordinator replies arrive as new messages starting with \`Answer:\`, \`Done:\`,
+\`Screenshots reply:\`, \`Feedback, no screenshot run:\`, or \`Fix round <n>\`. A message starting
+with \`Coordinator moved: <thread ID>\` means a new coordinator took over: send every later
+message to that thread ID and continue. If you were waiting for \`Answer:\`, \`Done:\`, or
+\`Screenshots reply:\`, keep waiting and resend nothing already sent. If \`t3_thread_send\`
+fails, put the message in your final message of the turn so the coordinator's liveness check
+reads it. If a user-question tool returns a note that the real answer will follow as a
+message, end your turn and wait for it.
+
+A brief saying \`for one fix round only\` skips steps 1 to 7 above. Confirm the branch with
+\`git status -sb\`, run the fix-round steps below on the fix-round message in the brief, and end
+with a \`report:\` message.
+
+**Declined actions.** On Antigravity CLI, check \`permissions.allow\` in
+\`~/.gemini/antigravity-cli/settings.json\` early and prefer allowed commands; if the file is
+missing or reading it is declined, continue without it. When T3 Code declines an action and
+tells you to continue without it, never retry it or work around it with a rephrased command,
+wrapper script, or substitute tool. Send a \`need:\` message with the exact command, absolute
+directory, and reason, then continue with independent work. End your turn when nothing else
+can move. The reply starts with \`Done:\` (exit status and output) or \`Answer:\` (why it was
+not run or what to do instead). Never send your report while a \`need:\` is unanswered. Forward
+any declined command reported by your implementer or a reviewer the same way.
+
+**Ask instead of deciding.** Unless the brief settles it, send a \`question:\` message and wait
+for \`Answer:\` before:
+
+- growing or narrowing scope, including unrelated fixes noticed along the way;
+- taking an approach other than the brief's, or a second reading of the issue;
+- using another branch or base, stacking, or reusing a branch;
+- resolving a conflict by choosing one side's behavior over the other's, or editing code outside
+  the PR's scope;
+- deciding user-visible behavior, copy, or design the issue does not specify;
+- touching schemas, contracts, migrations, persistence formats, auth, public APIs,
+  dependencies, CI, build or release config, or telemetry;
+- taking any forge action beyond this playbook's authorization.
+
+Ask even when the change looks small. Apply confirmed review findings per step 5, except any
+finding on this list: ask about that one instead.
+
+**Worktree setup.** T3 Code already made this worktree from the brief's starting point and
+named its branch. Do not run \`t3 worktree new\`. If \`HEAD\` is not at the starting point, move
+it there once before your first commit, only while the working tree is clean and this worktree
+has no commits of its own (\`git reflog show --format=%gs HEAD | grep -q '^commit'\` finds
+none): run \`git fetch origin\` and \`git reset --hard <start-from>\`. If git reports a locked
+ref, T3 Code is still renaming the branch, so retry. Install dependencies if missing or if the
+lockfile differs from what is installed.
+
+**Screenshots.** The coordinator runs the screenshot generator thread; never contact it
+directly. Once the PR is open and screenshots apply, write the request to
+\`.shots-request/request.md\` inside this worktree, add \`.shots-request/.gitignore\` containing
+\`*\` so git ignores the folder, and send \`P<n> screenshots: <absolute path>\`. Keep the file
+inside this worktree so writes outside it do not pause for approval. \`Screenshots reply:\`
+gives the path of the generator's reply or explains why there is none. If the generator asks a
+question or the request was wrong, write a corrected request and send it again. If the code is
+wrong, say so in your report. A \`Feedback, no screenshot run:\` message carries user feedback
+and authorizes its own commits, one push, and one description edit like a fix round: apply all
+of it, run verification through the heavy queue, push, verify the tracking branch, update the
+PR description, then rewrite the request at the same path and send it again.
+
+**Opening the PR.** Before pushing, check \`git branch --show-current\`. Using the worktree
+branch prefix from the brief, or \`worktreeBranchPrefix\` in \`<container>/t3.json\` (default
+\`wt\`), if the branch still has a temporary name such as
+\`wt/<8 hex>\` or \`t3code/<8 hex>\`, or does not start with \`<prefix>/\`, rename it to
+\`<prefix>/<type>/i<issue>-<slug>\` (\`<prefix>/<type>/<slug>\` with no issue, adding \`-2\` if
+taken) with \`git branch -m <prefix>/<branch>\`. Push outside the heavy queue with
+\`git push origin HEAD:<branch>\` so the remote branch omits the \`<prefix>/\` prefix.
+
+In a container layout (\`<container>/main/\`), T3 Code creates and updates the local tracking
+branch when creating or renaming a worktree. Before opening the PR and after every later
+push, check \`git -C <main> show-ref --verify --quiet refs/heads/<branch>\`. If the branch is
+missing, create it with \`git -C <main> branch --track <branch> <prefix>/<branch>\`. Never
+overwrite or reset an existing local branch in \`<container>/main\` that may hold local
+commits; if creating it fails or it points elsewhere with unexpected commits, include the
+message in your report and carry on.
+
+Open the PR against the brief's PR base as a draft. In a container layout, open it with
+\`gh pr create --draft --head <branch> --base <base> -R <owner>/<repo>\` (or the forge's
+equivalent) and then call \`link_pull_request\`; otherwise use \`pull_request_create\` with
+\`draft: true\` (or \`gh pr create --draft\`). If the forge rejects drafts, open it without
+\`--draft\` and say so in your report. Never call \`watch_pull_request\` and never mark the PR
+ready, in the first run or a fix round; the coordinator does both.
+
+**Report last line.** Send \`P<n> report:\` after any screenshot exchange ends. Its last line,
+and the last line of your final message, must be
+\`PR <full URL>, head <SHA>, branch <prefix>/<branch>, checks and reviews <state>\`, or
+\`Stopped: <reason>\` when there is no PR.
+
+**Fix rounds.** A coordinator message starting with \`Fix round\` starts a fix round for your
+PR (a failing check, a conflict, or a failing screenshot row). Beyond the authorization at the
+top of this file, each round authorizes its own commits, one push, and one description edit.
+Do only what the message lists. Add new commits and never amend, rebase, or reset. For a
+conflict, run \`git fetch origin\` and merge \`origin/<base>\` into the branch. Run verification
+through the heavy queue, push outside the heavy queue with \`git push origin HEAD:<branch>\`,
+and check the local tracking branch in \`<container>/main\` as above. When what the PR does
+changed, read the current body with \`gh pr view <n> -R <owner>/<repo> --json body -q .body\`,
+edit only the affected bullets while keeping any \`### Screenshots\` section and
+\`Closes\`/\`Refs\` line intact, and write it back with \`gh pr edit <n> -R <owner>/<repo> --body\`.
+If the fix touches rendered code, send one new \`screenshots:\` message for the whole round
+after the description edit. Log a \`fix_round\` event with \`record_pr_outcome\`, then send
+\`P<n> report:\` ending with the same last line.
 
 ## Stops
 

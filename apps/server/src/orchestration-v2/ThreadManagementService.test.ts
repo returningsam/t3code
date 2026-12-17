@@ -4,10 +4,12 @@ import {
   CommandId,
   EnvironmentId,
   EventId,
+  GuestMessageId,
   MessageId,
   NodeId,
   type OrchestrationV2Command,
   type OrchestrationV2Run,
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2ProviderThread,
   ProviderThreadId,
   ProviderDriverKind,
@@ -17,6 +19,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   RunId,
+  ServerPreparePlaybookError,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
@@ -32,6 +35,8 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import * as PlaybookService from "../playbooks/PlaybookService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
@@ -259,6 +264,7 @@ it.effect.each([
         ensureTranscript: () => Effect.succeed({ importedThreadCount: 0, importedMessageCount: 0 }),
       }),
     ),
+    Layer.provide(PlaybookService.layerDisabled),
     Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
     Layer.provide(
       Layer.mock(Orchestrator.OrchestratorV2)({
@@ -1360,4 +1366,311 @@ it.effect("Force stop refuses once a newer run has started, before killing anyth
     expect(error.reason).toBe("superseded");
     expect(killed).toBe(false);
   }),
+);
+
+it.effect("dispatch expands leading playbook commands for message and thread creation", () =>
+  Effect.gen(function* () {
+    const projectId = ProjectId.make("project:thread-management:playbooks");
+    const threadId = ThreadId.make("thread:thread-management:playbooks");
+    const dispatched: Array<OrchestrationV2ServerCommand> = [];
+    const prepared: Array<string> = [];
+    const layerPlaybooks = Layer.succeed(PlaybookService.PlaybookService, {
+      prepare: ({ playbook }) =>
+        Effect.sync(() => {
+          prepared.push(playbook);
+        }).pipe(
+          Effect.andThen(
+            playbook === "screenshots"
+              ? Effect.fail(new ServerPreparePlaybookError({ playbook, reason: "disabled" }))
+              : playbook === "coordinate"
+                ? Effect.fail(
+                    new ServerPreparePlaybookError({
+                      playbook,
+                      reason: "failed",
+                      cause: new Error("disk full"),
+                    }),
+                  )
+                : Effect.succeed({
+                    prompt: `Read [${playbook}-playbook.md](/state/${playbook}-playbook.md) and follow it. `,
+                  }),
+          ),
+        ),
+    });
+    const layerTest = ThreadManagementService.layerWithLegacyImporter.pipe(
+      Layer.provide(
+        Layer.mock(LegacyV1ThreadImporter.LegacyV1ThreadImporter)({
+          ensureTranscript: () =>
+            Effect.succeed({ importedThreadCount: 0, importedMessageCount: 0 }),
+        }),
+      ),
+      Layer.provide(Layer.mock(ThreadWorktreeRestore)({})),
+      Layer.provide(layerPlaybooks),
+      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
+      Layer.provide(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          getThreadRecords: () =>
+            Effect.succeed({
+              thread: {
+                id: threadId,
+                projectId,
+                deletedAt: null,
+                worktreePath: "/repo/wt",
+                modelSelection: {
+                  instanceId: ProviderInstanceId.make("codex"),
+                  model: "gpt-5-codex",
+                },
+              },
+            } as unknown as OrchestrationV2ThreadProjection),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command);
+              return { sequence: dispatched.length, storedEvents: [] } as never;
+            }),
+        }),
+      ),
+      Layer.provide(ServerSettings.layerTest()),
+      Layer.provideMerge(layerReceiptsTest),
+    );
+
+    yield* Effect.gen(function* () {
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+
+      yield* threads.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("command:playbook:message"),
+        threadId,
+        messageId: MessageId.make("message:playbook:message"),
+        text: "/implement Fix #12",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+
+      yield* threads.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("command:playbook:create"),
+        threadId,
+        projectId,
+        title: "Review",
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5-codex" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        initialMessage: {
+          messageId: MessageId.make("message:playbook:create"),
+          text: "$herd-review\nCheck #34",
+          attachments: [],
+        },
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+
+      yield* threads.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("command:playbook:disabled"),
+        threadId,
+        messageId: MessageId.make("message:playbook:disabled"),
+        text: "/screenshots capture login",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      const replayCommandId = CommandId.make("command:playbook:replay");
+      yield* receipts.insertIfAbsent({
+        commandId: replayCommandId,
+        threadId,
+        commandType: "message.dispatch",
+        acceptedAt: yield* DateTime.now,
+        resultSequence: 9,
+        status: "accepted",
+        error: null,
+      });
+      yield* threads.dispatch({
+        type: "message.dispatch",
+        commandId: replayCommandId,
+        threadId,
+        messageId: MessageId.make("message:playbook:replay"),
+        text: "/implement should not re-prepare",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      const failed = yield* Effect.flip(
+        threads.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("command:playbook:failed"),
+          threadId,
+          messageId: MessageId.make("message:playbook:failed"),
+          text: "/coordinate batch",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        }),
+      );
+      expect(failed).toBeInstanceOf(Orchestrator.OrchestratorCommandRejectedError);
+      expect(failed).toMatchObject({ cause: "Could not write the Coordinate playbook file." });
+
+      yield* threads.dispatch(
+        {
+          type: "message.dispatch",
+          commandId: CommandId.make("command:playbook:opted-out"),
+          threadId,
+          messageId: MessageId.make("message:playbook:opted-out"),
+          text: "/implement follow-up",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        },
+        { expandPlaybookCommands: false },
+      );
+
+      yield* threads.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("command:playbook:guest"),
+        threadId,
+        messageId: MessageId.make("message:playbook:guest"),
+        guestMessageId: GuestMessageId.make("guest-msg:1"),
+        text: "/coordinate ignored",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+    }).pipe(Effect.provide(layerTest));
+
+    expect(prepared).toEqual(["implement", "review", "screenshots", "coordinate"]);
+    expect(dispatched).toHaveLength(6);
+    expect(dispatched[0]).toMatchObject({
+      type: "message.dispatch",
+      text: "Read [implement-playbook.md](/state/implement-playbook.md) and follow it. Fix #12",
+    });
+    expect(dispatched[1]).toMatchObject({
+      type: "thread.create",
+      initialMessage: {
+        text: "Read [review-playbook.md](/state/review-playbook.md) and follow it.\nCheck #34",
+      },
+    });
+    expect(dispatched[2]).toMatchObject({
+      type: "message.dispatch",
+      text: "/screenshots capture login",
+    });
+    expect(dispatched[3]).toMatchObject({
+      type: "message.dispatch",
+      text: "/implement should not re-prepare",
+    });
+    expect(dispatched[4]).toMatchObject({
+      type: "message.dispatch",
+      text: "/implement follow-up",
+    });
+    expect(dispatched[5]).toMatchObject({
+      type: "message.dispatch",
+      text: "/coordinate ignored",
+    });
+  }),
+);
+
+it.effect(
+  "dispatch skips playbook expansion when the provider declares a matching command or skill",
+  () =>
+    Effect.gen(function* () {
+      const projectId = ProjectId.make("project:thread-management:shadow");
+      const threadId = ThreadId.make("thread:thread-management:shadow");
+      const instanceId = ProviderInstanceId.make("codex");
+      const dispatched: Array<OrchestrationV2ServerCommand> = [];
+      const layerTest = ThreadManagementService.layerWithLegacyImporter.pipe(
+        Layer.provide(
+          Layer.mock(LegacyV1ThreadImporter.LegacyV1ThreadImporter)({
+            ensureTranscript: () =>
+              Effect.succeed({ importedThreadCount: 0, importedMessageCount: 0 }),
+          }),
+        ),
+        Layer.provide(Layer.mock(ThreadWorktreeRestore)({})),
+        Layer.provide(
+          Layer.succeed(PlaybookService.PlaybookService, {
+            prepare: ({ playbook }) =>
+              Effect.succeed({
+                prompt: `Read [${playbook}-playbook.md](/state/${playbook}-playbook.md) and follow it. `,
+              }),
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            getProviders: Effect.succeed([
+              {
+                instanceId,
+                slashCommands: [{ name: "implement", description: "Provider implement" }],
+                skills: [],
+                workspaceSnapshots: [
+                  {
+                    cwd: "/repo/wt",
+                    slashCommands: [{ name: "implement", description: "Provider implement" }],
+                    skills: [{ name: "herd-review", description: "Workspace review skill" }],
+                  },
+                ],
+              } as never,
+            ]),
+          }),
+        ),
+        Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
+        Layer.provide(
+          Layer.mock(Orchestrator.OrchestratorV2)({
+            getThreadRecords: () =>
+              Effect.succeed({
+                thread: {
+                  id: threadId,
+                  projectId,
+                  deletedAt: null,
+                  worktreePath: "/repo/wt",
+                  modelSelection: { instanceId, model: "gpt-5-codex" },
+                },
+              } as unknown as OrchestrationV2ThreadProjection),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                dispatched.push(command);
+                return { sequence: dispatched.length, storedEvents: [] } as never;
+              }),
+          }),
+        ),
+        Layer.provide(ServerSettings.layerTest()),
+        Layer.provideMerge(layerReceiptsTest),
+      );
+
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        for (const [index, text] of [
+          "/implement custom",
+          "$implement built-in",
+          "$herd-review custom",
+          "/herd-review built-in",
+        ].entries()) {
+          yield* threads.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`command:shadow:${index}`),
+            threadId,
+            messageId: MessageId.make(`message:shadow:${index}`),
+            text,
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+        }
+      }).pipe(Effect.provide(layerTest));
+
+      expect(dispatched.map((cmd) => (cmd.type === "message.dispatch" ? cmd.text : ""))).toEqual([
+        "/implement custom",
+        "Read [implement-playbook.md](/state/implement-playbook.md) and follow it. built-in",
+        "$herd-review custom",
+        "Read [review-playbook.md](/state/review-playbook.md) and follow it. built-in",
+      ]);
+    }),
 );

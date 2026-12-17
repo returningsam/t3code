@@ -276,6 +276,62 @@ export function listManageableSettings() {
     .toSorted(([left], [right]) => left.localeCompare(right));
 }
 
+/** Keeps pre-playbook `coordinate` and `playbooks` policies valid after `coordinate.enabled` moved. */
+const normalizeLegacyCoordinatePolicy = (
+  settings: Readonly<Record<string, ManagedPolicySetting>>,
+  builtIn: unknown,
+): Readonly<Record<string, ManagedPolicySetting>> => {
+  const next: Record<string, ManagedPolicySetting> = { ...settings };
+  const defaultCoordinatePlaybook = getPath(builtIn, ["playbooks", "coordinate"]);
+  const hasCoordinatePlaybookPath =
+    "playbooks.coordinate" in next ||
+    Object.keys(next).some((key) => key.startsWith("playbooks.coordinate."));
+  const coordinate = next.coordinate;
+  if (
+    coordinate !== undefined &&
+    isRecord(coordinate.value) &&
+    typeof coordinate.value.enabled === "boolean"
+  ) {
+    const { enabled, ...rest } = coordinate.value;
+    const playbooks = next.playbooks;
+    if (playbooks !== undefined && isRecord(playbooks.value)) {
+      const existingCoordinate = playbooks.value.coordinate;
+      if (playbooks.locked === coordinate.locked) {
+        if (!("coordinate" in playbooks.value) && isRecord(defaultCoordinatePlaybook)) {
+          next.playbooks = {
+            ...playbooks,
+            value: { ...playbooks.value, coordinate: { ...defaultCoordinatePlaybook, enabled } },
+          };
+          next.coordinate = { ...coordinate, value: rest };
+        } else if (isRecord(existingCoordinate) && !("enabled" in existingCoordinate)) {
+          next.playbooks = {
+            ...playbooks,
+            value: { ...playbooks.value, coordinate: { ...existingCoordinate, enabled } },
+          };
+          next.coordinate = { ...coordinate, value: rest };
+        }
+      }
+    } else if (playbooks === undefined && !hasCoordinatePlaybookPath) {
+      next["playbooks.coordinate.enabled"] = { value: enabled, locked: coordinate.locked };
+      next.coordinate = { ...coordinate, value: rest };
+    }
+  }
+  const playbooks = next.playbooks;
+  if (
+    playbooks !== undefined &&
+    isRecord(playbooks.value) &&
+    !("coordinate" in playbooks.value) &&
+    !hasCoordinatePlaybookPath &&
+    isRecord(defaultCoordinatePlaybook)
+  ) {
+    next.playbooks = {
+      ...playbooks,
+      value: { ...playbooks.value, coordinate: defaultCoordinatePlaybook },
+    };
+  }
+  return next;
+};
+
 /** Build the overlay for a policy's settings, or describe the first entry this build cannot apply. */
 export function makeManagedSettings(
   settings: Readonly<Record<string, ManagedPolicySetting>>,
@@ -283,9 +339,12 @@ export function makeManagedSettings(
 ):
   | { readonly _tag: "Valid"; readonly settings: ManagedSettings }
   | { readonly _tag: "Invalid"; readonly reason: string } {
+  const builtIn = encodeSettings(DEFAULT_SERVER_SETTINGS);
   const defaults: Entry[] = [];
   const locks: Entry[] = [];
-  for (const [path, setting] of Object.entries(settings)) {
+  for (const [path, setting] of Object.entries(
+    normalizeLegacyCoordinatePolicy(settings, builtIn),
+  )) {
     const segments = path.split(".");
     const [head] = segments;
     if (head === undefined || segments.some((segment) => segment.length === 0)) {
@@ -335,18 +394,15 @@ export function makeManagedSettings(
 
   // Apply every entry to the built-in defaults at once, and read each value back: a typo in a
   // nested key or a value of the wrong type does not survive the round trip.
-  const builtIn = encodeSettings(DEFAULT_SERVER_SETTINGS);
   const all = [...defaults, ...locks];
   // A user's stored null would leave a nested lock building a partial object, so lock the whole
-  // setting instead.
+  // setting instead. Settings that recover from null into a default object are not nullable.
   const insideNullable = all.find((entry) =>
-    entry.segments
-      .slice(0, -1)
-      .some((_, index) =>
-        Exit.isSuccess(
-          decodeSettingsExit(setPath(builtIn, entry.segments.slice(0, index + 1), null)),
-        ),
-      ),
+    entry.segments.slice(0, -1).some((_, index) => {
+      const prefix = entry.segments.slice(0, index + 1);
+      const probe = decodeSettingsExit(setPath(builtIn, prefix, null));
+      return Exit.isSuccess(probe) && getPath(encodeSettings(probe.value), prefix) === null;
+    }),
   );
   if (insideNullable !== undefined) {
     return {

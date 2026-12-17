@@ -329,33 +329,37 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
     }),
   );
 
-  it.effect("reports playbooks and screenshots only while the Labs worktree workflow is on", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "t3-server-environment-playbooks-test-",
-      });
-      yield* Effect.gen(function* () {
-        const settings = yield* ServerSettings.ServerSettingsService;
-        const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
-        const initial = (yield* serverEnvironment.getDescriptor).capabilities;
-        expect(initial.playbooks).toBe(false);
-        expect(initial.screenshots).toBe(false);
+  it.effect(
+    "reports playbooks, screenshots, and coordinate only while the Labs worktree workflow is on",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-server-environment-playbooks-test-",
+        });
+        yield* Effect.gen(function* () {
+          const settings = yield* ServerSettings.ServerSettingsService;
+          const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
+          const initial = (yield* serverEnvironment.getDescriptor).capabilities;
+          expect(initial.playbooks).toBe(false);
+          expect(initial.screenshots).toBe(false);
+          expect(initial.coordinate).toBe(false);
 
-        yield* settings.updateSettings({ worktreeWorkflowEnabled: true });
-        const enabled = (yield* serverEnvironment.getDescriptor).capabilities;
-        expect(enabled.playbooks).toBe(true);
-        expect(enabled.screenshots).toBe(true);
-      }).pipe(
-        Effect.provide(
-          ServerEnvironment.layer.pipe(
-            Layer.provideMerge(ServerSettings.layerTest()),
-            Layer.provide(ServerSecretStore.layer),
-            Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
+          yield* settings.updateSettings({ worktreeWorkflowEnabled: true });
+          const enabled = (yield* serverEnvironment.getDescriptor).capabilities;
+          expect(enabled.playbooks).toBe(true);
+          expect(enabled.screenshots).toBe(true);
+          expect(enabled.coordinate).toBe(true);
+        }).pipe(
+          Effect.provide(
+            ServerEnvironment.layer.pipe(
+              Layer.provideMerge(ServerSettings.layerTest()),
+              Layer.provide(ServerSecretStore.layer),
+              Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
+            ),
           ),
-        ),
-      );
-    }),
+        );
+      }),
   );
 
   it.effect("reports agent activity publishing from the current secret state", () =>

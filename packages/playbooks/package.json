@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./coordinateSettings": {
+      "types": "./src/coordinateSettings.ts",
+      "import": "./src/coordinateSettings.ts"
+    },
     "./prompt": {
       "types": "./src/prompt.ts",
       "import": "./src/prompt.ts"

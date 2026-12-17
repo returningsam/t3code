@@ -176,60 +176,6 @@ it.effect("does not start anything while linked environments is off", () =>
   }),
 );
 
-it.effect(
-  "rejects routingRole on a linked environment without model, allows explicit model, and rejects on continue",
-  () =>
-    Effect.gen(function* () {
-      const there = peer({
-        t3_project_list: [
-          { projects: [{ id: "p-app", workspaceRoot: "/work/app" }], nextCursor: null },
-        ],
-        t3_thread_launch: [{ threadId: "thread-1", runId: "turn-1" }],
-      });
-      const [withoutModel, onContinue, withModel] = yield* Effect.provide(
-        Effect.flatMap(WorkflowAgentLinks.make, (links) =>
-          Effect.all([
-            links
-              .start(
-                { ...input, routingRole: "implementer-high" },
-                "env-b",
-                "workflow:k",
-                EnvironmentId.make("env-a"),
-              )
-              .pipe(Effect.flip),
-            links
-              .start(
-                { ...input, thread: "thread-1", routingRole: "implementer-high" },
-                "env-b",
-                "workflow:c",
-                EnvironmentId.make("env-a"),
-              )
-              .pipe(Effect.flip),
-            links.start(
-              {
-                ...input,
-                routingRole: "implementer-high",
-                model: { instanceId: "codex", model: "gpt-5.4" },
-              },
-              "env-b",
-              "workflow:m",
-              EnvironmentId.make("env-a"),
-            ),
-          ]),
-        ),
-        there.layer,
-      );
-      assert.match(withoutModel.reason, /routingRole/);
-      assert.match(withoutModel.reason, /model/);
-      assert.include(onContinue.reason, "A continued `thread` keeps how it started");
-      assert.deepStrictEqual(withModel, {
-        threadId: "thread-1",
-        turnId: "turn-1",
-        environment: "env-b",
-      });
-    }),
-);
-
 it.effect("waits in pieces, rides out a dropped route, and returns the output and reply", () =>
   Effect.gen(function* () {
     const there = peer({

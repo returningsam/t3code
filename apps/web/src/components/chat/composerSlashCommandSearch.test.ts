@@ -28,13 +28,6 @@ const ITEMS: ReadonlyArray<SlashSearchItem> = [
     description: "Start a fresh session",
   },
   {
-    id: "slash:coordinate",
-    type: "slash-command",
-    command: "coordinate",
-    label: "/coordinate",
-    description: "Plan and coordinate pull requests across multiple threads",
-  },
-  {
     id: "playbook:implement",
     type: "playbook",
     playbook: "implement",
@@ -54,6 +47,13 @@ const ITEMS: ReadonlyArray<SlashSearchItem> = [
     playbook: "screenshots",
     label: `/${PLAYBOOKS.screenshots.command}`,
     description: "Capture, diff, and attach pull request screenshots",
+  },
+  {
+    id: "playbook:coordinate",
+    type: "playbook",
+    playbook: "coordinate",
+    label: `/${PLAYBOOKS.coordinate.command}`,
+    description: "Plan and coordinate pull requests across multiple threads",
   },
 ];
 
@@ -76,20 +76,22 @@ describe("composerSlashCommandSearch", () => {
     expect(searchSlashCommandItems(ITEMS, "screen").map((item) => item.id)).toEqual([
       "playbook:screenshots",
     ]);
+    expect(PLAYBOOKS.coordinate.command).toBe("coordinate");
+    expect(
+      searchSlashCommandItems(ITEMS, PLAYBOOKS.coordinate.command).map((item) => item.id),
+    ).toEqual(["playbook:coordinate"]);
+    expect(searchSlashCommandItems(ITEMS, "coord").map((item) => item.id)).toEqual([
+      "playbook:coordinate",
+    ]);
   });
 
-  it("keeps playbooks available mid-prompt and limits /coordinate to the prompt start", () => {
+  it("keeps playbooks available mid-prompt", () => {
     expect(slashCommandItemsForPromptPosition(ITEMS, false).map((item) => item.id)).toEqual([
       "slash:model",
       "playbook:implement",
       "playbook:review",
       "playbook:screenshots",
-    ]);
-    expect(slashCommandItemsForPromptPosition(ITEMS, true).map((item) => item.id)).toContain(
-      "slash:coordinate",
-    );
-    expect(searchSlashCommandItems(ITEMS, "coord").map((item) => item.id)).toEqual([
-      "slash:coordinate",
+      "playbook:coordinate",
     ]);
   });
 });

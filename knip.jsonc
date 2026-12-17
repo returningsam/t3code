@@ -196,9 +196,5 @@
       "entry": ["graphql.config.ts", "scripts/measure-pr-preview.ts"],
       "ignoreIssues": { "**/*.graphql.ts": ["exports", "types", "namespaceMembers"] },
     },
-    "packages/t3-workflows": {
-      "includeEntryExports": true,
-      "entry": ["workflows/*.ts"],
-    },
   },
 }

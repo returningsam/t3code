@@ -4858,7 +4858,6 @@ it.effect("ACP session RPCs list a thread missing its history and repair it on i
 
 const workflowTags = [
   WS_METHODS.workflowsGet,
-  WS_METHODS.workflowsStart,
   WS_METHODS.workflowsAnswer,
   WS_METHODS.workflowsResume,
   WS_METHODS.workflowsCancel,
@@ -4937,13 +4936,6 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
               questions: [],
             })
           : Effect.fail(new Workflows.WorkflowRunNotFoundError({ runId })),
-      start: (workflow, input, options) =>
-        workflow === "missing"
-          ? Effect.fail(new Workflows.WorkflowNotRegisteredError({ workflow }))
-          : Effect.sync(() => {
-              calls.push({ start: workflow, input, idempotencyKey: options.idempotencyKey });
-              return { runId: "started-run-1" };
-            }),
       answer: (runId, name, value, answeredBy) =>
         Effect.sync(() => calls.push({ answer: [runId, name], value, answeredBy })),
       resume: (runId) => Effect.sync(() => calls.push({ resume: runId })),
@@ -5080,11 +5072,6 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
 
     assert.equal((yield* client[WS_METHODS.workflowsGet]({ runId: "run-1" })).run.runId, "run-1");
     const refused = yield* Effect.all([
-      client[WS_METHODS.workflowsStart]({
-        workflow: "coordinate",
-        input: { project: "p-1", request: "fix #1" },
-        idempotencyKey: "k-1",
-      }).pipe(Effect.flip),
       client[WS_METHODS.workflowsAnswer]({ runId: "run-1", name: "approve", choice: "yes" }).pipe(
         Effect.flip,
       ),
@@ -5093,49 +5080,9 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
     ]);
     assert.deepEqual(
       refused.map((error) => error._tag),
-      Array.from({ length: 4 }, () => "EnvironmentAuthorizationError"),
+      Array.from({ length: 3 }, () => "EnvironmentAuthorizationError"),
     );
     assert.deepEqual(calls, []);
-  }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
-);
-
-it.effect("workflows.start starts a run with default empty input and maps workflow errors", () =>
-  Effect.gen(function* () {
-    const calls: Array<unknown> = [];
-    const client = yield* makeWorkflowClient(
-      [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
-      calls,
-    );
-
-    const started = yield* client[WS_METHODS.workflowsStart]({
-      workflow: "coordinate",
-      input: { project: "p-1", request: "fix #12" },
-      idempotencyKey: "coord-1",
-    });
-    assert.deepEqual(started, { runId: "started-run-1" });
-
-    yield* client[WS_METHODS.workflowsStart]({
-      workflow: "coordinate",
-      idempotencyKey: "coord-2",
-    });
-
-    assert.deepEqual(calls, [
-      {
-        start: "coordinate",
-        input: { project: "p-1", request: "fix #12" },
-        idempotencyKey: "coord-1",
-      },
-      { start: "coordinate", input: {}, idempotencyKey: "coord-2" },
-    ]);
-
-    const missing = yield* client[WS_METHODS.workflowsStart]({
-      workflow: "missing",
-      idempotencyKey: "coord-3",
-    }).pipe(Effect.flip);
-    assert.equal(missing._tag, "WorkflowRequestError");
-    if (missing._tag === "WorkflowRequestError") {
-      assert.include(missing.message, "missing");
-    }
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );
 

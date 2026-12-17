@@ -75,3 +75,16 @@ Screenshots needs **Settings → Labs → Worktree workflow tools** turned on. I
 - **Offer `/screenshots`** adds it to the composer menus. It is on by default.
 - **Prune screenshot cache** removes expired temporary runs and cached before sets no open pull request uses after the configured number of days (3 days by default). Turn it off to keep all cached folders.
 - **Playbook** holds the instructions Screenshots follows. Your edited copy is saved in the machine's T3 Code settings, never in the repository. Reset it to go back to the built-in text.
+
+## Coordinate pull requests
+
+Coordinate is a skill built into T3 Code, offered as `/coordinate` and `$coordinate`. It turns issues, lists of changes, or a goal into a plan of pull requests in the current chat thread, waits for your approval, launches each pull request in its own worktree thread with the Implement playbook, handles questions and fix rounds, and follows pull requests until merge. Its ledger and decisions log live in `<container>/.coordinator/`, outside the repository.
+
+Pick `/coordinate` from the `/` menu or `$coordinate` from the `$` menu in the composer. It adds a line that links the playbook. Describe the issues or changes after it, then send.
+
+Coordinate needs **Settings → Labs → Worktree workflow tools** turned on (it does not need the separate Workflows switch). Its settings sit under that switch, right after Screenshots:
+
+- **Offer `/coordinate`** adds it to the composer menus. It is on by default.
+- **Default concurrency** sets how many pull request threads run at once (3 by default).
+- **Max automatic fix rounds** sets how many automatic fix rounds Coordinate sends a pull request thread before asking you (2 by default; 0 asks before the first round).
+- **Playbook** holds the instructions Coordinate follows, with the concurrency limit, fix-round limit, and prepared links to the enabled Implement and Screenshots playbooks added at the end. Your edited copy is saved in the machine's T3 Code settings, never in the repository. Reset it to go back to the built-in text.
