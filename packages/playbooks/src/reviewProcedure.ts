@@ -75,12 +75,15 @@ Route each reviewer by its slot using \`delegate_task\` with \`role: "review"\`,
 - Automatic slot for 2 reviewers without risk flags. Pass \`routingRole: "reviewer-core"\` and
   no \`target\`.
 - Automatic slot for 3 or more reviewers, or any risk-flag review with 2 or more reviewers. Let
-  the router mix top-tier model families. Number these lenses from slot 0 in lens order, skipping
-  any conventions lens, and call \`delegate_task\` with no \`target\`, \`routingRole:
-  "reviewer-risk"\` for a risk-flag lens or \`routingRole: "reviewer-core"\` for a correctness,
-  regressions, or subsystem lens, and \`mixedReview: { slot: <n>, implementerFamily:
+  the router mix top-tier model families. Number the lenses from slot 0 in lens order, counting
+  pinned lenses but not the conventions lens, so lens 1 is slot 0 and lens 2 is slot 1 even when
+  one of them is pinned. A pinned lens that falls back to automatic routing uses its own slot.
+  Call \`delegate_task\` with no \`target\`, \`routingRole: "reviewer-risk"\` for a risk-flag lens
+  (in a 2-reviewer risk-flag run, the regressions lens) or \`routingRole: "reviewer-core"\` for a
+  correctness, regressions, or subsystem lens, and \`mixedReview: { slot: <n>, implementerFamily:
   <family> }\`. \`implementerFamily\` is the implementer's model family (\`anthropic\`,
-  \`gemini\`, or \`openai\`); omit it for an external PR so the router uses your own family. The
+  \`gemini\`, or \`openai\`). Omit it when the family is unknown or not one of those, including
+  an external PR or a branch with no known implementer, so the router uses your own family. The
   router picks the family for each slot (slot 0 a different family from the implementer's, slot 1
   the implementer's family, slot 2 a third family, then the highest headroom), sets top-tier
   effort, and applies the usage floors and tie-breaks. It stays on one family's top tier when no
@@ -138,8 +141,8 @@ export const REVIEW_OUTCOME_LOGGING = `Pass \`type: "review"\`, \`repo\` (\`wt.n
 otherwise the container or repository folder basename), \`target\` (PR URL, \`#N\`, or branch
 name), \`diff_lines\` (insertions plus deletions of the reviewed diff recorded before applying
 any fixes), \`implementer_family\` when known (for example \`anthropic\`, \`gemini\`, or \`openai\`),
-\`reviewer_count\`, \`mixed\` (the \`routing.mixed\` value the \`mixedReview\` slots reported, and
-\`false\` for runs without \`mixedReview\` slots), \`total_confirmed\` (deduplicated
+\`reviewer_count\`, \`mixed\` (\`true\` when the recorded reviewer \`family\` values include two or
+more distinct families, \`false\` otherwise), \`total_confirmed\` (deduplicated
 count of confirmed \`blocking\` plus \`worth_fixing\` findings across all reviewers in the run),
 and \`reviewers\` entries with:
 

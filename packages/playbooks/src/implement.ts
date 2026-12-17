@@ -222,7 +222,8 @@ Run the same review procedure as \`/herd-review\` below on this worktree, with:
 
 - \`<path>\` set to the worktree path and the exact diff command \`git diff origin/<base>...HEAD\`;
 - the restatement, the issue URL if there is one, and the implementer's model family as
-  \`implementerFamily\` on every \`mixedReview\` slot;
+  \`implementerFamily\` on every \`mixedReview\` slot (omitted when it isn't \`anthropic\`,
+  \`gemini\`, or \`openai\`);
 - auto-apply enabled: because this is an \`/implement\` run, **apply all confirmed blocking and
   worth-fixing findings without asking**, skipping any interactive triage prompt or Open Artifact
   workbook (in a coordinated run, still ask the coordinator about any finding on the "Ask instead
