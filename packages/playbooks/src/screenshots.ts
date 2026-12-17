@@ -44,7 +44,7 @@ that arrives during a capture waits until the current one has replied.
 Before starting a request, list this thread's queued messages with \`t3_queue\`
 (\`action: "list"\`), and \`read\` any whose start the list doesn't show. A queued request may show
 in its expanded form, a link to this playbook followed by the PR URL. When a later queued request
-names the same PR URL, skip the current one: reply with its PR URL and one line saying a newer
+names the same PR URL, skip the current one. Reply with its PR URL and one line saying a newer
 request replaces it. The newer one captures the pull request's head as it is when that capture
 starts.
 
@@ -60,6 +60,12 @@ Run git as \`git -C <main>\` and the \`t3 screenshots\` commands from \`<main>\`
 \`<owner>/<repo>\` from \`git -C <main> remote get-url origin\` and pass \`-R <owner>/<repo>\` to every
 \`gh\` command so a fork never resolves against its upstream.
 
+Make every fresh folder in \`<cache>/tmp/\` this way, so no run picks up an older run's files:
+
+\`\`\`bash
+mkdir -p <cache>/tmp && mktemp -d <cache>/tmp/run.XXXXXX
+\`\`\`
+
 Other runs find this thread by its title, which must start with \`Screenshot generator: <name>\`.
 \`<name>\` is \`git config -f <container>/.wt wt.name\` when a legacy \`.wt\` file exists, otherwise
 \`basename <container>\`. If the title is anything else, rename the thread with \`t3_thread_update\`
@@ -70,10 +76,12 @@ Stay in this thread between requests. When another session asks you to free memo
 
 ## 2. Set up on first run
 
-Run \`t3 screenshots setup\`. It moves caches the retired wt screenshots skill left in
-\`<container>/.wt-shots/\` or \`~/.cache/wt-shots/<name>/\` into \`<container>/.t3-shots/\`
-(\`<cache>\` below), with wt's runner scripts in \`<cache>/wt-runner/\`, and prints whether
-\`<container>/t3.json\` has a \`screenshots\` block. Screenshots need the container layout: \`<main>\`
+Run \`t3 screenshots setup\` before the first request in this thread. It moves caches the retired
+wt screenshots skill left in \`<container>/.wt-shots/\` or \`~/.cache/wt-shots/<name>/\` into
+\`<container>/.t3-shots/\` (\`<cache>\` below), with wt's runner scripts in \`<cache>/wt-runner/\`,
+and prints whether \`<container>/t3.json\` has a \`screenshots\` block. When it says wt dev
+servers still run, leave them alone (never run wt's \`down.sh\`, which kills by port), pick
+other ports, and mention them in the reply. Screenshots need the container layout: \`<main>\`
 named \`main\` inside a container folder that isn't itself in a Git work tree. Without it, reply
 saying so and stop.
 
@@ -90,10 +98,13 @@ Without a \`screenshots\` block, work one out and write it yourself rather than 
   \`lsof -nP -iTCP -sTCP:LISTEN\`), set through \`env\` or the command's own flags. An env manager
   can override variables set before it. \`mise exec\` did, which broke an API proxy until the ports
   went inside it: \`mise exec -- env PORT=3741 <cmd>\`.
-- **Readiness.** \`readyPattern\` is the line the server prints once it is ready. When it prints a
-  line after each rebuild (Angular's \`bundle generation complete\`, for example), set
-  \`rebuildPattern\` to it and \`watchPaths\` to the folders it builds, since a capture that starts
-  during a rebuild can crash or catch the old build.
+- **Readiness.** \`readyPattern\` is a regular expression for the line the server prints once it
+  is ready. When it prints a line after each rebuild (Angular's \`bundle generation complete\`, for
+  example), set \`rebuildPattern\` to match it and \`watchPaths\` to the folders it builds, from
+  the repository root, since a capture that starts during a rebuild can crash or catch the old
+  build. Without \`rebuildPattern\` the runner waits 2 seconds after a commit change. Set
+  \`restartOnCommit\` on a server that doesn't rebuild when files change, such as a production
+  preview, so it restarts on every commit instead.
 - **More servers.** Put any other server the app needs, such as an API it proxies to, in
   \`servers\`.
 - **Screens.** List the app's main screens, each with a stable \`name\`. Screens only one request
@@ -134,16 +145,22 @@ replaces only the \`screenshots\` key of \`<container>/t3.json\`. For example:
 }
 \`\`\`
 
-Other keys: \`readyUrl\`, \`captureCommand\`, \`chromeExecutable\`, and \`worktreeName\`. Screens also
+Other keys: \`readyUrl\`, \`restartOnCommit\`, \`captureCommand\`, \`chromeExecutable\`, and
+\`worktreeName\`. Screens also
 take \`dpr\`, \`colorScheme\`, \`reducedMotion\`, \`fullPage\`, \`waitForSelector\`, \`settleMs\`,
 \`capMs\`, \`maskSelectors\`, \`query\`, \`localStorage\`, and \`steps\`. Servers take \`readyPattern\`,
-\`readyUrl\`, \`rebuildPattern\`, and \`watchPaths\` too. When a later capture prints keys it
+\`readyUrl\`, \`rebuildPattern\`, \`watchPaths\`, and \`restartOnCommit\` too. When a later capture prints keys it
 ignored, fix the block and run setup again.
 
 ## 3. Read the request
 
 Check \`gh --version\`. Uploading needs \`gh\` 2.99.0 or later. With an older \`gh\`, reply that it
 needs upgrading and stop.
+
+The pull request must be in \`<owner>/<repo>\`. When a request gives only a number, get the URL
+with \`gh pr view <n> -R <owner>/<repo> --json url -q .url\`. When a request names a pull request in
+any other repository, reply saying so and stop. This thread captures and edits only its own
+repository's pull requests.
 
 Work out both SHAs with commands, never from memory or from the request:
 
@@ -175,8 +192,9 @@ SHA folders.
 Run one \`t3 screenshots capture\` per pass: the after state, the before state unless the cache has
 it (see Cache), and a noise baseline for each screen new to the cache. Each call reuses the runner
 worktree (\`<container>/worktrees/shots-runner\`) or creates it detached, refuses to run if it has
-local changes, and detaches it on the SHA. When a lockfile changed it reinstalls and restarts the
-servers. Otherwise it keeps them running and waits for their next rebuild. It holds the heavy lock
+local changes, and detaches it on the SHA. When a lockfile or a server's config changed, it
+reinstalls if needed and restarts the servers. Otherwise it keeps them running and, after a commit
+change, waits for a new \`rebuildPattern\` line (or 2 seconds without one). It holds the heavy lock
 only for the pass and checks that the runner's \`HEAD\` didn't move.
 
 \`\`\`bash
@@ -299,8 +317,7 @@ to see, so \`rows.md\` matches the table.
 
 ## 7. Attach
 
-Attach without asking. The request is the go-ahead, as it was for wt. A check-only request skips
-this step.
+Attach without asking, since the request is the go-ahead. A check-only request skips this step.
 
 When a request leaves no rows, add no Screenshots section. If the body already has a
 \`### Screenshots\` section from an earlier request, write the body without it to
@@ -371,8 +388,9 @@ The first line is the pull request's full URL. Then, leaving out every line with
 
 ## Stops
 
-- The runner worktree has local changes, or its \`HEAD\` moved during a capture: stop and reply with
-  what you found. Don't clean it up yourself.
-- The servers don't build, or a capture fails twice in a row: reply with the actual output.
-- \`gh\` is older than 2.99.0: reply that it needs upgrading.
+- When the runner worktree has local changes, or its \`HEAD\` moved during a capture, stop and
+  reply with what you found. Don't clean it up yourself.
+- When the servers don't build, or a capture fails twice in a row, reply with the actual output.
+- When \`gh\` is older than 2.99.0, reply that it needs upgrading.
+- When a request names a pull request outside \`<owner>/<repo>\`, reply saying so.
 `;

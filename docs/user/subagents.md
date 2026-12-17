@@ -68,7 +68,9 @@ Review needs **Settings → Labs → Worktree workflow tools** turned on. Its se
 
 Screenshots is a skill built into T3 Code, offered as `/screenshots` and `$screenshots`. The thread it runs in becomes the repository's screenshot generator, titled `Screenshot generator: <repo>`, and other threads send it requests as `/screenshots <pull request URL>`. For each request it captures before and after screenshots on a detached `shots-runner` worktree using `t3 screenshots`, diffs the pairs into contact sheets, and adds a `### Screenshots` table to the pull request body without asking. A request ending in `check-only` gets the capture and diff but leaves the pull request alone.
 
-On its first run it works out the dev server commands, ports, and screens and writes them to `<container>/t3.json`, outside the repository and never in committed files. It also moves screenshot caches left by the older wt tool into `<container>/.t3-shots/`.
+On its first run it works out the dev server commands, ports, and screens and writes them to `<container>/t3.json`, outside the repository and never in committed files. It also moves screenshot caches from older `.wt-shots` folders into `<container>/.t3-shots/`. To move them yourself, run `t3 screenshots setup` from the repository.
+
+Its dev servers keep running between captures and restart only when a lockfile or their settings change, so they need to rebuild when files change. For a server that doesn't, such as a production preview, set `restartOnCommit` in its settings.
 
 Pick `/screenshots` from the `/` menu or `$screenshots` from the `$` menu in the composer. It adds a line that links the playbook. Name the pull request and the screens or states to capture, then send.
 

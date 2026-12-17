@@ -68,8 +68,8 @@ interface RunnerServerRecord {
   readonly url: string;
   readonly worktreePath: string;
   readonly startedAt: string;
-  /** Null in records written before servers were restarted on a changed command. */
-  readonly command: string | null;
+  /** Hash of the spec the server started from; null in records from before it was kept. */
+  readonly fingerprint: string | null;
 }
 
 /** `devCommand` or one entry of `servers`, resolved against the runner worktree. */
@@ -83,6 +83,7 @@ interface RunnerServerSpec {
   readonly readyUrl: string | undefined;
   readonly rebuildPattern: string | undefined;
   readonly watchPaths: ReadonlyArray<string> | undefined;
+  readonly restartOnCommit: boolean;
   readonly recordPath: string;
   readonly logPath: string;
 }
@@ -365,7 +366,7 @@ function readServerRecord(filePath: string): RunnerServerRecord | null {
       url: parsed.url,
       worktreePath: parsed.worktreePath,
       startedAt: parsed.startedAt,
-      command: typeof parsed.command === "string" ? parsed.command : null,
+      fingerprint: typeof parsed.fingerprint === "string" ? parsed.fingerprint : null,
     };
   } catch {
     return null;
@@ -480,21 +481,8 @@ function resolveServerSpecs(
   worktreePath: string,
   runnerDir: string,
 ): ReadonlyArray<RunnerServerSpec> {
-  const specs: Array<RunnerServerSpec> = [
-    {
-      label: "devCommand",
-      command: config.devCommand,
-      cwd: worktreePath,
-      env: config.env ?? {},
-      url: config.url,
-      readyPattern: config.readyPattern,
-      readyUrl: config.readyUrl,
-      rebuildPattern: config.rebuildPattern,
-      watchPaths: config.watchPaths,
-      recordPath: NodePath.join(runnerDir, "server.json"),
-      logPath: NodePath.join(runnerDir, "server.log"),
-    },
-  ];
+  // Extra servers start first, since the app's readiness check may go through them.
+  const specs: Array<RunnerServerSpec> = [];
   const seen = new Set<string>();
   for (const server of config.servers ?? []) {
     if (seen.has(server.name)) {
@@ -518,11 +506,61 @@ function resolveServerSpecs(
       readyUrl: server.readyUrl,
       rebuildPattern: server.rebuildPattern,
       watchPaths: server.watchPaths,
+      restartOnCommit: server.restartOnCommit ?? false,
       recordPath: NodePath.join(runnerDir, `server-${server.name}.json`),
       logPath: NodePath.join(runnerDir, `server-${server.name}.log`),
     });
   }
+  specs.push({
+    label: "devCommand",
+    command: config.devCommand,
+    cwd: worktreePath,
+    env: config.env ?? {},
+    url: config.url,
+    readyPattern: config.readyPattern,
+    readyUrl: config.readyUrl,
+    rebuildPattern: config.rebuildPattern,
+    watchPaths: config.watchPaths,
+    restartOnCommit: config.restartOnCommit ?? false,
+    recordPath: NodePath.join(runnerDir, "server.json"),
+    logPath: NodePath.join(runnerDir, "server.log"),
+  });
   return specs;
+}
+
+function serverFingerprint(spec: RunnerServerSpec): string {
+  return NodeCrypto.createHash("sha256")
+    .update(
+      JSON.stringify([
+        spec.command,
+        spec.cwd,
+        Object.entries(spec.env).toSorted(([left], [right]) => left.localeCompare(right)),
+        spec.url,
+        spec.readyUrl ?? null,
+        spec.readyPattern ?? null,
+      ]),
+    )
+    .digest("hex");
+}
+
+/** Stops recorded servers the config no longer lists, so a renamed one can't hold its port. */
+async function stopUnlistedRunnerServers(
+  runnerDir: string,
+  specs: ReadonlyArray<RunnerServerSpec>,
+  platform: NodeJS.Platform,
+): Promise<void> {
+  let names: ReadonlyArray<string>;
+  try {
+    names = NodeFS.readdirSync(runnerDir);
+  } catch {
+    return;
+  }
+  const listed = new Set(specs.map((spec) => NodePath.basename(spec.recordPath)));
+  for (const name of names) {
+    if (SERVER_RECORD_FILE.test(name) && !listed.has(name)) {
+      await stopRunnerServer(NodePath.join(runnerDir, name), platform);
+    }
+  }
 }
 
 function readLogSize(logPath: string): number {
@@ -682,7 +720,7 @@ async function isHttpEndpointInUse(url: string): Promise<boolean> {
   }
 }
 
-/** The recorded server for `spec`, if it is alive and was started for this worktree and command. */
+/** The recorded server for `spec`, if it is alive and was started from this worktree and spec. */
 function findReusableServer(
   spec: RunnerServerSpec,
   worktreePath: string,
@@ -691,7 +729,7 @@ function findReusableServer(
   const existing = readServerRecord(spec.recordPath);
   if (
     existing !== null &&
-    existing.command === spec.command &&
+    existing.fingerprint === serverFingerprint(spec) &&
     NodePath.resolve(existing.worktreePath) === NodePath.resolve(worktreePath) &&
     matchesRecordedServerProcess(existing, platform).matches
   ) {
@@ -754,7 +792,7 @@ async function startDevServer(input: {
     url: spec.url ?? spec.readyUrl ?? "",
     worktreePath: input.worktreePath,
     startedAt: new Date().toISOString(),
-    command: spec.command,
+    fingerprint: serverFingerprint(spec),
   });
 
   try {
@@ -947,6 +985,9 @@ function describeMigrations(
   migrations: ReadonlyArray<ScreenshotsCacheMigration>,
 ): ReadonlyArray<string> {
   return migrations.map((migration) => {
+    if (migration.livePids.length > 0) {
+      return `left ${migration.from} in place: its wt dev servers still run (pid ${migration.livePids.join(", ")})`;
+    }
     const kept =
       migration.kept.length > 0
         ? `; left ${migration.kept.join(", ")} in place because ${migration.to} already has them`
@@ -1125,17 +1166,19 @@ export const runScreenshotsCapture = Effect.fn("screenshots.runner.capture")(fun
         "Refusing to read t3.json inside a Git work tree. Place screenshot configuration in <container>/t3.json outside the repository.",
     });
   }
-  const migrations = yield* Effect.try({
-    try: () => migrateCachesForRepo(repo, env),
-    catch: toRunnerError,
-  });
-  for (const line of describeMigrations(migrations)) options.onLine?.(line);
   if (repo.config === null) {
     return yield* new ScreenshotsRunnerError({
       detail:
         repo.configPath !== null
           ? `No valid "screenshots" configuration found in ${repo.configPath}. Write one with t3 screenshots setup <file>.`
           : 'No container t3.json with a "screenshots" configuration is available for this repository.',
+    });
+  }
+  // A dropped step list or server would capture the wrong state or miss a server without failing.
+  const blockingKeys = repo.ignoredKeys.filter((key) => /(^|\.)(steps|servers)\b/.test(key));
+  if (blockingKeys.length > 0) {
+    return yield* new ScreenshotsRunnerError({
+      detail: `${repo.configPath ?? "t3.json"} has screenshots keys that are unknown or have the wrong type: ${blockingKeys.join(", ")}. Fix the block and run t3 screenshots setup <file>.`,
     });
   }
   if (repo.ignoredKeys.length > 0) {
@@ -1188,15 +1231,17 @@ export const runScreenshotsCapture = Effect.fn("screenshots.runner.capture")(fun
         requireGitSync(worktreePath, ["switch", "-q", "--detach", targetSha], env, platform);
       }
 
-      // Like wt: only changed dependencies restart the servers. Source changes rebuild in place.
+      // Only changed dependencies restart the servers. Source changes rebuild in place.
       const depsHash =
         config.installCommand !== undefined
           ? computeLockfilesFingerprint(worktreePath, lockfiles)
           : null;
       const needsInstall =
         depsHash !== null && (created || lockfilesChanged || readDepsHash(runnerDir) !== depsHash);
-      if (lockfilesChanged || needsInstall) {
+      if (created || lockfilesChanged || needsInstall) {
         await stopAllRunnerServers(runnerDir, platform);
+      } else {
+        await stopUnlistedRunnerServers(runnerDir, servers, platform);
       }
       if (needsInstall && config.installCommand !== undefined && depsHash !== null) {
         await runInstallCommand({
@@ -1212,6 +1257,9 @@ export const runScreenshotsCapture = Effect.fn("screenshots.runner.capture")(fun
       }
 
       for (const spec of servers) {
+        if (headChanged && spec.restartOnCommit) {
+          await stopRunnerServer(spec.recordPath, platform);
+        }
         const running = findReusableServer(spec, worktreePath, platform);
         if (running === null) {
           await startDevServer({ spec, worktreePath, targetSha, timeoutMs, env, platform });

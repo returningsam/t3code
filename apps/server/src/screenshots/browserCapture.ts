@@ -82,6 +82,10 @@ function buildScreenUrl(
   query: Readonly<Record<string, string>>,
 ): string {
   const url = new URL(target, baseUrl);
+  // Screens and steps come from request notes, so they may only open pages of the app under test.
+  if (url.origin !== new URL(baseUrl).origin) {
+    throw new Error(`Refusing to open ${url.href}: screens and steps stay on ${baseUrl}.`);
+  }
   for (const [key, value] of Object.entries(query)) {
     url.searchParams.set(key, value);
   }

@@ -391,11 +391,11 @@ Find via \`t3_thread_search\` (skipping archived; retry once if none). To start 
 settings provides the Screenshots playbook prompt (if off, tell the user and do not launch), then
 call \`t3_thread_launch\` with that title, no \`workspaceStrategy\`, \`modelSelection\` for \`shots\`, and
 the Screenshots playbook prompt (or \`/screenshots\`, which expands to the latest prepared copy when
-enabled) followed by the first request. The generator attaches its table to the PR without
-asking. Send requests with
-\`t3_thread_send\` (\`mode: "queue"\`), wait with \`t3_thread_wait\` (if it times out with \`next\`, follow
-it and end the turn), and read replies with \`t3_thread_read\`. When idle, ask it to stop its dev
-servers (\`t3 screenshots down\`) and keep the thread open until the user stops it.
+enabled) followed by the first request. The generator attaches its table to the PR without asking.
+Send requests with \`t3_thread_send\` (\`mode: "queue"\`), wait with \`t3_thread_wait\` (if it times
+out with \`next\`, follow it and end the turn), and read replies with \`t3_thread_read\`. When
+idle, ask it to stop its dev servers (\`t3 screenshots down\`) and keep the thread open until the
+user stops it.
 
 On \`P3 screenshots: <path>\` (default \`.shots-request/request.md\` in the worktree), handle PR opened
 first if unrecorded. Forward contents to the generator, mark \`Shots\` \`sent\`, run the ready check,

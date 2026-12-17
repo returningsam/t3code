@@ -417,6 +417,23 @@ describe("screenshots runner lifecycle and per-pass heavy queue locking", () => 
         ).toContain("REBUILT:v2");
         expect(NodeFS.readFileSync(repo.installLog, "utf8").trim().split(/\r?\n/)).toHaveLength(2);
 
+        // A changed server spec (here its env) restarts it even without a lockfile change.
+        const configPath = NodePath.join(repo.container, "t3.json");
+        const file = JSON.parse(NodeFS.readFileSync(configPath, "utf8"));
+        file.screenshots.env.SHOTS_MARKER = "1";
+        NodeFS.writeFileSync(configPath, JSON.stringify(file));
+        yield* runScreenshotsCapture({
+          sha: repo.sha3,
+          outDir: out2,
+          stateDir: repo.stateDir,
+          cwd: repo.mainDir,
+          env: cleanEnv,
+          lockPath,
+          holderPath,
+          capturePassOverride: async () => [],
+        });
+        expect(readRecordedPid(repo.container, "server.json")).not.toBe(devPid);
+
         // Verify HEAD-moved-during-capture check fails cleanly.
         const movedError = yield* runScreenshotsCapture({
           sha: repo.sha2,
@@ -481,8 +498,11 @@ describe("screenshots setup", () => {
         NodeFS.mkdirSync(NodePath.dirname(filePath), { recursive: true });
         NodeFS.writeFileSync(filePath, contents);
       };
+      writeFile(NodePath.join(container, ".wt"), "[wt]\n\tname = shop\n");
       writeFile(NodePath.join(container, ".wt-shots", "abc1234", "home.png"), "container");
       writeFile(NodePath.join(container, ".wt-shots", "runner", "up.sh"), "#!/bin/sh\n");
+      writeFile(NodePath.join(container, ".wt-shots", "tmp", "run.wt", "a.png"), "wt run");
+      writeFile(NodePath.join(container, ".t3-shots", "tmp", "run.t3", "a.png"), "t3 run");
       const wtShotsDir = makeTempDir("t3-shots-wt-home-");
       writeFile(NodePath.join(wtShotsDir, "shop", "def5678", "home.png"), "home");
       writeFile(NodePath.join(wtShotsDir, "shop", "abc1234", "home.png"), "home duplicate");
@@ -497,9 +517,20 @@ describe("screenshots setup", () => {
       );
       expect(NodeFS.existsSync(NodePath.join(cache, "wt-runner", "up.sh"))).toBe(true);
       expect(NodeFS.existsSync(NodePath.join(cache, "def5678", "home.png"))).toBe(true);
+      expect(NodeFS.readdirSync(NodePath.join(cache, "tmp")).toSorted()).toEqual([
+        "run.t3",
+        "run.wt",
+      ]);
       expect(NodeFS.existsSync(NodePath.join(container, ".wt-shots"))).toBe(false);
       // The home cache's copy of abc1234 collides, so it stays where it was.
       expect(NodeFS.readdirSync(NodePath.join(wtShotsDir, "shop"))).toEqual(["abc1234"]);
+
+      // A wt runner whose dev server still runs may be mid-capture, so its folder stays put.
+      writeFile(NodePath.join(container, ".wt-shots", "runner", "web.pid"), `${process.pid}\n`);
+      writeFile(NodePath.join(container, ".wt-shots", "fed4321", "home.png"), "live");
+      const live = yield* runScreenshotsSetup({ stateDir, cwd: mainDir, env });
+      expect(live.lines.some((line) => line.includes("still run"))).toBe(true);
+      expect(NodeFS.existsSync(NodePath.join(container, ".wt-shots", "fed4321"))).toBe(true);
 
       const badFile = NodePath.join(root, "bad.json");
       NodeFS.writeFileSync(

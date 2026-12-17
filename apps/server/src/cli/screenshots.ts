@@ -96,11 +96,12 @@ export const executeScreenshotsCapture = Effect.fn("cli.screenshots.capture")(fu
     holderPath: options.holderPath,
     capturePassOverride: options.capturePassOverride,
     onLine: (line) => lines.push(line),
-  }).pipe(Effect.mapError(toCliError));
+  }).pipe(
+    Effect.mapError(toCliError),
+    // Warnings matter most when the capture fails, so print them either way.
+    Effect.ensuring(Effect.suspend(() => Effect.forEach(lines, Console.log, { discard: true }))),
+  );
 
-  for (const line of lines) {
-    yield* Console.log(line);
-  }
   yield* Console.log(`shot at ${result.sha.slice(0, 7)}`);
   return result;
 });
@@ -393,7 +394,7 @@ const attachCommand = Command.make("attach", {
 const downCommand = Command.make("down", {
   baseDir: baseDirFlag,
 }).pipe(
-  Command.withDescription("Stop the screenshot runner's dev server."),
+  Command.withDescription("Stop the screenshot runner's dev servers."),
   Command.withHandler(({ baseDir }) =>
     reportScreenshotsErrors(
       executeScreenshotsDown({

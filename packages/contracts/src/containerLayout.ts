@@ -65,6 +65,7 @@ export const ContainerScreenshotServer = Schema.Struct({
   readyUrl: lenientKey(TrimmedNonEmptyString),
   rebuildPattern: lenientKey(TrimmedNonEmptyString),
   watchPaths: lenientKey(Schema.Array(TrimmedNonEmptyString)),
+  restartOnCommit: lenientKey(Schema.Boolean),
 });
 export type ContainerScreenshotServer = typeof ContainerScreenshotServer.Type;
 
@@ -76,8 +77,10 @@ export const ContainerScreenshotsConfig = Schema.Struct({
   readyTimeoutMs: lenientKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(100))),
   /** A log line the dev server prints after each rebuild; the runner waits for a new one. */
   rebuildPattern: lenientKey(TrimmedNonEmptyString),
-  /** Paths whose changes trigger that rebuild. Defaults to the whole tree. */
+  /** Paths from the repository root whose changes trigger that rebuild. Defaults to all of them. */
   watchPaths: lenientKey(Schema.Array(TrimmedNonEmptyString)),
+  /** Restart on every commit change, for a server that doesn't rebuild when files change. */
+  restartOnCommit: lenientKey(Schema.Boolean),
   installCommand: lenientKey(TrimmedNonEmptyString),
   lockfiles: lenientKey(Schema.Array(TrimmedNonEmptyString)),
   env: lenientKey(StringRecord),

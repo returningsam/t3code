@@ -76,6 +76,8 @@ export interface ScreenshotsConfigReadResult {
   readonly refusedInsideWorkTree: boolean;
 }
 
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
 const isPlainObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -106,14 +108,14 @@ function readJsonFile(filePath: string, label: string): unknown {
   try {
     text = NodeFS.readFileSync(filePath, "utf8");
   } catch (error) {
-    throw new Error(`Could not read ${label} ${filePath}: ${(error as Error).message}`, {
+    throw new Error(`Could not read ${label} ${filePath}: ${errorMessage(error)}`, {
       cause: error,
     });
   }
   try {
     return JSON.parse(text);
   } catch (error) {
-    throw new Error(`${label} ${filePath} is not valid JSON: ${(error as Error).message}`, {
+    throw new Error(`${label} ${filePath} is not valid JSON: ${errorMessage(error)}`, {
       cause: error,
     });
   }
@@ -161,6 +163,7 @@ export function readScreenshotsConfigFile(filePath: string): {
 
 const DEFAULT_WT_SHOTS_DIR = [".cache", "wt-shots"] as const;
 const LEGACY_RUNNER_DIR = "runner";
+const LEGACY_TMP_DIR = "tmp";
 /** Where the retired wt runner scripts land, so a first run can read their dev commands and ports. */
 export const MIGRATED_WT_RUNNER_DIR = "wt-runner";
 
@@ -170,6 +173,8 @@ export interface ScreenshotsCacheMigration {
   readonly moved: ReadonlyArray<string>;
   /** Entries left in `from` because `to` already had one with that name. */
   readonly kept: ReadonlyArray<string>;
+  /** Live wt dev server PIDs that kept the whole source in place. */
+  readonly livePids: ReadonlyArray<number>;
 }
 
 function isRealDirectory(target: string): boolean {
@@ -180,20 +185,92 @@ function isRealDirectory(target: string): boolean {
   }
 }
 
-function moveEntry(from: string, to: string): void {
+function isPidAlive(pid: number): boolean {
   try {
-    NodeFS.renameSync(from, to);
+    process.kill(pid, 0);
+    return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException | null)?.code !== "EXDEV") throw error;
-    NodeFS.cpSync(from, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true });
-    NodeFS.rmSync(from, { recursive: true, force: true });
+    return error instanceof Error && "code" in error && error.code === "EPERM";
   }
 }
 
+/** PIDs in wt's `runner/*.pid` files that still run, meaning a wt session may be mid-capture. */
+function liveLegacyRunnerPids(source: string): Array<number> {
+  const runnerDir = NodePath.join(source, LEGACY_RUNNER_DIR);
+  let names: Array<string>;
+  try {
+    names = NodeFS.readdirSync(runnerDir);
+  } catch {
+    return [];
+  }
+  return names
+    .filter((name) => name.endsWith(".pid"))
+    .flatMap((name) => {
+      let pid = Number.NaN;
+      try {
+        pid = Number.parseInt(NodeFS.readFileSync(NodePath.join(runnerDir, name), "utf8"), 10);
+      } catch {
+        return [];
+      }
+      return Number.isInteger(pid) && pid > 0 && isPidAlive(pid) ? [pid] : [];
+    });
+}
+
+function moveEntry(from: string, to: string): void {
+  try {
+    NodeFS.renameSync(from, to);
+    return;
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "EXDEV")) throw error;
+  }
+  // Across devices: copy under a temporary name so a failed copy never looks like a finished one.
+  const partial = NodePath.join(
+    NodePath.dirname(to),
+    `.migrating-${process.pid}-${NodePath.basename(to)}`,
+  );
+  try {
+    NodeFS.cpSync(from, partial, { recursive: true, verbatimSymlinks: true });
+    NodeFS.renameSync(partial, to);
+  } catch (error) {
+    NodeFS.rmSync(partial, { recursive: true, force: true });
+    throw error;
+  }
+  NodeFS.rmSync(from, { recursive: true, force: true });
+}
+
+/** Moves each entry of `source` into `target`, merging `tmp/` and keeping names `target` has. */
+function moveEntries(
+  source: string,
+  target: string,
+  rename: (name: string) => string,
+  prefix: string,
+): { readonly moved: Array<string>; readonly kept: Array<string> } {
+  const moved: Array<string> = [];
+  const kept: Array<string> = [];
+  for (const name of NodeFS.readdirSync(source).toSorted()) {
+    const from = NodePath.join(source, name);
+    const destName = rename(name);
+    const dest = NodePath.join(target, destName);
+    if (!NodeFS.existsSync(dest)) {
+      moveEntry(from, dest);
+      moved.push(`${prefix}${destName}`);
+    } else if (name === LEGACY_TMP_DIR && prefix === "" && isRealDirectory(from)) {
+      const inner = moveEntries(from, dest, (child) => child, `${name}/`);
+      moved.push(...inner.moved);
+      kept.push(...inner.kept);
+      if (inner.kept.length === 0) NodeFS.rmSync(from, { recursive: true, force: true });
+    } else {
+      kept.push(`${prefix}${name}`);
+    }
+  }
+  return { moved, kept };
+}
+
 /**
- * Moves screenshot caches the retired wt `/wt:shots` skill kept (`<container>/.wt-shots` and
- * `~/.cache/wt-shots/<repo>`) into `<container>/.t3-shots`. Its `runner/` folder becomes
- * `wt-runner/`, since `.t3-shots/runner/` holds T3's own server records.
+ * Moves screenshot caches the retired wt screenshots skill kept (`<container>/.wt-shots` and, for a
+ * repo its `.wt` file names, `~/.cache/wt-shots/<name>`) into `<container>/.t3-shots`. Its
+ * `runner/` folder becomes `wt-runner/`, since `.t3-shots/runner/` holds T3's own server records.
+ * A source whose wt dev servers still run is left alone.
  */
 export function migrateLegacyScreenshotsCaches(input: {
   readonly container: string;
@@ -202,33 +279,39 @@ export function migrateLegacyScreenshotsCaches(input: {
   readonly wtShotsDir?: string | undefined;
 }): ReadonlyArray<ScreenshotsCacheMigration> {
   const target = NodePath.join(input.container, SCREENSHOTS_CONTAINER_CACHE_DIR);
-  const wtShotsRoot =
-    input.wtShotsDir !== undefined && input.wtShotsDir.trim().length > 0
-      ? NodePath.resolve(input.wtShotsDir.trim())
-      : NodePath.join(input.homeDir, ...DEFAULT_WT_SHOTS_DIR);
-  const repoName = input.legacyName ?? NodePath.basename(input.container);
-  const homeCache = NodePath.join(wtShotsRoot, repoName);
   const sources = [NodePath.join(input.container, LEGACY_WT_SHOTS_CACHE_DIR)];
-  if (NodePath.dirname(homeCache) === wtShotsRoot) sources.push(homeCache);
+  if (input.legacyName !== null) {
+    const wtShotsRoot =
+      input.wtShotsDir !== undefined && input.wtShotsDir.trim().length > 0
+        ? NodePath.resolve(input.wtShotsDir.trim())
+        : NodePath.join(input.homeDir, ...DEFAULT_WT_SHOTS_DIR);
+    const homeCache = NodePath.join(wtShotsRoot, input.legacyName);
+    if (NodePath.dirname(homeCache) === wtShotsRoot) sources.push(homeCache);
+  }
 
   const migrations: Array<ScreenshotsCacheMigration> = [];
   for (const source of sources) {
     if (!isRealDirectory(source)) continue;
-    NodeFS.mkdirSync(target, { recursive: true });
-    const moved: Array<string> = [];
-    const kept: Array<string> = [];
-    for (const name of NodeFS.readdirSync(source).toSorted()) {
-      const destName = name === LEGACY_RUNNER_DIR ? MIGRATED_WT_RUNNER_DIR : name;
-      const dest = NodePath.join(target, destName);
-      if (NodeFS.existsSync(dest)) {
-        kept.push(name);
-        continue;
-      }
-      moveEntry(NodePath.join(source, name), dest);
-      moved.push(destName);
+    const livePids = liveLegacyRunnerPids(source);
+    if (livePids.length > 0) {
+      migrations.push({ from: source, to: target, moved: [], kept: [], livePids });
+      continue;
     }
-    if (kept.length === 0) NodeFS.rmSync(source, { recursive: true, force: true });
-    migrations.push({ from: source, to: target, moved, kept });
+    NodeFS.mkdirSync(target, { recursive: true });
+    const { moved, kept } = moveEntries(
+      source,
+      target,
+      (name) => (name === LEGACY_RUNNER_DIR ? MIGRATED_WT_RUNNER_DIR : name),
+      "",
+    );
+    try {
+      NodeFS.rmdirSync(source);
+    } catch {
+      // Not empty: kept entries, or files written since the listing. The next setup retries.
+    }
+    if (moved.length > 0 || kept.length > 0) {
+      migrations.push({ from: source, to: target, moved, kept, livePids: [] });
+    }
   }
   return migrations;
 }
