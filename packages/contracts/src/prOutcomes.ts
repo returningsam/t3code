@@ -4,7 +4,12 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 
-import { ForwardCompatibleArray, IsoDateTime, NonNegativeInt } from "./baseSchemas.ts";
+import {
+  ForwardCompatibleArray,
+  IsoDateTime,
+  NonNegativeInt,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 
 interface LenientField extends Struct.Lambda {
   <S extends Schema.Top>(
@@ -180,7 +185,6 @@ const pullRequestInputFields = {
   effort: Name,
   ...pullRequestCounts,
   harness_fallbacks: Names,
-  event: PrOutcomeEventKind,
 };
 
 /** What `record_pr_outcome` takes: one event, picked by `type`. The server stamps `ts`. */
@@ -195,6 +199,7 @@ export const PrOutcomeRecordInput = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("pr_outcome"),
+    event: PrOutcomeEventKind,
     ...Struct.map(pullRequestInputFields, inputField),
   }),
 ]);
@@ -231,8 +236,9 @@ const StoredHeadroom = Schema.Record(Schema.String, Schema.Unknown).pipe(
 const PrOutcomeReviewer = Schema.Struct(Struct.map(reviewerFields, lenientField));
 
 /**
- * A stored event. Decoding skips unknown keys, keeps unknown `event` values, drops only the bad
- * elements of a list, and keeps an event without a readable `ts`.
+ * A stored event. Decoding skips unknown keys, requires a non-blank `event` on `pr_outcome` while
+ * keeping unknown values, drops only the bad elements of a list, and keeps an event without a
+ * readable `ts`.
  */
 export const PrOutcomeEvent = Schema.Union([
   Schema.Struct({
@@ -248,12 +254,12 @@ export const PrOutcomeEvent = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("pr_outcome"),
+    event: TrimmedNonEmptyString,
     ...Struct.map(
       {
         ts: IsoDateTime,
         ...pullRequestFields,
         harness_fallbacks: ForwardCompatibleArray(Schema.String),
-        event: Schema.String,
       },
       lenientField,
     ),
@@ -296,6 +302,7 @@ export type PrOutcomeQualityRow = typeof PrOutcomeQualityRow.Type;
 export const PrOutcomeReviewRow = Schema.Struct({
   family: Schema.String,
   model: Schema.String,
+  effort: Schema.optionalKey(Schema.String),
   lens: Schema.String,
   runs: NonNegativeInt,
   proposed: NonNegativeInt,

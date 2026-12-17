@@ -1,4 +1,5 @@
 import type {
+  PrOutcomeEvent,
   PrOutcomeRecordInput,
   PrOutcomeRecordResult,
   PrOutcomeReport,
@@ -15,6 +16,12 @@ import * as Schema from "effect/Schema";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PrOutcomeStore from "./PrOutcomeStore.ts";
 import { buildPrOutcomeReport } from "./prOutcomeReport.ts";
+
+const isBefore = (event: PrOutcomeEvent, cutoffMs: number) => {
+  if (event.ts === undefined) return false;
+  const at = Date.parse(event.ts);
+  return !Number.isNaN(at) && at < cutoffMs;
+};
 
 export class PrOutcomesOffError extends Schema.TaggedError<PrOutcomesOffError>()(
   "PrOutcomesOffError",
@@ -61,8 +68,26 @@ const make = Effect.gen(function* () {
       input.days > 0
         ? DateTime.subtractDuration(yield* DateTime.now, Duration.days(input.days))
         : undefined;
-    const events = yield* store.readSince(since);
-    return buildPrOutcomeReport(events, { days: input.days, repo: input.repo });
+    if (since === undefined) {
+      const events = yield* store.readSince(undefined);
+      return buildPrOutcomeReport(events, { days: input.days, repo: input.repo });
+    }
+    const allEvents = yield* store.readSince(undefined);
+    const cutoffMs = DateTime.toEpochMillis(since);
+    const windowEvents: PrOutcomeEvent[] = [];
+    const priorOutcomes: Extract<PrOutcomeEvent, { readonly type: "pr_outcome" }>[] = [];
+    for (const event of allEvents) {
+      if (isBefore(event, cutoffMs)) {
+        if (event.type === "pr_outcome") priorOutcomes.push(event);
+      } else {
+        windowEvents.push(event);
+      }
+    }
+    return buildPrOutcomeReport(windowEvents, {
+      days: input.days,
+      repo: input.repo,
+      priorOutcomes,
+    });
   });
 
   return PrOutcomes.of({ record, readReport });
