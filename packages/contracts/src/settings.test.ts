@@ -18,6 +18,7 @@ import {
   resolveProviderInstanceEnabled,
   ServerSettings,
   ServerSettingsPatch,
+  StorageCleanupReportEntry,
   withIdleCompaction,
 } from "./settings.ts";
 
@@ -36,6 +37,7 @@ const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
+const decodeStorageCleanupReportEntry = Schema.decodeUnknownSync(StorageCleanupReportEntry);
 
 describe("storage cleanup settings", () => {
   it("keeps cleanup disabled for existing installations", () => {
@@ -73,6 +75,43 @@ describe("storage cleanup settings", () => {
     expect(() =>
       decodeServerSettingsPatch({ storageCleanup: { worktreeKeepWhen: "unknown" } }),
     ).toThrow();
+  });
+
+  it("decodes branch cleanup entries and defaults legacy entries without branch to null", () => {
+    const branchEntry = decodeStorageCleanupReportEntry({
+      kind: "branch",
+      outcome: "removed",
+      reason: "Pull request was merged",
+      path: null,
+      branch: "feat/tracking-cleanup",
+      projectPath: "/repo/main",
+      threadId: "thread-1",
+      threadTitle: "Tracking cleanup",
+      bytes: null,
+      files: null,
+    });
+    expect(branchEntry).toMatchObject({
+      kind: "branch",
+      outcome: "removed",
+      branch: "feat/tracking-cleanup",
+      path: null,
+    });
+
+    const legacyEntry = decodeStorageCleanupReportEntry({
+      kind: "worktree",
+      outcome: "kept",
+      reason: "Has uncommitted changes",
+      path: "/repo/worktrees/wt-feat",
+      threadId: null,
+      threadTitle: null,
+    });
+    expect(legacyEntry).toMatchObject({
+      kind: "worktree",
+      branch: null,
+      projectPath: null,
+      bytes: null,
+      files: null,
+    });
   });
 });
 

@@ -1,6 +1,6 @@
 import { act, render, type Screen } from "../../../test/render";
 import { RegistryProvider } from "@effect/atom-react";
-import { DEFAULT_SERVER_SETTINGS, type StorageCleanupReport } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, ThreadId, type StorageCleanupReport } from "@t3tools/contracts";
 import { type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -225,4 +225,69 @@ it("saves a stepped first age only once it is committed", async () => {
   expect(state.update).not.toHaveBeenCalled();
   await userEvent.keyboard("{Enter}");
   expect(saves()).toEqual([{ browserArtifactsAfterDays: 10 }]);
+});
+
+it("renders removed and kept branch cleanup report entries", async () => {
+  setup();
+  const threadId = ThreadId.make("thread-branch-cleanup");
+  state.targets = [{ environmentId: "env-a", settings: state.settings }];
+  state.report = {
+    trigger: "manual",
+    startedAt: "2026-06-10T12:00:00.000Z",
+    finishedAt: "2026-06-10T12:00:05.000Z",
+    entries: [
+      {
+        kind: "worktree",
+        outcome: "removed",
+        reason: "Pull request was merged",
+        path: "/repo/worktrees/wt-feat-cleanup",
+        branch: null,
+        projectPath: "/repo/main",
+        threadId,
+        threadTitle: "Cleanup task",
+        bytes: 4096,
+        files: null,
+      },
+      {
+        kind: "branch",
+        outcome: "removed",
+        reason: "Pull request was merged",
+        path: null,
+        branch: "wt/feat/cleanup",
+        projectPath: "/repo/main",
+        threadId,
+        threadTitle: "Cleanup task",
+        bytes: null,
+        files: null,
+      },
+      {
+        kind: "branch",
+        outcome: "kept",
+        reason: "Has unpushed commits",
+        path: null,
+        branch: "feat/cleanup",
+        projectPath: "/repo/main",
+        threadId,
+        threadTitle: "Cleanup task",
+        bytes: null,
+        files: null,
+      },
+    ],
+    counts: { removed: 2, kept: 1, failed: 0 },
+    omittedCount: 0,
+    bytesFreed: 4096,
+  };
+
+  await using screen = await render(panel());
+  await expect.element(screen.getByText("2 removed, 1 kept")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: /Last run/i }));
+  await expect
+    .element(screen.getByRole("heading", { name: "wt/feat/cleanup", exact: true }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("heading", { name: "feat/cleanup", exact: true }))
+    .toBeVisible();
+  await expect.element(screen.getByText("Removed", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Kept", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Has unpushed commits")).toBeVisible();
 });

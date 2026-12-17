@@ -7,6 +7,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
 
 import {
@@ -39,6 +40,7 @@ import {
 import { trimAsciiWhitespace } from "@t3tools/contracts";
 import * as GitManager from "./GitManager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { ContainerLayoutEnabled } from "../vcs/ContainerLayoutEnabled.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
 
@@ -103,6 +105,7 @@ export class GitWorkflowService extends Context.Service<
     ) => Effect.Effect<VcsCreateWorktreeResult, GitCommandError>;
     readonly containerLayout: GitVcsDriver.GitVcsDriver["Service"]["containerLayout"];
     readonly unlinkTrackingBranch: GitVcsDriver.GitVcsDriver["Service"]["unlinkTrackingBranch"];
+    readonly cleanupContainerWorktreeBranches: GitVcsDriver.GitVcsDriver["Service"]["cleanupContainerWorktreeBranches"];
     readonly updateWorktreeSubmodules: (input: {
       readonly cwd: string;
       readonly worktreePath: string;
@@ -151,6 +154,9 @@ export class GitWorkflowService extends Context.Service<
     readonly removeWorktree: (
       input: VcsRemoveWorktreeInput,
     ) => Effect.Effect<void, GitCommandError>;
+    readonly removeWorktreeAndCleanupBranches: (
+      input: VcsRemoveWorktreeInput,
+    ) => Effect.Effect<void, GitCommandError>;
     readonly pruneWorktrees: (input: {
       readonly cwd: string;
     }) => Effect.Effect<void, GitCommandError>;
@@ -168,6 +174,9 @@ export class GitWorkflowService extends Context.Service<
       readonly cwd: string;
       readonly oldBranch: string;
       readonly newBranch: string;
+      readonly onTrackingBranchLinked?: (
+        link: GitVcsDriver.TrackingBranchLink,
+      ) => Effect.Effect<void, never>;
     }) => Effect.Effect<{ readonly branch: string }, GitManagerServiceError>;
   }
 >()("t3/git/GitWorkflowService") {}
@@ -294,6 +303,8 @@ export const make = Effect.gen(function* () {
   });
 
   const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const containerLayoutEnabled = yield* ContainerLayoutEnabled;
 
   // Nested projects and path aliases must share the checkout's branch-mutation lease.
   const withCheckoutLease = <A, E, R>(rootPath: string, effect: Effect.Effect<A, E, R>) =>
@@ -601,6 +612,7 @@ export const make = Effect.gen(function* () {
         Effect.andThen(git.unlinkTrackingBranch(input)),
       );
     }),
+    cleanupContainerWorktreeBranches: git.cleanupContainerWorktreeBranches,
     updateWorktreeSubmodules: Effect.fn("GitWorkflowService.updateWorktreeSubmodules")(
       function (input) {
         return ensureGitCommand("GitWorkflowService.updateWorktreeSubmodules", input.cwd).pipe(
@@ -672,6 +684,73 @@ export const make = Effect.gen(function* () {
     ),
     // A bare project has no work tree to resolve; the driver checks the worktree belongs to `cwd`.
     removeWorktree: git.removeWorktree,
+    removeWorktreeAndCleanupBranches: Effect.fn(
+      "GitWorkflowService.removeWorktreeAndCleanupBranches",
+    )(function* (input) {
+      if (!(yield* containerLayoutEnabled)) {
+        return yield* git.removeWorktree(input);
+      }
+      const worktreePath = path.resolve(input.cwd, input.path);
+      const realWorktreePath = yield* fileSystem
+        .realPath(worktreePath)
+        .pipe(Effect.orElseSucceed(() => worktreePath));
+      const [worktreeBranch, owningRepository] = yield* Effect.all([
+        git.readCurrentBranch(worktreePath).pipe(Effect.orElseSucceed(() => null)),
+        git
+          .execute({
+            operation: "GitWorkflowService.removeWorktreeAndCleanupBranches.commonDir",
+            cwd: worktreePath,
+            args: ["rev-parse", "--git-common-dir"],
+            allowNonZeroExit: true,
+          })
+          .pipe(
+            Effect.map((result) => {
+              if (result.exitCode !== 0) return input.cwd;
+              const commonDir = trimAsciiWhitespace(result.stdout);
+              if (commonDir.length === 0) return input.cwd;
+              const resolved = path.resolve(realWorktreePath, commonDir);
+              return path.basename(resolved) === ".git" ? path.dirname(resolved) : resolved;
+            }),
+            Effect.orElseSucceed(() => input.cwd),
+          ),
+      ]);
+      yield* git.removeWorktree(input);
+      if (worktreeBranch === null) return;
+      const branchResults = yield* git
+        .cleanupContainerWorktreeBranches({
+          cwd: owningRepository,
+          worktreeBranch,
+        })
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning(
+              "GitWorkflowService.removeWorktreeAndCleanupBranches: failed to clean up tracking branch",
+              { cwd: owningRepository, branch: worktreeBranch, error },
+            ).pipe(Effect.as<ReadonlyArray<GitVcsDriver.ContainerBranchCleanupResult>>([])),
+          ),
+        );
+      for (const branchResult of branchResults) {
+        if (branchResult.outcome === "kept") {
+          yield* Effect.logInfo(
+            "GitWorkflowService.removeWorktreeAndCleanupBranches: kept tracking branch",
+            {
+              cwd: owningRepository,
+              branch: branchResult.branch,
+              reason: branchResult.reason,
+            },
+          );
+        } else if (branchResult.outcome === "failed") {
+          yield* Effect.logWarning(
+            "GitWorkflowService.removeWorktreeAndCleanupBranches: failed to clean up tracking branch",
+            {
+              cwd: owningRepository,
+              branch: branchResult.branch,
+              reason: branchResult.reason,
+            },
+          );
+        }
+      }
+    }),
     pruneWorktrees: Effect.fn("GitWorkflowService.pruneWorktrees")(function (input) {
       return ensureGitCommand("GitWorkflowService.pruneWorktrees", input.cwd).pipe(
         Effect.andThen(git.pruneWorktrees(input)),

@@ -159,6 +159,21 @@ export interface TrackingBranchLink {
   readonly created: boolean;
 }
 
+export interface ContainerBranchCleanupResult {
+  readonly branch: string;
+  readonly outcome: "removed" | "kept" | "failed";
+  readonly reason: string;
+}
+
+export interface CleanupContainerWorktreeBranchesInput {
+  readonly cwd: string;
+  readonly worktreeBranch: string;
+  readonly mergedPr?: boolean | undefined;
+  readonly mergedPrHeadSha?: string | null | undefined;
+  readonly defaultRef?: string | null | undefined;
+  readonly defaultBranch?: string | null | undefined;
+}
+
 export interface CreateWorktreeProgress {
   /**
    * Runs uninterruptibly once the worktree exists; from then on the caller owns its cleanup.
@@ -270,6 +285,7 @@ export interface GitRenameBranchInput {
   cwd: string;
   oldBranch: string;
   newBranch: string;
+  onTrackingBranchLinked?: (link: TrackingBranchLink) => Effect.Effect<void, never>;
 }
 
 export interface GitRenameBranchResult {
@@ -574,6 +590,13 @@ export class GitVcsDriver extends Context.Service<
     readonly unlinkTrackingBranch: (
       input: { readonly cwd: string } & TrackingBranchLink,
     ) => Effect.Effect<void, GitCommandError>;
+    /**
+     * Cleans up container-layout tracking branches (and merged worktree branches) after a worktree
+     * is removed, gated on `ContainerLayoutEnabled`.
+     */
+    readonly cleanupContainerWorktreeBranches: (
+      input: CleanupContainerWorktreeBranchesInput,
+    ) => Effect.Effect<ReadonlyArray<ContainerBranchCleanupResult>, GitCommandError>;
     /**
      * Checks out a worktree's submodules as worktree creation does, honoring the same setting.
      * Best effort: a failure is logged and leaves them incomplete.

@@ -10,6 +10,7 @@ import * as ServerSettings from "./serverSettings.ts";
 import {
   CONTAINER_MAIN_FOLDER,
   CONTAINER_WORKTREES_FOLDER,
+  isRecognizedContainerLayoutState,
   readContainerLayoutState,
 } from "./vcs/containerLayout.ts";
 import { ContainerLayoutEnabled } from "./vcs/ContainerLayoutEnabled.ts";
@@ -111,9 +112,6 @@ export const makeIsManagedWorktreePath = Effect.gen(function* () {
       path,
       path.join(container, CONTAINER_MAIN_FOLDER, ".git"),
     );
-    return (
-      state !== null &&
-      (state.legacy !== null || state.file?.settings.containerLayout !== undefined)
-    );
+    return isRecognizedContainerLayoutState(state);
   });
 });

@@ -85,8 +85,10 @@ import {
   branchPrefixPaths,
   CONTAINER_WORKTREES_FOLDER,
   containerLayoutBranchName,
+  isProtectedDefaultBranchName,
   legacyWtFileMigration,
   readContainerLayoutState,
+  stripContainerWorktreeBranchPrefix,
   updateContainerFile,
   worktreeBranchPrefixes,
 } from "./containerLayout.ts";
@@ -2216,18 +2218,47 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
 
   const unlinkTrackingBranch: GitVcsDriver.GitVcsDriver["Service"]["unlinkTrackingBranch"] =
     Effect.fn("unlinkTrackingBranch")(function* (input) {
+      if (!(yield* containerLayoutEnabled)) return;
       const [remote, merge] = yield* Effect.all([
         readConfigValue(input.cwd, `branch.${input.trackingBranch}.remote`),
         readConfigValue(input.cwd, `branch.${input.trackingBranch}.merge`),
       ]);
       if (remote !== "." || merge !== `refs/heads/${input.branch}`) return;
+      if (input.created) {
+        const deleted = yield* executeGit(
+          "GitVcsDriver.unlinkTrackingBranch",
+          input.cwd,
+          // -d refuses a branch that is checked out or has commits its upstream lacks.
+          ["branch", "-d", "--", input.trackingBranch],
+          {
+            timeoutMs: 10_000,
+            allowNonZeroExit: true,
+            writesSharedConfig: true,
+          },
+        );
+        if (deleted.exitCode !== 0) {
+          yield* executeGit(
+            "GitVcsDriver.unlinkTrackingBranch.unsetUpstream",
+            input.cwd,
+            ["branch", "--quiet", "--unset-upstream", "--", input.trackingBranch],
+            {
+              timeoutMs: 10_000,
+              allowNonZeroExit: true,
+              writesSharedConfig: true,
+            },
+          ).pipe(Effect.ignore);
+          yield* Effect.logInfo("GitVcsDriver.unlinkTrackingBranch: kept tracking branch", {
+            cwd: input.cwd,
+            branch: input.trackingBranch,
+            worktreeBranch: input.branch,
+          });
+        }
+        return;
+      }
       yield* executeGit(
         "GitVcsDriver.unlinkTrackingBranch",
         input.cwd,
-        input.created
-          ? // -d refuses a branch that has commits its upstream lacks.
-            ["branch", "-d", "--", input.trackingBranch]
-          : ["branch", "--quiet", "--unset-upstream", "--", input.trackingBranch],
+        ["branch", "--quiet", "--unset-upstream", "--", input.trackingBranch],
         {
           timeoutMs: 10_000,
           fallbackErrorDetail: "git branch failed",
@@ -10610,6 +10641,343 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     );
   });
 
+  const cleanupContainerWorktreeBranches: GitVcsDriver.GitVcsDriver["Service"]["cleanupContainerWorktreeBranches"] =
+    Effect.fn("cleanupContainerWorktreeBranches")(function* (input) {
+      if (!(yield* containerLayoutEnabled)) return [];
+      const commonDir = yield* readGitCommonDir(input.cwd).pipe(Effect.orElseSucceed(() => null));
+      if (commonDir === null) return [];
+      const state = yield* readContainerLayoutState(fileSystem, path, commonDir);
+      const trackingBranch = stripContainerWorktreeBranchPrefix(state, input.worktreeBranch);
+      if (state === null || trackingBranch === null) return [];
+
+      const [worktreeBranchExists, trackingBranchExists] = yield* Effect.all([
+        branchExists(input.cwd, input.worktreeBranch),
+        branchExists(input.cwd, trackingBranch),
+      ]);
+      const [trackingRemote, trackingMerge] = trackingBranchExists
+        ? yield* Effect.all([
+            readConfigValue(input.cwd, `branch.${trackingBranch}.remote`),
+            readConfigValue(input.cwd, `branch.${trackingBranch}.merge`),
+          ])
+        : [null, null];
+      const trackingTracksWorktree =
+        trackingBranchExists &&
+        trackingRemote === "." &&
+        trackingMerge === `refs/heads/${input.worktreeBranch}`;
+
+      const mergedPr = input.mergedPr === true;
+      if (!mergedPr && !trackingTracksWorktree) return [];
+      if (mergedPr && !worktreeBranchExists && !trackingTracksWorktree) return [];
+
+      const resolveCommitSha = (revision: string) =>
+        executeGit(
+          "GitVcsDriver.cleanupContainerWorktreeBranches.resolveCommit",
+          input.cwd,
+          ["rev-parse", "--quiet", "--verify", `${revision}^{commit}`],
+          { allowNonZeroExit: true, timeoutMs: 5_000 },
+        ).pipe(
+          Effect.map((result) =>
+            result.exitCode === 0 ? trimAsciiWhitespace(result.stdout) || null : null,
+          ),
+        );
+
+      // Capture commits and remote upstream before deleting any branch.
+      const [worktreeSha, trackingSha] = yield* Effect.all([
+        worktreeBranchExists
+          ? resolveCommitSha(`refs/heads/${input.worktreeBranch}`)
+          : Effect.succeed(null),
+        trackingTracksWorktree
+          ? resolveCommitSha(`refs/heads/${trackingBranch}`)
+          : Effect.succeed(null),
+      ]);
+      const wtUpstreamRef = yield* Effect.gen(function* () {
+        if (mergedPr) return null;
+        const [wtRemote, wtMerge] = yield* Effect.all([
+          readConfigValue(input.cwd, `branch.${input.worktreeBranch}.remote`),
+          readConfigValue(input.cwd, `branch.${input.worktreeBranch}.merge`),
+        ]);
+        if (
+          wtRemote === null ||
+          wtRemote === "." ||
+          wtMerge === null ||
+          !wtMerge.startsWith("refs/heads/")
+        ) {
+          return null;
+        }
+        const remoteRef = `refs/remotes/${wtRemote}/${wtMerge.slice("refs/heads/".length)}`;
+        return (yield* resolveCommitSha(remoteRef)) !== null ? remoteRef : null;
+      });
+
+      const worktreeList = yield* executeWorktreeList(
+        "GitVcsDriver.cleanupContainerWorktreeBranches.worktrees",
+        input.cwd,
+        [],
+      );
+      const checkedOutPaths = parseWorktreeBranchPaths(worktreeList.stdout);
+      const mainCheckoutRealPath = yield* fileSystem
+        .realPath(state.mainCheckout)
+        .pipe(Effect.orElseSucceed(() => state.mainCheckout));
+      const checkedOutReason = Effect.fnUntraced(function* (checkedOutPath: string) {
+        const realCheckedOut = yield* fileSystem
+          .realPath(checkedOutPath)
+          .pipe(Effect.orElseSucceed(() => checkedOutPath));
+        return realCheckedOut === mainCheckoutRealPath
+          ? `Checked out in main checkout (${checkedOutPath})`
+          : `Checked out in ${checkedOutPath}`;
+      });
+
+      const remotes = yield* listRemoteNames(input.cwd);
+      const primaryRemote =
+        remotes.length === 0 ? null : remotes.includes("origin") ? "origin" : (remotes[0] ?? null);
+      const remoteDefaultBranch =
+        primaryRemote === null ? null : yield* resolveDefaultBranchName(input.cwd, primaryRemote);
+      const initDefaultBranch = yield* readConfigValue(input.cwd, "init.defaultBranch");
+      const resolvedDefaultBranch =
+        input.defaultBranch && input.defaultBranch.length > 0
+          ? input.defaultBranch
+          : (remoteDefaultBranch ?? initDefaultBranch);
+      const isProtectedDefaultBranch = (branchName: string) =>
+        isProtectedDefaultBranchName(branchName, resolvedDefaultBranch);
+
+      const validDefaultRef = yield* Effect.gen(function* () {
+        if (input.defaultRef && (yield* resolveCommitSha(input.defaultRef)) !== null) {
+          return input.defaultRef;
+        }
+        if (primaryRemote !== null && resolvedDefaultBranch !== null) {
+          const remoteDefault = `refs/remotes/${primaryRemote}/${resolvedDefaultBranch}`;
+          if ((yield* resolveCommitSha(remoteDefault)) !== null) return remoteDefault;
+        }
+        return null;
+      });
+
+      const localDefaultRefs: string[] = [];
+      if (remotes.length === 0) {
+        const mainHeadRef = yield* executeGit(
+          "GitVcsDriver.cleanupContainerWorktreeBranches.mainHead",
+          state.mainCheckout,
+          ["symbolic-ref", "--quiet", "HEAD"],
+          { allowNonZeroExit: true, timeoutMs: 5_000 },
+        ).pipe(
+          Effect.map((result) => {
+            if (result.exitCode !== 0) return null;
+            const ref = trimAsciiWhitespace(result.stdout);
+            return ref.startsWith("refs/heads/") ? ref : null;
+          }),
+          Effect.orElseSucceed(() => null),
+        );
+        const primaryCandidates = [
+          ...(input.defaultRef ? [input.defaultRef] : []),
+          ...(resolvedDefaultBranch ? [`refs/heads/${resolvedDefaultBranch}`] : []),
+          "refs/heads/main",
+          "refs/heads/master",
+        ];
+        for (const candidate of new Set(primaryCandidates)) {
+          if ((yield* resolveCommitSha(candidate)) !== null) {
+            localDefaultRefs.push(candidate);
+          }
+        }
+        if (
+          localDefaultRefs.length === 0 &&
+          mainHeadRef !== null &&
+          mainHeadRef !== `refs/heads/${input.worktreeBranch}` &&
+          mainHeadRef !== `refs/heads/${trackingBranch}` &&
+          (yield* resolveCommitSha(mainHeadRef)) !== null
+        ) {
+          localDefaultRefs.push(mainHeadRef);
+        }
+      }
+
+      const validMergedPrHeadSha =
+        typeof input.mergedPrHeadSha === "string" &&
+        /^[0-9a-f]{40,64}$/i.test(input.mergedPrHeadSha) &&
+        (yield* resolveCommitSha(input.mergedPrHeadSha)) !== null
+          ? input.mergedPrHeadSha
+          : null;
+
+      const isContainedInAnyRemote = (sha: string) =>
+        executeGit(
+          "GitVcsDriver.cleanupContainerWorktreeBranches.containedInRemote",
+          input.cwd,
+          ["for-each-ref", "--count=1", "--format=%(refname)", "--contains", sha, "refs/remotes"],
+          { allowNonZeroExit: true, timeoutMs: 10_000 },
+        ).pipe(Effect.map((result) => result.exitCode === 0 && result.stdout.trim().length > 0));
+
+      const hasNoUnpushedCommits = Effect.fnUntraced(function* (sha: string, branchName: string) {
+        if (
+          validMergedPrHeadSha !== null &&
+          (yield* isAncestorRef(input.cwd, sha, validMergedPrHeadSha))
+        ) {
+          return true;
+        }
+        if (yield* isContainedInAnyRemote(sha)) {
+          return true;
+        }
+        if (remotes.length === 0) {
+          const ownRef = `refs/heads/${branchName}`;
+          for (const localRef of localDefaultRefs) {
+            if (localRef !== ownRef && (yield* isAncestorRef(input.cwd, sha, localRef))) {
+              return true;
+            }
+          }
+        }
+        return false;
+      });
+
+      const forceDeleteBranch = Effect.fnUntraced(function* (
+        branchName: string,
+        expectedSha: string | null,
+        removedReason: string,
+      ) {
+        if (expectedSha !== null) {
+          const currentSha = yield* resolveCommitSha(`refs/heads/${branchName}`);
+          if (currentSha !== expectedSha) {
+            return {
+              branch: branchName,
+              outcome: "kept",
+              reason: "Branch changed during cleanup",
+            } satisfies GitVcsDriver.ContainerBranchCleanupResult;
+          }
+        }
+        return yield* executeGit(
+          "GitVcsDriver.cleanupContainerWorktreeBranches.deleteBranch",
+          input.cwd,
+          ["branch", "-q", "-D", "--", branchName],
+          {
+            timeoutMs: 10_000,
+            fallbackErrorDetail: "git branch delete failed",
+            writesSharedConfig: true,
+          },
+        ).pipe(
+          Effect.as<GitVcsDriver.ContainerBranchCleanupResult>({
+            branch: branchName,
+            outcome: "removed",
+            reason: removedReason,
+          }),
+          Effect.catch((error) =>
+            Effect.succeed<GitVcsDriver.ContainerBranchCleanupResult>({
+              branch: branchName,
+              outcome: "failed",
+              reason: error.detail,
+            }),
+          ),
+        );
+      });
+
+      const repairKeptTrackingUpstream = Effect.gen(function* () {
+        const hasRemoteTracking =
+          primaryRemote !== null &&
+          (yield* remoteBranchExists({
+            cwd: input.cwd,
+            remoteName: primaryRemote,
+            refName: trackingBranch,
+          }).pipe(Effect.orElseSucceed(() => false)));
+        yield* executeGit(
+          "GitVcsDriver.cleanupContainerWorktreeBranches.updateUpstream",
+          input.cwd,
+          hasRemoteTracking
+            ? [
+                "branch",
+                "--quiet",
+                `--set-upstream-to=${primaryRemote}/${trackingBranch}`,
+                "--",
+                trackingBranch,
+              ]
+            : ["branch", "--quiet", "--unset-upstream", "--", trackingBranch],
+          {
+            timeoutMs: 10_000,
+            allowNonZeroExit: true,
+            writesSharedConfig: true,
+          },
+        ).pipe(Effect.ignore);
+      });
+
+      if (!mergedPr) {
+        if (isProtectedDefaultBranch(trackingBranch)) {
+          return [{ branch: trackingBranch, outcome: "kept", reason: "Default branch" }];
+        }
+        const checkedOutPath = checkedOutPaths.get(trackingBranch);
+        if (checkedOutPath !== undefined) {
+          return [
+            {
+              branch: trackingBranch,
+              outcome: "kept",
+              reason: yield* checkedOutReason(checkedOutPath),
+            },
+          ];
+        }
+        if (trackingSha === null || !(yield* hasNoUnpushedCommits(trackingSha, trackingBranch))) {
+          return [{ branch: trackingBranch, outcome: "kept", reason: "Has unpushed commits" }];
+        }
+        const containedInWorktree =
+          (worktreeSha !== null && (yield* isAncestorRef(input.cwd, trackingSha, worktreeSha))) ||
+          (wtUpstreamRef !== null && (yield* isAncestorRef(input.cwd, trackingSha, wtUpstreamRef)));
+        if (!containedInWorktree) {
+          return [
+            {
+              branch: trackingBranch,
+              outcome: "kept",
+              reason: `Has commits not on ${input.worktreeBranch}`,
+            },
+          ];
+        }
+        return [yield* forceDeleteBranch(trackingBranch, trackingSha, "Worktree was removed")];
+      }
+
+      const mergedKeepReason = Effect.fnUntraced(function* (
+        branchName: string,
+        sha: string | null,
+      ) {
+        if (isProtectedDefaultBranch(branchName)) return "Default branch";
+        const checkedOutPath = checkedOutPaths.get(branchName);
+        if (checkedOutPath !== undefined) return yield* checkedOutReason(checkedOutPath);
+        const safeToDelete =
+          sha !== null &&
+          ((validDefaultRef !== null && (yield* isAncestorRef(input.cwd, sha, validDefaultRef))) ||
+            (yield* hasNoUnpushedCommits(sha, branchName)));
+        return safeToDelete ? null : "Has unpushed commits";
+      });
+
+      const wtKeepReason = worktreeBranchExists
+        ? yield* mergedKeepReason(input.worktreeBranch, worktreeSha)
+        : null;
+      const trackingKeepReason = trackingTracksWorktree
+        ? yield* mergedKeepReason(trackingBranch, trackingSha)
+        : null;
+
+      const results: GitVcsDriver.ContainerBranchCleanupResult[] = [];
+      let worktreeBranchDeleted = false;
+      if (worktreeBranchExists) {
+        if (wtKeepReason !== null) {
+          results.push({ branch: input.worktreeBranch, outcome: "kept", reason: wtKeepReason });
+        } else {
+          const wtResult = yield* forceDeleteBranch(
+            input.worktreeBranch,
+            worktreeSha,
+            "Pull request was merged",
+          );
+          worktreeBranchDeleted = wtResult.outcome === "removed";
+          results.push(wtResult);
+        }
+      }
+      if (trackingTracksWorktree) {
+        if (trackingKeepReason !== null) {
+          if (worktreeBranchDeleted) yield* repairKeptTrackingUpstream;
+          results.push({ branch: trackingBranch, outcome: "kept", reason: trackingKeepReason });
+        } else {
+          const trackingResult = yield* forceDeleteBranch(
+            trackingBranch,
+            trackingSha,
+            "Pull request was merged",
+          );
+          if (trackingResult.outcome !== "removed" && worktreeBranchDeleted) {
+            yield* repairKeptTrackingUpstream;
+          }
+          results.push(trackingResult);
+        }
+      }
+      return results;
+    });
+
   const renameBranch: GitVcsDriver.GitVcsDriver["Service"]["renameBranch"] = Effect.fn(
     "renameBranch",
   )(function* (input) {
@@ -10655,7 +11023,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         return { branch: targetBranch };
       }),
     );
-    yield* linkTrackingBranch(input.cwd, renamed.branch).pipe(Effect.ignoreCause({ log: true }));
+    yield* linkTrackingBranch(
+      input.cwd,
+      renamed.branch,
+      undefined,
+      input.onTrackingBranchLinked,
+    ).pipe(Effect.ignoreCause({ log: true }));
     return renamed;
   });
 
@@ -11050,7 +11423,18 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     containerLayout: Effect.fn("GitVcsDriver.containerLayout")(function* (cwd) {
       return yield* readContainerLayout(cwd);
     }),
-    unlinkTrackingBranch,
+    unlinkTrackingBranch: Effect.fnUntraced(function* (input) {
+      if (!(yield* containerLayoutEnabled)) return;
+      return yield* withListRefsInvalidation(input.cwd, unlinkTrackingBranch(input));
+    }),
+    cleanupContainerWorktreeBranches: Effect.fnUntraced(function* (input) {
+      if (!(yield* containerLayoutEnabled)) return [];
+      const results = yield* cleanupContainerWorktreeBranches(input);
+      if (results.length > 0) {
+        yield* withListRefsInvalidation(input.cwd, Effect.void);
+      }
+      return results;
+    }),
     updateWorktreeSubmodules,
     clearWorktreeCheckoutCache: checkoutCache?.clear ?? Effect.void,
     fetchRefIntoBranch: Effect.fnUntraced(function* (input) {

@@ -271,6 +271,42 @@ export function worktreeBranchPrefixes(layout: ContainerLayout | null): Readonly
   ].toSorted((left, right) => right.length - left.length);
 }
 
+/** True when the repository has container-layout markers (`.wt` or `containerLayout` in `t3.json`). */
+export function isRecognizedContainerLayoutState(
+  state: ContainerLayoutState | null,
+): state is ContainerLayoutState {
+  return (
+    state !== null && (state.legacy !== null || state.file?.settings.containerLayout !== undefined)
+  );
+}
+
+/** True for branches that cleanup must never delete: `main`, `master`, or the resolved default. */
+export function isProtectedDefaultBranchName(
+  branchName: string,
+  defaultBranch?: string | null,
+): boolean {
+  return (
+    branchName === "main" ||
+    branchName === "master" ||
+    (defaultBranch != null && defaultBranch.length > 0 && branchName === defaultBranch)
+  );
+}
+
+/** Strips an active container layout's worktree branch prefix, returning null for opt-out, temporary, or non-prefixed branches. */
+export function stripContainerWorktreeBranchPrefix(
+  state: ContainerLayoutState | null,
+  worktreeBranch: string,
+): string | null {
+  if (state?.layout == null || isTemporaryWorktreeBranch(worktreeBranch)) {
+    return null;
+  }
+  const prefixes = worktreeBranchPrefixes(state.layout);
+  const matched = prefixes.find((prefix) => worktreeBranch.startsWith(`${prefix}/`));
+  if (matched === undefined) return null;
+  const stripped = worktreeBranch.slice(matched.length + 1);
+  return stripped.length > 0 ? stripped : null;
+}
+
 /** A GitHub Projects board as `owner/number`, e.g. `UseAllFive/16`. */
 export function isProjectBoard(value: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9-]*\/[1-9][0-9]*$/.test(value);

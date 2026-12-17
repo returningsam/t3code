@@ -178,6 +178,7 @@ it.layer(layerTest)("t3 worktree CLI", (it) => {
         cwd: mainDir,
       });
       assert.equal(removed.worktreeBranch, "wt/feat/search");
+      assert.deepEqual(removed.trackingBranch, { branch: "feat/search", outcome: "removed" });
       assert.isFalse(yield* fs.exists(worktreeDir));
       const runner = yield* ProcessRunner.ProcessRunner;
       const wtbExists = yield* runner.run({
@@ -342,6 +343,207 @@ it.layer(layerTest)("t3 worktree CLI", (it) => {
         }).pipe(Effect.flip);
         assert.equal(nsErr._tag, "WorktreeCliError");
         assert.isFalse(yield* fs.exists(path.join(container, "worktrees", "wt-feat")));
+      }),
+  );
+
+  it.effect(
+    "deletes a squash-merged tracking branch that pulled from wt/<branch> under --merged",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* writeBaseSettings(true);
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-wt-squash-" }),
+        );
+        const originDir = path.join(root, "origin.git");
+        const container = path.join(root, "repo");
+        const mainDir = path.join(container, "main");
+        yield* fs.makeDirectory(originDir, { recursive: true });
+        yield* runGit(originDir, ["init", "--bare", "-b", "main"]);
+        yield* initRepo(mainDir);
+        yield* runGit(mainDir, ["remote", "add", "origin", originDir]);
+        yield* runGit(mainDir, ["push", "-u", "origin", "main"]);
+        yield* fs.writeFileString(path.join(container, "t3.json"), '{"containerLayout":true}\n');
+
+        const wtDir = yield* runWorktreeNew({ branch: "feat/squash", baseDir, cwd: mainDir });
+        yield* fs.writeFileString(path.join(wtDir, "feature.txt"), "squash work\n");
+        yield* runGit(wtDir, ["add", "feature.txt"]);
+        yield* runGit(wtDir, ["commit", "-m", "feature commit"]);
+        // Simulate pulling the worktree's commit into main/'s tracking branch, then switching back.
+        yield* runGit(mainDir, ["checkout", "feat/squash"]);
+        yield* runGit(mainDir, ["pull", "--ff-only"]);
+        yield* runGit(mainDir, ["checkout", "main"]);
+
+        // Simulate squash merge on origin/main (original commit is NOT an ancestor of origin/main).
+        yield* fs.writeFileString(path.join(mainDir, "feature.txt"), "squash work\n");
+        yield* runGit(mainDir, ["add", "feature.txt"]);
+        yield* runGit(mainDir, ["commit", "-m", "feat: squash (#1)"]);
+        yield* runGit(mainDir, ["push", "origin", "main"]);
+
+        const removed = yield* runWorktreeRm({
+          target: "feat/squash",
+          merged: true,
+          baseDir,
+          cwd: mainDir,
+        });
+        assert.equal(removed.worktreeBranch, "wt/feat/squash");
+        assert.deepEqual(removed.trackingBranch, { branch: "feat/squash", outcome: "removed" });
+        const runner = yield* ProcessRunner.ProcessRunner;
+        const trackingRef = yield* runner.run({
+          command: "git",
+          args: ["show-ref", "--verify", "--quiet", "refs/heads/feat/squash"],
+          cwd: mainDir,
+        });
+        assert.notEqual(trackingRef.code, 0);
+      }),
+  );
+
+  it.effect(
+    "keeps tracking branch with reason when checked out in main/ or ahead with unpushed commits",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* writeBaseSettings(true);
+        const container = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-wt-kept-" }),
+        );
+        const mainDir = path.join(container, "main");
+        yield* initRepo(mainDir);
+        yield* fs.writeFileString(path.join(container, "t3.json"), '{"containerLayout":true}\n');
+
+        // Case 1: tracking branch is checked out in main/.
+        const checkedOutWt = yield* runWorktreeNew({
+          branch: "feat/checked-out",
+          baseDir,
+          cwd: mainDir,
+        });
+        yield* runGit(mainDir, ["checkout", "feat/checked-out"]);
+        const keptCheckedOut = yield* runWorktreeRm({
+          target: "feat/checked-out",
+          merged: true,
+          baseDir,
+          cwd: mainDir,
+        });
+        assert.isFalse(yield* fs.exists(checkedOutWt));
+        assert.deepEqual(keptCheckedOut.trackingBranch, {
+          branch: "feat/checked-out",
+          outcome: "kept",
+          reason: `checked out in ${mainDir}`,
+        });
+        assert.equal(yield* runGit(mainDir, ["branch", "--show-current"]), "feat/checked-out");
+        const runner = yield* ProcessRunner.ProcessRunner;
+        const checkedOutRemote = yield* runner.run({
+          command: "git",
+          args: ["config", "--get", "branch.feat/checked-out.remote"],
+          cwd: mainDir,
+        });
+        assert.notEqual(checkedOutRemote.code, 0);
+        yield* runGit(mainDir, ["checkout", "main"]);
+
+        // Case 2: tracking branch has an extra unpushed local commit beyond wt/<branch> and main.
+        const unpushedWt = yield* runWorktreeNew({
+          branch: "feat/extra-local",
+          baseDir,
+          cwd: mainDir,
+        });
+        yield* runGit(mainDir, ["checkout", "feat/extra-local"]);
+        yield* fs.writeFileString(path.join(mainDir, "extra.txt"), "local-only\n");
+        yield* runGit(mainDir, ["add", "extra.txt"]);
+        yield* runGit(mainDir, ["commit", "-m", "extra local commit"]);
+        yield* runGit(mainDir, ["checkout", "main"]);
+
+        const keptUnpushed = yield* runWorktreeRm({
+          target: "feat/extra-local",
+          merged: true,
+          baseDir,
+          cwd: mainDir,
+        });
+        assert.isFalse(yield* fs.exists(unpushedWt));
+        assert.deepEqual(keptUnpushed.trackingBranch, {
+          branch: "feat/extra-local",
+          outcome: "kept",
+          reason: "has unpushed commits",
+        });
+        const unpushedExists = yield* runner.run({
+          command: "git",
+          args: ["show-ref", "--verify", "--quiet", "refs/heads/feat/extra-local"],
+          cwd: mainDir,
+        });
+        assert.equal(unpushedExists.code, 0);
+      }),
+  );
+
+  it.effect(
+    "keeps tracking branch with pushed commits not on wt/<branch> under --merged and reports origin tracking without --merged",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* writeBaseSettings(true);
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-wt-pushed-diverged-" }),
+        );
+        const originDir = path.join(root, "origin.git");
+        const container = path.join(root, "repo");
+        const mainDir = path.join(container, "main");
+        yield* fs.makeDirectory(originDir, { recursive: true });
+        yield* runGit(originDir, ["init", "--bare", "-b", "main"]);
+        yield* initRepo(mainDir);
+        yield* runGit(mainDir, ["remote", "add", "origin", originDir]);
+        yield* runGit(mainDir, ["push", "-u", "origin", "main"]);
+        yield* fs.writeFileString(path.join(container, "t3.json"), '{"containerLayout":true}\n');
+
+        // Case 1: --merged keeps a tracking branch with a pushed commit that wt/<branch> lacks.
+        const divergedWt = yield* runWorktreeNew({
+          branch: "feat/diverged",
+          baseDir,
+          cwd: mainDir,
+        });
+        yield* runGit(mainDir, ["checkout", "feat/diverged"]);
+        yield* fs.writeFileString(path.join(mainDir, "diverged.txt"), "pushed elsewhere\n");
+        yield* runGit(mainDir, ["add", "diverged.txt"]);
+        yield* runGit(mainDir, ["commit", "-m", "diverged commit"]);
+        yield* runGit(mainDir, ["push", "origin", "feat/diverged:refs/heads/backup-diverged"]);
+        yield* runGit(mainDir, ["checkout", "main"]);
+
+        const keptDiverged = yield* runWorktreeRm({
+          target: "feat/diverged",
+          merged: true,
+          baseDir,
+          cwd: mainDir,
+        });
+        assert.isFalse(yield* fs.exists(divergedWt));
+        assert.deepEqual(keptDiverged.trackingBranch, {
+          branch: "feat/diverged",
+          outcome: "kept",
+          reason: "has commits not on wt/feat/diverged",
+        });
+
+        // Case 2: without --merged, a tracking branch whose remote origin/<branch> exists restores origin upstream.
+        const publishedWt = yield* runWorktreeNew({
+          branch: "feat/published",
+          baseDir,
+          cwd: mainDir,
+        });
+        yield* runGit(publishedWt, ["push", "origin", "HEAD:feat/published"]);
+        const keptOrigin = yield* runWorktreeRm({
+          target: "feat/published",
+          merged: false,
+          baseDir,
+          cwd: mainDir,
+        });
+        assert.isFalse(yield* fs.exists(publishedWt));
+        assert.deepEqual(keptOrigin.trackingBranch, {
+          branch: "feat/published",
+          outcome: "kept",
+          reason: "tracks origin/feat/published",
+        });
+        assert.equal(
+          yield* runGit(mainDir, ["config", "--get", "branch.feat/published.remote"]),
+          "origin",
+        );
       }),
   );
 });

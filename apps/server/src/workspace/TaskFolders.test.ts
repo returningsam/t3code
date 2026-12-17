@@ -4,6 +4,7 @@ import { assert, it } from "@effect/vitest";
 import {
   type ManagedPolicyDocument,
   type ProjectTrackedFolder,
+  TaskFolderError,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
@@ -17,6 +18,7 @@ import * as Queue from "effect/Queue";
 import type * as Scope from "effect/Scope";
 
 import * as ServerConfig from "../config.ts";
+import { ContainerLayoutEnabled } from "../vcs/ContainerLayoutEnabled.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as TaskFolders from "./TaskFolders.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
@@ -1268,4 +1270,286 @@ it.live("leaves an approved layout command unrun when policy turns layout comman
       limits: { worktreeLayoutCommands: false },
     },
   ),
+);
+
+const withContainerLayoutState = <A, E>(
+  test: (
+    state: TaskFoldersTestState,
+    setEnabled: (enabled: boolean) => void,
+  ) => Effect.Effect<A, E, Layer.Success<ReturnType<typeof layerFor>> | Scope.Scope>,
+) => {
+  let enabled = true;
+  const state: TaskFoldersTestState = { workspaceRoot: "/unset", trackedFolders: [], thread: null };
+  const layer = layerTaskFoldersWithGit(state).pipe(
+    Layer.provideMerge(
+      GitVcsDriver.layer.pipe(
+        Layer.provideMerge(
+          Layer.succeed(
+            ContainerLayoutEnabled,
+            Effect.sync(() => enabled),
+          ),
+        ),
+        Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-task-folders-" })),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  );
+  return test(state, (next) => {
+    enabled = next;
+  }).pipe(Effect.provide(layer), Effect.scoped);
+};
+
+it.live(
+  "cleans up tracking branches on task folder create failure and keeps checked-out or committed ones",
+  () =>
+    withContainerLayoutState((state) =>
+      Effect.gen(function* () {
+        const { fileSystem, path, tmp, run, repository } = yield* fixture;
+        const taskFolders = yield* TaskFolders.TaskFolders;
+        const api = yield* repository("shop/api/main");
+        const broken = yield* repository("shop/broken/main");
+        yield* fileSystem.writeFileString(
+          path.join(tmp, "shop", "api", "t3.json"),
+          '{"containerLayout":true}\n',
+        );
+        yield* fileSystem.writeFileString(path.join(broken, ".git", "worktrees"), "");
+        state.workspaceRoot = path.join(tmp, "shop");
+        state.trackedFolders = tracked(api, broken);
+
+        // Case 1: clean rollback removes both wt/feature and tracking branch feature.
+        const plan = yield* taskFolders.plan({ projectId });
+        assert.isNotNull(plan);
+        yield* taskFolders
+          .create({
+            plan: plan!,
+            branch: "feature",
+            projectStart: { refName: "main", baseRefName: "main" },
+            startFromOrigin: false,
+            projectCommands: "permitted",
+          })
+          .pipe(Effect.flip);
+        assert.equal(yield* run(api, "branch", "--format=%(refname:short)"), "main");
+
+        // Case 2: tracking branch committed to before rollback is kept without crashing rollback,
+        // and its local tracking upstream is unset.
+        yield* taskFolders
+          .create({
+            plan: plan!,
+            branch: "kept-local",
+            projectStart: { refName: "main", baseRefName: "main" },
+            startFromOrigin: false,
+            projectCommands: "permitted",
+            onTrackingBranchLinked: (repoPath, link) =>
+              Effect.gen(function* () {
+                const commit = yield* run(
+                  repoPath,
+                  "commit-tree",
+                  "-p",
+                  link.trackingBranch,
+                  "-m",
+                  "local commit",
+                  `${link.trackingBranch}^{tree}`,
+                );
+                yield* run(repoPath, "update-ref", `refs/heads/${link.trackingBranch}`, commit);
+              }).pipe(Effect.orDie),
+          })
+          .pipe(Effect.flip);
+        const branches = (yield* run(api, "branch", "--format=%(refname:short)"))
+          .split("\n")
+          .filter(Boolean)
+          .toSorted();
+        assert.deepEqual(branches, ["kept-local", "main"]);
+        const upstream = yield* run(
+          api,
+          "for-each-ref",
+          "--format=%(upstream:short)",
+          "refs/heads/kept-local",
+        );
+        assert.equal(upstream, "");
+      }),
+    ),
+);
+
+it.live("rolls back newly linked tracking branch when addRepository persistence fails", () =>
+  withContainerLayoutState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, tmp, run, repository } = yield* fixture;
+      const taskFolders = yield* TaskFolders.TaskFolders;
+      const api = yield* repository("shop/api/main");
+      const web = yield* repository("shop/web/main");
+      yield* fileSystem.writeFileString(
+        path.join(tmp, "shop", "api", "t3.json"),
+        '{"containerLayout":true}\n',
+      );
+      yield* fileSystem.writeFileString(
+        path.join(tmp, "shop", "web", "t3.json"),
+        '{"containerLayout":true}\n',
+      );
+      state.workspaceRoot = path.join(tmp, "shop");
+      state.trackedFolders = tracked(api, web);
+
+      const { taskFolder, branch } = yield* create("feat-add", [{ path: api }]);
+      assert.equal(branch, "wt/feat-add");
+      state.thread = { worktreePath: taskFolder.root, branch };
+
+      // Fail store.put after git.createWorktree linked web's tracking branch.
+      state.onPut = Effect.fail(
+        new TaskFolderError({ operation: "add-repository", detail: "disk full" }),
+      );
+      yield* taskFolders.addRepository({ threadId, repositoryPath: web }).pipe(Effect.flip);
+      state.onPut = undefined;
+
+      assert.equal(yield* run(web, "branch", "--format=%(refname:short)"), "main");
+    }),
+  ),
+);
+
+it.live("rolls back newly linked tracking branch when renameBranch fails on a later repo", () =>
+  withContainerLayoutState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, tmp, run, repository } = yield* fixture;
+      const taskFolders = yield* TaskFolders.TaskFolders;
+      const api = yield* repository("shop/api/main");
+      const web = yield* repository("shop/web/main");
+      yield* fileSystem.writeFileString(
+        path.join(tmp, "shop", "api", "t3.json"),
+        '{"containerLayout":true}\n',
+      );
+      yield* fileSystem.writeFileString(
+        path.join(tmp, "shop", "web", "t3.json"),
+        '{"containerLayout":true}\n',
+      );
+      state.workspaceRoot = path.join(tmp, "shop");
+      state.trackedFolders = tracked(api, web);
+
+      const { taskFolder, branch } = yield* create("wt/1234abcd");
+      assert.equal(branch, "wt/1234abcd");
+      // Pre-create wt/next in web so renaming api succeeds and links `next`, then web fails.
+      yield* run(web, "branch", "wt/next");
+
+      yield* taskFolders
+        .renameBranch({
+          root: taskFolder.root,
+          oldBranch: branch,
+          newBranch: "wt/next",
+          exactName: true,
+        })
+        .pipe(Effect.flip);
+
+      assert.equal(
+        yield* run(path.join(taskFolder.root, "api", "main"), "symbolic-ref", "--short", "HEAD"),
+        "wt/1234abcd",
+      );
+      assert.equal(yield* run(api, "branch", "--list", "next"), "");
+      assert.equal(yield* run(api, "branch", "--list", "wt/next"), "");
+    }),
+  ),
+);
+
+it.live(
+  "cleans up container tracking branches on task folder remove when enabled and skips when off",
+  () =>
+    withContainerLayoutState((state, setEnabled) =>
+      Effect.gen(function* () {
+        const { fileSystem, path, tmp, run, repository } = yield* fixture;
+        const taskFolders = yield* TaskFolders.TaskFolders;
+        const api = yield* repository("shop/api/main");
+        const web = yield* repository("shop/web/main");
+        yield* fileSystem.writeFileString(
+          path.join(tmp, "shop", "api", "t3.json"),
+          '{"containerLayout":true}\n',
+        );
+        yield* fileSystem.writeFileString(
+          path.join(tmp, "shop", "web", "t3.json"),
+          '{"containerLayout":true}\n',
+        );
+        state.workspaceRoot = path.join(tmp, "shop");
+        state.trackedFolders = tracked(api, web);
+
+        // When disabled, remove leaves tracking branches untouched.
+        const first = yield* create("feat-off");
+        assert.equal(yield* run(api, "branch", "--list", "feat-off"), "feat-off");
+        setEnabled(false);
+        const offResult = yield* taskFolders.remove({
+          root: first.taskFolder.root,
+          force: true,
+          forget: true,
+          projectCommands: "permitted",
+        });
+        assert.deepEqual(offResult.branches, []);
+        assert.equal(yield* run(api, "branch", "--list", "feat-off"), "feat-off");
+        assert.equal(yield* run(web, "branch", "--list", "feat-off"), "feat-off");
+
+        // When enabled, removeIfTaskFolder deletes safe tracking branches and keeps checked-out ones.
+        setEnabled(true);
+        const second = yield* create("feat-on");
+        yield* run(web, "checkout", "feat-on");
+        const removed = yield* taskFolders.removeIfTaskFolder({
+          path: second.taskFolder.root,
+          force: true,
+          projectCommands: "permitted",
+        });
+        assert.isTrue(removed);
+        assert.equal(
+          yield* run(api, "branch", "--format=%(refname:short)", "--list", "feat-on"),
+          "",
+        );
+        assert.equal(
+          yield* run(api, "branch", "--format=%(refname:short)", "--list", "wt/feat-on"),
+          "wt/feat-on",
+        );
+        assert.equal(
+          yield* run(web, "branch", "--format=%(refname:short)", "--list", "feat-on"),
+          "feat-on",
+        );
+        assert.equal(
+          yield* run(web, "branch", "--format=%(refname:short)", "--list", "wt/feat-on"),
+          "wt/feat-on",
+        );
+      }),
+    ),
+);
+
+it.live(
+  "preserves pre-existing tracking branches when addRepository rollback runs for an existing branch",
+  () =>
+    withContainerLayoutState((state) =>
+      Effect.gen(function* () {
+        const { fileSystem, path, tmp, run, repository } = yield* fixture;
+        const taskFolders = yield* TaskFolders.TaskFolders;
+        const api = yield* repository("shop/api/main");
+        const web = yield* repository("shop/web/main");
+        yield* fileSystem.writeFileString(
+          path.join(tmp, "shop", "api", "t3.json"),
+          '{"containerLayout":true}\n',
+        );
+        yield* fileSystem.writeFileString(
+          path.join(tmp, "shop", "web", "t3.json"),
+          '{"containerLayout":true}\n',
+        );
+        state.workspaceRoot = path.join(tmp, "shop");
+        state.trackedFolders = tracked(api, web);
+
+        const { taskFolder, branch } = yield* create("feat-preexisting", [{ path: api }]);
+        assert.equal(branch, "wt/feat-preexisting");
+        state.thread = { worktreePath: taskFolder.root, branch };
+
+        // Pre-create both wt/feat-preexisting and its tracking branch feat-preexisting in web.
+        yield* run(web, "branch", "wt/feat-preexisting");
+        yield* run(web, "branch", "feat-preexisting", "wt/feat-preexisting");
+        yield* run(web, "branch", "--set-upstream-to=wt/feat-preexisting", "feat-preexisting");
+
+        state.onPut = Effect.fail(
+          new TaskFolderError({ operation: "add-repository", detail: "disk full" }),
+        );
+        yield* taskFolders.addRepository({ threadId, repositoryPath: web }).pipe(Effect.flip);
+        state.onPut = undefined;
+
+        const webBranches = (yield* run(web, "branch", "--format=%(refname:short)"))
+          .split("\n")
+          .filter(Boolean)
+          .toSorted();
+        assert.deepEqual(webBranches, ["feat-preexisting", "main", "wt/feat-preexisting"]);
+      }),
+    ),
 );

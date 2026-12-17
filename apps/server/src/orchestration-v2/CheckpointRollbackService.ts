@@ -2,6 +2,7 @@ import {
   CheckpointId,
   CheckpointScopeId,
   type CommandId,
+  GitCommandError,
   isIntermediateCheckpointBaseline,
   latestProviderTurnForAttempt,
   type OrchestrationV2DomainEvent,
@@ -45,6 +46,8 @@ import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 
 export const ROLLBACK_FAILED_MESSAGE =
   "The provider could not roll back this conversation. Try again; if it keeps failing, check the provider and server logs.";
+
+const isGitCommandError = Schema.is(GitCommandError);
 
 export class CheckpointRollbackExecutionError extends Schema.TaggedError<CheckpointRollbackExecutionError>()(
   "CheckpointRollbackExecutionError",
@@ -287,6 +290,38 @@ export const layer: Layer.Layer<
         expectedDriver,
       });
 
+      const recreateWorktree = (cwd: string, targetPath: string, branchName: string) =>
+        gitWorkflow.pruneWorktrees({ cwd }).pipe(
+          Effect.andThen(
+            gitWorkflow
+              .createWorktree(
+                { cwd, refName: branchName, path: targetPath },
+                // The restore that follows needs index.lock.
+                { refreshIndexBeforeReturning: true },
+              )
+              .pipe(
+                Effect.catchIf(
+                  (error) => isGitCommandError(error) && error.reason === "ref_not_found",
+                  () =>
+                    gitWorkflow.resolvePublishedBranchRef(cwd, branchName).pipe(
+                      Effect.orElseSucceed(() => null),
+                      Effect.flatMap((publishedRef) =>
+                        gitWorkflow.createWorktree(
+                          {
+                            cwd,
+                            refName: publishedRef ?? "HEAD",
+                            newRefName: branchName,
+                            path: targetPath,
+                          },
+                          { refreshIndexBeforeReturning: true },
+                        ),
+                      ),
+                    ),
+                ),
+              ),
+          ),
+        );
+
       if (taskFolder !== null && branch != null) {
         yield* ensureProviderCanOpen;
         // Cleanup can remove any of the folder's checkouts; the linked project folder has none.
@@ -295,15 +330,7 @@ export const layer: Layer.Layer<
           branch,
           projectCommands: TaskFolders.projectCommandsForLink(context.thread.linkOrigin),
           recreate: (checkout) =>
-            gitWorkflow.pruneWorktrees({ cwd: checkout.repositoryPath }).pipe(
-              Effect.andThen(
-                gitWorkflow.createWorktree(
-                  { cwd: checkout.repositoryPath, refName: branch, path: checkout.worktreePath },
-                  // The restore that follows needs index.lock.
-                  { refreshIndexBeforeReturning: true },
-                ),
-              ),
-            ),
+            recreateWorktree(checkout.repositoryPath, checkout.worktreePath, branch),
         });
       } else if (worktreePath != null && branch != null) {
         // Recreated only where the server would have made it, as turn start does.
@@ -319,16 +346,7 @@ export const layer: Layer.Layer<
           yield* ensureProviderCanOpen;
           const project = yield* projects.get(context.thread.projectId);
           if (Option.isSome(project)) {
-            const recreate = gitWorkflow
-              .pruneWorktrees({ cwd: project.value.workspaceRoot })
-              .pipe(
-                Effect.andThen(
-                  gitWorkflow.createWorktree(
-                    { cwd: project.value.workspaceRoot, refName: branch, path: worktreePath },
-                    { refreshIndexBeforeReturning: true },
-                  ),
-                ),
-              );
+            const recreate = recreateWorktree(project.value.workspaceRoot, worktreePath, branch);
             if (leftover) {
               if (!(yield* isolated)) return yield* sharedWorkspace();
               yield* Effect.uninterruptible(

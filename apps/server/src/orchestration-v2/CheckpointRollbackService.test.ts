@@ -4,6 +4,7 @@ import {
   CheckpointId,
   CheckpointRef,
   EventId,
+  GitCommandError,
   MessageId,
   NodeId,
   type OrchestrationV2DomainEvent,
@@ -191,9 +192,20 @@ it.effect.each([
   { order: "cleanup-first", restoreFiles: true, leavesFolder: true, provider: "reused" },
   // Reconcile hands the instance to cursor after the check, while the checkout is recreated.
   { order: "cleanup-first", restoreFiles: true, leavesFolder: true, provider: "reconciled" },
+  // Storage cleanup removed the merged local branch alongside its worktree.
+  { order: "cleanup-first", restoreFiles: true, branchDeleted: true },
 ])("locks rollback with %s", (row) =>
   Effect.gen(function* () {
-    const { order, restoreFiles, unmanaged, leavesFolder, shared, createFails, provider } = row;
+    const {
+      order,
+      restoreFiles,
+      unmanaged,
+      leavesFolder,
+      shared,
+      createFails,
+      provider,
+      branchDeleted,
+    } = row;
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const workspaceRoot = yield* fileSystem.realPath(
@@ -266,13 +278,45 @@ it.effect.each([
                 assert.deepEqual(input, { cwd: workspaceRoot });
                 calls.push("prune");
               }),
+            resolvePublishedBranchRef: (cwd, refName) =>
+              Effect.sync(() => {
+                assert.equal(cwd, workspaceRoot);
+                assert.equal(refName, branch);
+                calls.push("resolve-published");
+                return null;
+              }),
             createWorktree: (input) =>
               Effect.gen(function* () {
-                assert.deepEqual(input, {
-                  cwd: workspaceRoot,
-                  refName: branch,
-                  path: worktreePath,
-                });
+                if (branchDeleted && input.newRefName === undefined) {
+                  assert.deepEqual(input, {
+                    cwd: workspaceRoot,
+                    refName: branch,
+                    path: worktreePath,
+                  });
+                  calls.push("create-missing-branch");
+                  return yield* new GitCommandError({
+                    operation: "GitVcsDriver.createWorktree",
+                    command: "git worktree add",
+                    cwd: workspaceRoot,
+                    detail: `fatal: invalid reference: ${branch}`,
+                    reason: "ref_not_found",
+                  });
+                }
+                assert.deepEqual(
+                  input,
+                  branchDeleted
+                    ? {
+                        cwd: workspaceRoot,
+                        refName: "HEAD",
+                        newRefName: branch,
+                        path: worktreePath,
+                      }
+                    : {
+                        cwd: workspaceRoot,
+                        refName: branch,
+                        path: worktreePath,
+                      },
+                );
                 calls.push("create");
                 if (provider === "reconciled") registeredDrivers.set("grok", "cursor");
                 if (createFails) return yield* Effect.die("the branch is gone");
@@ -440,10 +484,13 @@ it.effect.each([
         ? ["session", "files", "projection"]
         : ["session", "projection"];
       const recreates = !leavesFolder || restoreFiles;
+      const recreateCalls = branchDeleted
+        ? ["prune", "create-missing-branch", "resolve-published", "create"]
+        : ["prune", "create"];
       assert.deepEqual(
         calls,
         order === "cleanup-first"
-          ? ["cleanup", ...(recreates ? ["prune", "create"] : []), ...rollbackCalls]
+          ? ["cleanup", ...(recreates ? recreateCalls : []), ...rollbackCalls]
           : [...rollbackCalls, "cleanup"],
       );
       if (!recreates) {
