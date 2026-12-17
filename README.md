@@ -44,10 +44,22 @@ To run a dev server instead of a build, use `pnpm dev` (or `pnpm dev:desktop` fo
 
 ## Syncing with upstream
 
+Install the local git merge driver once per clone so GT translation catalogs merge by key instead of conflicting on upstream reorders:
+
+```bash
+node scripts/i18n-merge-catalogs.ts --install-driver
+```
+
+Fetch and merge upstream, then rebuild the translation catalogs from the merged source and verify them:
+
 ```bash
 git fetch upstream
 git merge upstream/main
+node scripts/i18n-merge-catalogs.ts
+./node_modules/.bin/vp run i18n:check
 ```
+
+`node scripts/i18n-merge-catalogs.ts` regenerates each app's `en.json`, merges every locale catalog in `en.json` key order, formats the JSON files, and exits non-zero if any keys still need translations.
 
 ## Documentation
 
