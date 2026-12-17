@@ -124,10 +124,11 @@ it.layer(layerTest)("t3 worktree CLI", (it) => {
       yield* runGit(dir, ["add", "a.txt"]);
       yield* runGit(dir, ["commit", "-m", "a"]);
       const head = yield* runGit(dir, ["commit-tree", "-p", "HEAD", "-m", "later", "HEAD^{tree}"]);
+      const runner = yield* ProcessRunner.ProcessRunner;
       const git = (cwd: string, args: ReadonlyArray<string>) =>
-        ProcessRunner.ProcessRunner.pipe(
-          Effect.flatMap((runner) => runner.run({ command: "git", args, cwd })),
-        );
+        runner
+          .run({ command: "git", args, cwd })
+          .pipe(Effect.orElseSucceed(() => ({ code: null, stdout: "" })));
       const missing = "0".repeat(40);
       const match = yield* findSquashMergedPullRequest({
         git,

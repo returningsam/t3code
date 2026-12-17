@@ -1,6 +1,7 @@
 import { GitCommandError } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isAbsolutePath, isExplicitRelativePath } from "@t3tools/shared/path";
+import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -367,6 +368,18 @@ const requireContainerLayout = Effect.fn("cli.worktree.requireContainerLayout")(
 });
 
 const REGISTRY_FILE = "worktree-repos";
+
+const decodeMergedPullRequests = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({
+        number: Schema.Number,
+        headRefOid: Schema.String,
+        isCrossRepository: Schema.Boolean,
+      }),
+    ),
+  ),
+);
 
 /** Adds `container` to the registry `t3 worktree gc --all` reads. Failures are ignored. */
 const registerContainer = Effect.fn("cli.worktree.registerContainer")(function* (
@@ -956,7 +969,7 @@ export const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: Wo
   const git = yield* makeGitRunner;
   const cwd = options.cwd ?? (yield* HostProcess.WorkingDirectory);
   const dryRun = options.dryRun === true;
-  const nowMs = options.nowMs ?? Date.now();
+  const nowMs = options.nowMs ?? (yield* Clock.currentTimeMillis);
   const registry = path.join(gate.baseDir, REGISTRY_FILE);
   const output: Array<string> = [];
   const print = (line: string) =>
@@ -1022,14 +1035,7 @@ export const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: Wo
       );
       const parsed =
         result !== null && result.code === 0
-          ? yield* Effect.try(
-              () =>
-                JSON.parse(result.stdout) as ReadonlyArray<{
-                  number: number;
-                  headRefOid: string;
-                  isCrossRepository: boolean;
-                }>,
-            ).pipe(Effect.orElseSucceed(() => null))
+          ? yield* decodeMergedPullRequests(result.stdout).pipe(Effect.orElseSucceed(() => null))
           : null;
       if (parsed === null) {
         ghOk = false;

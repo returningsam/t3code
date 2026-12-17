@@ -2176,7 +2176,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       ).pipe(Effect.andThen(report(true)), Effect.uninterruptible);
       return;
     }
-    const remotes = yield* listRemoteNames(cwd).pipe(Effect.orElseSucceed(() => []));
+    const remotes = yield* listRemoteNames(cwd).pipe(
+      Effect.orElseSucceed((): ReadonlyArray<string> => []),
+    );
     const primaryRemote = remotes.includes("origin") ? "origin" : (remotes[0] ?? null);
     const defaultBranch =
       primaryRemote === null
