@@ -35,8 +35,9 @@ An agent can delegate by role instead of naming a model. T3 Code then picks the 
 | `shots`                | Capturing screenshots                      |
 | `question`             | Answering a question about the code        |
 
-- Each role lists models in order of preference. Most roles stay on the parent thread's provider while it has usage left, and on the parent's own model when the role lists it. `reviewer-conventions` and `shots` always try their list in order.
-- The usage floors under the role lists set when routing moves off a provider that is running low.
+- Each role lists models in order of preference. Delegated `implementer-*` roles and non-mixed `reviewer-core` stay on the parent thread's provider, falling back only across that provider's own pools (including the parent's model at `medium` effort when `hydrogen-l-tf` drops below 30% on Antigravity) and stopping at the hard floor. `question`, `reviewer-risk`, mixed-family review slots, and new-thread `implementer-*` capability lookups route across providers; `reviewer-conventions` and `shots` always try their list in order.
+- The usage floors under the role lists set when routing switches pools or providers and when it stops and asks you instead of running below the hard floor (15% by default).
+- Mixed-family review slots (`mixedReview` on `reviewer-core` or `reviewer-risk`) pick top-tier models from the `reviewer-risk` list (`high` effort for `reviewer-core`, `xhigh` for `reviewer-risk`), rotating across distinct model families and staying on top tier when only one family is available.
 - When the agent names a provider or model itself, its choice wins over the role.
 - Routing looks at usage only while [agents can see usage limits](./usage.md#agent-visible-usage-limits). Otherwise it stays on the parent thread's provider when the role lists it, and takes the role's first choice when it doesn't.
 - Roles route only on the machine the parent thread runs on. To delegate to a linked machine, the agent names the provider and model.
