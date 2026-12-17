@@ -107,9 +107,14 @@ export const requireSomeRepository = (
   );
 };
 
+export interface TaskFolderBranchCleanupResult extends GitVcsDriver.ContainerBranchCleanupResult {
+  readonly repositoryPath: string;
+}
+
 interface TaskFolderRemoval {
   readonly removed: ReadonlyArray<string>;
   readonly kept: ReadonlyArray<{ readonly path: string; readonly reason: string }>;
+  readonly branches: ReadonlyArray<TaskFolderBranchCleanupResult>;
 }
 
 /** One checkout of a task folder, as removal sees it. */
@@ -213,6 +218,14 @@ export class TaskFolders extends Context.Service<
       /** Anything but permitted leaves the project's teardown command out. */
       readonly projectCommands: ProjectCommandsNow;
       readonly deleteBranch?: string | undefined;
+      readonly branchCleanup?:
+        | {
+            readonly mergedPr?: boolean | undefined;
+            readonly mergedPrHeadSha?: string | null | undefined;
+            readonly defaultRef?: string | null | undefined;
+            readonly defaultBranch?: string | null | undefined;
+          }
+        | undefined;
       readonly inspect?: (
         checkout: TaskFolderCheckout,
         phase: "teardown" | "remove",
@@ -949,25 +962,99 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const removeCheckout = Effect.fnUntraced(function* (
-    checkout: TaskFolderCheckout,
-    force: boolean,
+  const cleanupCheckoutBranches = Effect.fnUntraced(function* (
+    repositoryPath: string,
+    worktreeBranch: string | null,
     deleteBranch: string | undefined,
+    branchCleanup?: {
+      readonly mergedPr?: boolean | undefined;
+      readonly mergedPrHeadSha?: string | null | undefined;
+      readonly defaultRef?: string | null | undefined;
+      readonly defaultBranch?: string | null | undefined;
+    },
   ) {
-    yield* git.removeWorktree({
-      cwd: checkout.repositoryPath,
-      path: checkout.worktreePath,
-      force,
-    });
+    const cleanupTargetBranch = worktreeBranch ?? deleteBranch ?? null;
+    const branches: ReadonlyArray<GitVcsDriver.ContainerBranchCleanupResult> =
+      cleanupTargetBranch === null
+        ? []
+        : yield* gitDriver
+            .cleanupContainerWorktreeBranches({
+              cwd: repositoryPath,
+              worktreeBranch: cleanupTargetBranch,
+              ...(branchCleanup?.mergedPr
+                ? {
+                    mergedPr: true,
+                    mergedPrHeadSha: branchCleanup.mergedPrHeadSha,
+                    defaultRef: branchCleanup.defaultRef,
+                    defaultBranch: branchCleanup.defaultBranch,
+                  }
+                : {}),
+            })
+            .pipe(
+              Effect.catch((error) =>
+                Effect.succeed<ReadonlyArray<GitVcsDriver.ContainerBranchCleanupResult>>([
+                  {
+                    branch: cleanupTargetBranch,
+                    outcome: "failed",
+                    reason: failureDetail(error),
+                  },
+                ]),
+              ),
+            );
     if (deleteBranch !== undefined) {
+      // Drop any local tracking link to `deleteBranch` before removing it.
+      for (const entry of branches) {
+        if (entry.outcome !== "removed" && entry.branch !== deleteBranch) {
+          yield* gitDriver
+            .unlinkTrackingBranch({
+              cwd: repositoryPath,
+              branch: deleteBranch,
+              trackingBranch: entry.branch,
+              created: false,
+            })
+            .pipe(Effect.ignoreCause({ log: true }));
+        }
+      }
       yield* git
         .deleteLocalBranch({
-          cwd: checkout.repositoryPath,
+          cwd: repositoryPath,
           refName: deleteBranch,
           force: true,
         })
         .pipe(Effect.ignoreCause({ log: true }));
     }
+    return branches.map((entry): TaskFolderBranchCleanupResult => ({
+      ...entry,
+      repositoryPath,
+    }));
+  });
+
+  const removeCheckout = Effect.fnUntraced(function* (
+    checkout: TaskFolderCheckout,
+    force: boolean,
+    deleteBranch: string | undefined,
+    branchCleanup?: {
+      readonly worktreeBranch?: string | null | undefined;
+      readonly mergedPr?: boolean | undefined;
+      readonly mergedPrHeadSha?: string | null | undefined;
+      readonly defaultRef?: string | null | undefined;
+      readonly defaultBranch?: string | null | undefined;
+    },
+  ) {
+    const worktreeBranch =
+      branchCleanup?.worktreeBranch ??
+      (yield* git.currentBranch(checkout.worktreePath).pipe(Effect.orElseSucceed(() => null)));
+    yield* git.removeWorktree({
+      cwd: checkout.repositoryPath,
+      path: checkout.worktreePath,
+      force,
+    });
+    return yield* cleanupCheckoutBranches(
+      checkout.repositoryPath,
+      worktreeBranch,
+      deleteBranch,
+      branchCleanup,
+    );
   });
 
   // Folders whose creation ended before the project's layout command started, while their
@@ -984,9 +1071,12 @@ const make = Effect.gen(function* () {
   ) {
     const removed: string[] = [];
     const kept: Array<{ path: string; reason: string }> = [];
+    const branches: TaskFolderBranchCleanupResult[] = [];
     let remaining = taskFolder.repositories;
     const inspect = (checkout: TaskFolderCheckout, phase: "teardown" | "remove") =>
       input.inspect?.(checkout, phase) ?? Effect.succeed({ keep: null, force: input.force });
+    const capturedBranches = new Map<string, string | null>();
+    let layoutRemoved = false;
     // The project's own teardown goes first; what it leaves is removed below as usual. Only when
     // every checkout may go: the command cannot be told which ones to keep.
     const layout = laidOut
@@ -1012,6 +1102,13 @@ const make = Effect.gen(function* () {
         return true;
       });
       if (yield* allGo) {
+        for (const checkout of checkouts) {
+          if (!(yield* exists(checkout.worktreePath))) continue;
+          capturedBranches.set(
+            checkout.worktreePath,
+            yield* git.currentBranch(checkout.worktreePath).pipe(Effect.orElseSucceed(() => null)),
+          );
+        }
         yield* runLayoutCommand(
           "remove",
           layout.command,
@@ -1023,9 +1120,18 @@ const make = Effect.gen(function* () {
           // again, and the command stays unrun when one is now kept.
           Effect.map(allGo, (go) => (go ? () => {} : null)),
         ).pipe(Effect.ignoreCause({ log: true }));
+        layoutRemoved = true;
       }
     }
-    const removeOne = Effect.fnUntraced(function* (checkout: TaskFolderCheckout) {
+    const removeOne = Effect.fnUntraced(function* (
+      checkout: TaskFolderCheckout,
+      isProjectCheckout: boolean,
+    ) {
+      const deleteBranchForCheckout = keepBranchIn.has(checkout.repositoryPath)
+        ? undefined
+        : input.deleteBranch;
+      const checkoutBranchCleanup =
+        isProjectCheckout && input.branchCleanup?.mergedPr ? input.branchCleanup : undefined;
       if (!(yield* exists(checkout.worktreePath))) {
         // Before layout, a missing checkout is one Git never made. A prune then could delete a
         // concurrent `git worktree add`'s folder before Git locks it.
@@ -1034,6 +1140,18 @@ const make = Effect.gen(function* () {
             .pruneWorktrees({ cwd: checkout.repositoryPath })
             .pipe(Effect.ignoreCause({ log: true }));
         }
+        if (layoutRemoved) {
+          const capturedBranch = capturedBranches.get(checkout.worktreePath) ?? null;
+          if (capturedBranch !== null || deleteBranchForCheckout !== undefined) {
+            const branchResults = yield* cleanupCheckoutBranches(
+              checkout.repositoryPath,
+              capturedBranch,
+              deleteBranchForCheckout,
+              checkoutBranchCleanup,
+            );
+            branches.push(...branchResults);
+          }
+        }
         return true;
       }
       const { keep, force } = yield* inspect(checkout, "remove");
@@ -1041,13 +1159,17 @@ const make = Effect.gen(function* () {
         kept.push({ path: checkout.worktreePath, reason: keep });
         return false;
       }
-      return yield* removeCheckout(
-        checkout,
-        force,
-        keepBranchIn.has(checkout.repositoryPath) ? undefined : input.deleteBranch,
-      ).pipe(
+      return yield* removeCheckout(checkout, force, deleteBranchForCheckout, {
+        worktreeBranch: capturedBranches.get(checkout.worktreePath),
+        ...checkoutBranchCleanup,
+      }).pipe(
+        Effect.tap((branchResults) =>
+          Effect.sync(() => {
+            removed.push(checkout.worktreePath);
+            branches.push(...branchResults);
+          }),
+        ),
         Effect.as(true),
-        Effect.tap(() => Effect.sync(() => removed.push(checkout.worktreePath))),
         Effect.catch((cause) =>
           Effect.sync(() => {
             kept.push({ path: checkout.worktreePath, reason: failureDetail(cause) });
@@ -1067,7 +1189,7 @@ const make = Effect.gen(function* () {
         kept.push({ path: repository.worktreePath, reason: "holds a repository that was kept" });
         continue;
       }
-      if (!(yield* removeOne(repository))) continue;
+      if (!(yield* removeOne(repository, false))) continue;
       remaining = remaining.filter((entry) => entry.worktreePath !== repository.worktreePath);
       // After each one, so a crash leaves a record that matches the disk.
       if (input.forget) yield* store.put({ ...taskFolder, repositories: remaining });
@@ -1080,10 +1202,13 @@ const make = Effect.gen(function* () {
         if (yield* exists(projectPath))
           kept.push({ path: projectPath, reason: "holds a repository that was kept" });
       } else {
-        projectGone = yield* removeOne({
-          worktreePath: projectPath,
-          repositoryPath: taskFolder.projectRoot,
-        });
+        projectGone = yield* removeOne(
+          {
+            worktreePath: projectPath,
+            repositoryPath: taskFolder.projectRoot,
+          },
+          true,
+        );
       }
     } else if (!projectHoldsKept) {
       // A folder that stays keeps its links: restoring relinks only a folder that is gone.
@@ -1118,7 +1243,7 @@ const make = Effect.gen(function* () {
         neverLaidOut.delete(taskFolder.root);
       }
     }
-    return { removed, kept } satisfies TaskFolderRemoval;
+    return { removed, kept, branches } satisfies TaskFolderRemoval;
   });
 
   const requireTaskFolder = Effect.fnUntraced(function* (
@@ -1505,13 +1630,7 @@ const make = Effect.gen(function* () {
               Effect.forEach(
                 branchMadeIn,
                 (cwd) =>
-                  git
-                    .deleteLocalBranch({
-                      cwd,
-                      refName: branch,
-                      force: true,
-                    })
-                    .pipe(Effect.ignore),
+                  cleanupCheckoutBranches(cwd, branch, branch).pipe(Effect.asVoid, Effect.ignore),
                 { concurrency: REPOSITORY_CONCURRENCY, discard: true },
               ),
             ),
@@ -1638,37 +1757,59 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(fail("add-repository", "Could not list branches")))).includes(
           branch,
         );
+        const linked: GitVcsDriver.TrackingBranchLink[] = [];
+        const progress: GitVcsDriver.CreateWorktreeProgress = {
+          onTrackingBranchLinked: (link) => Effect.sync(() => linked.push(link)),
+        };
+        const unlinkRecorded = Effect.forEach(
+          linked,
+          (link) =>
+            gitDriver
+              .unlinkTrackingBranch({ cwd: repositoryPath, ...link })
+              .pipe(Effect.ignoreCause({ log: true })),
+          { discard: true },
+        );
         yield* Effect.gen(function* () {
           yield* fileSystem.makeDirectory(path.dirname(worktreePath), { recursive: true });
           if (existing) {
             // The thread's branch is already there, so it is checked out, not started again.
-            yield* git.createWorktree({
-              cwd: repositoryPath,
-              refName: branch,
-              path: worktreePath,
-            });
+            yield* git.createWorktree(
+              {
+                cwd: repositoryPath,
+                refName: branch,
+                path: worktreePath,
+              },
+              { progress },
+            );
           } else {
             const start = yield* repositoryStart(repositoryPath, startFromOrigin);
-            yield* git.createWorktree({
-              cwd: repositoryPath,
-              refName: start.refName,
-              newRefName: branch,
-              baseRefName: start.baseRefName,
-              path: worktreePath,
-            });
+            yield* git.createWorktree(
+              {
+                cwd: repositoryPath,
+                refName: start.refName,
+                newRefName: branch,
+                baseRefName: start.baseRefName,
+                path: worktreePath,
+              },
+              { progress },
+            );
           }
         }).pipe(
           // Git keeps a worktree whose post-checkout hook failed; nothing records it, so it goes.
           Effect.onError(() =>
-            occupied(worktreePath).pipe(
-              Effect.flatMap((left) =>
-                left
-                  ? removeCheckout(
-                      { repositoryPath, worktreePath },
-                      true,
-                      existing ? undefined : branch,
-                    )
-                  : Effect.void,
+            unlinkRecorded.pipe(
+              Effect.andThen(
+                occupied(worktreePath).pipe(
+                  Effect.flatMap((left) =>
+                    left
+                      ? removeCheckout(
+                          { repositoryPath, worktreePath },
+                          true,
+                          existing ? undefined : branch,
+                        )
+                      : Effect.void,
+                  ),
+                ),
               ),
               Effect.ignoreCause({ log: true }),
               Effect.andThen(relink),
@@ -1687,11 +1828,17 @@ const make = Effect.gen(function* () {
           .put(updated)
           .pipe(
             Effect.onError(() =>
-              removeCheckout(
-                { repositoryPath, worktreePath },
-                true,
-                existing ? undefined : branch,
-              ).pipe(Effect.ignoreCause({ log: true }), Effect.andThen(relink)),
+              unlinkRecorded.pipe(
+                Effect.andThen(
+                  removeCheckout(
+                    { repositoryPath, worktreePath },
+                    true,
+                    existing ? undefined : branch,
+                  ),
+                ),
+                Effect.ignoreCause({ log: true }),
+                Effect.andThen(relink),
+              ),
             ),
           );
         return updated;
@@ -1701,7 +1848,8 @@ const make = Effect.gen(function* () {
 
   const remove: TaskFolders["Service"]["remove"] = Effect.fnUntraced(function* (input) {
     const taskFolder = yield* store.findContaining(input.root);
-    if (taskFolder === null || taskFolder.root !== input.root) return { removed: [], kept: [] };
+    if (taskFolder === null || taskFolder.root !== input.root)
+      return { removed: [], kept: [], branches: [] };
     return yield* removeLocked(taskFolder, input);
   });
 
@@ -1712,11 +1860,26 @@ const make = Effect.gen(function* () {
     const target = path.resolve(input.path);
     if (taskFolder === null || (target !== taskFolder.root && target !== taskFolder.projectPath))
       return false;
-    const { kept } = yield* removeLocked(taskFolder, {
+    const { kept, branches } = yield* removeLocked(taskFolder, {
       force: input.force,
       forget: true,
       projectCommands: input.projectCommands,
     });
+    for (const branch of branches) {
+      if (branch.outcome === "kept") {
+        yield* Effect.logInfo("TaskFolders.removeIfTaskFolder: kept tracking branch", {
+          repositoryPath: branch.repositoryPath,
+          branch: branch.branch,
+          reason: branch.reason,
+        });
+      } else if (branch.outcome === "failed") {
+        yield* Effect.logWarning("TaskFolders.removeIfTaskFolder: failed to clean up branch", {
+          repositoryPath: branch.repositoryPath,
+          branch: branch.branch,
+          reason: branch.reason,
+        });
+      }
+    }
     if (kept.length > 0) {
       return yield* new TaskFolderError({
         operation: "remove",
@@ -1748,23 +1911,46 @@ const make = Effect.gen(function* () {
             ),
           );
     const renamed: string[] = [];
+    const linked: Array<readonly [cwd: string, link: GitVcsDriver.TrackingBranchLink]> = [];
     yield* Effect.forEach(
       cwds,
       (cwd) =>
         git
-          .renameBranch({ cwd, oldBranch: input.oldBranch, newBranch: branch, exactName: true })
+          .renameBranch({
+            cwd,
+            oldBranch: input.oldBranch,
+            newBranch: branch,
+            exactName: true,
+            onTrackingBranchLinked: (link) => Effect.sync(() => linked.push([cwd, link])),
+          })
           .pipe(Effect.tap(() => Effect.sync(() => renamed.push(cwd)))),
       { discard: true },
     ).pipe(
       // One name everywhere or the old one everywhere.
       Effect.onError(() =>
         Effect.forEach(
-          renamed,
-          (cwd) =>
-            git
-              .renameBranch({ cwd, oldBranch: branch, newBranch: input.oldBranch, exactName: true })
+          linked,
+          ([cwd, link]) =>
+            gitDriver
+              .unlinkTrackingBranch({ cwd, ...link })
               .pipe(Effect.ignoreCause({ log: true })),
           { discard: true },
+        ).pipe(
+          Effect.andThen(
+            Effect.forEach(
+              renamed,
+              (cwd) =>
+                git
+                  .renameBranch({
+                    cwd,
+                    oldBranch: branch,
+                    newBranch: input.oldBranch,
+                    exactName: true,
+                  })
+                  .pipe(Effect.ignoreCause({ log: true })),
+              { discard: true },
+            ),
+          ),
         ),
       ),
       Effect.mapError(renameFailed),

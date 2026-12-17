@@ -4311,7 +4311,7 @@ export const layerWsRpc = (
                   }),
               ),
               Effect.flatMap((removed) =>
-                removed ? Effect.void : gitWorkflow.removeWorktree(input),
+                removed ? Effect.void : gitWorkflow.removeWorktreeAndCleanupBranches(input),
               ),
               // No project-root refresh here: the client awaits vcs.refreshStatus right after, and a
               // second refresh would queue behind this one and reread an unchanged repository.

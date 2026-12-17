@@ -38,6 +38,8 @@ export interface TaskFoldersTestState {
   onLayoutCommand?: Effect.Effect<void>;
   /** Runs in place of forgetting a task folder's record. */
   onForget?: Effect.Effect<void, TaskFolderError>;
+  /** Runs in place of persisting a task folder's record. */
+  onPut?: Effect.Effect<void, TaskFolderError> | undefined;
 }
 
 /**
@@ -59,6 +61,8 @@ export const layerTaskFoldersWithGit = (
         createWorktree: git.createWorktree,
         removeWorktree: git.removeWorktree,
         deleteLocalBranch: git.deleteLocalBranch,
+        unlinkTrackingBranch: git.unlinkTrackingBranch,
+        cleanupContainerWorktreeBranches: git.cleanupContainerWorktreeBranches,
         listLocalBranchNames: (cwd) =>
           git
             .listLocalBranchNames(cwd)
@@ -99,6 +103,7 @@ export const layerTaskFoldersWithGit = (
         Effect.map(TaskFolderStore.TaskFolderStore, (store) =>
           TaskFolderStore.TaskFolderStore.of({
             ...store,
+            put: (folder) => Effect.suspend(() => state.onPut ?? store.put(folder)),
             remove: (root) => Effect.suspend(() => state.onForget ?? store.remove(root)),
           }),
         ),

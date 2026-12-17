@@ -86,7 +86,9 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Cause from "effect/Cause";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
@@ -135,6 +137,7 @@ import {
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import * as GitManager from "./git/GitManager.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
@@ -200,6 +203,9 @@ import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as PrOutcomes from "./prOutcomes/PrOutcomes.ts";
 import * as HeavyQueueService from "./heavyQueue/HeavyQueueService.ts";
+import { ContainerLayoutEnabled } from "./vcs/ContainerLayoutEnabled.ts";
+import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
+import * as VcsDriverRegistry from "./vcs/VcsDriverRegistry.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
@@ -7007,4 +7013,183 @@ it.effect("workspace.heavyQueueStatus refuses when worktreeWorkflowEnabled is of
       assert.include(err.detail, "Worktree workflow tools are off");
     }
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+const vcsRemoveWorktreeRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      typeof WS_METHODS.vcsRemoveWorktree
+    > => tag !== WS_METHODS.vcsRemoveWorktree,
+  ),
+);
+
+it.live(
+  "vcs.removeWorktree cleans up safe container tracking branches when enabled, keeps checked-out or unpushed ones, and skips when off",
+  () => {
+    let workflowEnabled = true;
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const gitDriver = yield* GitVcsDriver.GitVcsDriver;
+      const runGit = (cwd: string, args: ReadonlyArray<string>) =>
+        gitDriver
+          .execute({ operation: "ws-remove-worktree-test", cwd, args })
+          .pipe(Effect.map((result) => result.stdout.trim()));
+
+      const container = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-ws-remove-wt-" }),
+      );
+      const mainDir = path.join(container, "main");
+      yield* fs.makeDirectory(mainDir, { recursive: true });
+      yield* fs.writeFileString(path.join(container, "t3.json"), '{"containerLayout":true}\n');
+      yield* runGit(mainDir, ["init", "-b", "main"]);
+      yield* runGit(mainDir, ["config", "user.email", "ws@example.test"]);
+      yield* runGit(mainDir, ["config", "user.name", "WS Test"]);
+      yield* fs.writeFileString(path.join(mainDir, "README.md"), "hello\n");
+      yield* runGit(mainDir, ["add", "."]);
+      yield* runGit(mainDir, ["commit", "-m", "initial"]);
+
+      const scopes = [AuthSourceControlWriteScope];
+      const gitWorkflowLayer = GitWorkflowService.layer.pipe(
+        Layer.provide(Layer.succeed(GitVcsDriver.GitVcsDriver, gitDriver)),
+        Layer.provide(
+          Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
+            detect: () => Effect.succeed(null),
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(GitManager.GitManager)({
+            invalidateLocalStatus: () => Effect.void,
+            invalidateRemoteStatus: () => Effect.void,
+            invalidateStatus: () => Effect.void,
+          }),
+        ),
+        Layer.provide(NodeServices.layer),
+      );
+      const services = Layer.mergeAll(
+        layerUnusedConfigRpcServices,
+        gitWorkflowLayer,
+        Layer.mock(TaskFolders.TaskFolders)({
+          removeIfTaskFolder: () => Effect.succeed(false),
+        }),
+        Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({
+          refreshLocalStatus: () =>
+            Effect.succeed({
+              isRepo: false,
+              hasPrimaryRemote: false,
+              isDefaultRef: false,
+              refName: null,
+              hasWorkingTreeChanges: false,
+              workingTree: { files: [], insertions: 0, deletions: 0 },
+            }),
+        }),
+        Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+        Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+        Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+        Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+        Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+        Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+        Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+      );
+      const client = yield* RpcTest.makeClient(vcsRemoveWorktreeRpcs).pipe(
+        Effect.provide(
+          layerWsRpc(
+            {
+              sessionId: AuthSessionId.make("vcs-remove-wt-test"),
+              subject: "vcs-remove-wt-test",
+              method: "browser-session-cookie",
+              scopes,
+            },
+            {},
+            yield* ServerBrowser.ServerBrowser,
+            () => Effect.void,
+            { secretReferences: true },
+          ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+        ),
+      );
+
+      // 1. Clean tracking branch is deleted while wt/<branch> stays for thread resume.
+      const clean = yield* gitDriver.createWorktree(
+        { cwd: mainDir, refName: "main", newRefName: "feat/clean", path: null },
+        { layoutBranch: true },
+      );
+      assert.equal(
+        yield* runGit(mainDir, ["branch", "--format=%(refname:short)", "--list", "feat/clean"]),
+        "feat/clean",
+      );
+      yield* client[WS_METHODS.vcsRemoveWorktree]({ cwd: mainDir, path: clean.worktree.path });
+      assert.equal(
+        yield* runGit(mainDir, ["branch", "--format=%(refname:short)", "--list", "feat/clean"]),
+        "",
+      );
+      assert.equal(
+        yield* runGit(mainDir, ["branch", "--format=%(refname:short)", "--list", "wt/feat/clean"]),
+        "wt/feat/clean",
+      );
+
+      // 2. Checked-out tracking branch in main/ is kept.
+      const checkedOut = yield* gitDriver.createWorktree(
+        { cwd: mainDir, refName: "main", newRefName: "feat/checked", path: null },
+        { layoutBranch: true },
+      );
+      yield* runGit(mainDir, ["checkout", "feat/checked"]);
+      yield* client[WS_METHODS.vcsRemoveWorktree]({ cwd: mainDir, path: checkedOut.worktree.path });
+      assert.equal(
+        yield* runGit(mainDir, ["branch", "--format=%(refname:short)", "--list", "feat/checked"]),
+        "feat/checked",
+      );
+      yield* runGit(mainDir, ["checkout", "main"]);
+
+      // 3. Tracking branch with unpushed commits is kept.
+      const unpushed = yield* gitDriver.createWorktree(
+        { cwd: mainDir, refName: "main", newRefName: "feat/unpushed", path: null },
+        { layoutBranch: true },
+      );
+      yield* fs.writeFileString(path.join(unpushed.worktree.path, "a.txt"), "work\n");
+      yield* runGit(unpushed.worktree.path, ["add", "."]);
+      yield* runGit(unpushed.worktree.path, ["commit", "-m", "unpushed"]);
+      yield* runGit(mainDir, ["branch", "-f", "feat/unpushed", "wt/feat/unpushed"]);
+      yield* client[WS_METHODS.vcsRemoveWorktree]({ cwd: mainDir, path: unpushed.worktree.path });
+      assert.equal(
+        yield* runGit(mainDir, ["branch", "--format=%(refname:short)", "--list", "feat/unpushed"]),
+        "feat/unpushed",
+      );
+
+      // 4. When worktreeWorkflowEnabled is off, tracking branch is skipped.
+      const offWt = yield* gitDriver.createWorktree(
+        { cwd: mainDir, refName: "main", newRefName: "feat/off", path: null },
+        { layoutBranch: true },
+      );
+      workflowEnabled = false;
+      yield* client[WS_METHODS.vcsRemoveWorktree]({ cwd: mainDir, path: offWt.worktree.path });
+      assert.equal(
+        yield* runGit(mainDir, ["branch", "--format=%(refname:short)", "--list", "feat/off"]),
+        "feat/off",
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layerWorkflowRpcTest,
+          GitVcsDriver.layer.pipe(
+            Layer.provide(
+              Layer.succeed(
+                ContainerLayoutEnabled,
+                Effect.sync(() => workflowEnabled),
+              ),
+            ),
+            Layer.provideMerge(
+              ServerConfigModule.layerTest(process.cwd(), { prefix: "t3-ws-git-" }),
+            ),
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
+      ),
+      Effect.scoped,
+    );
+  },
 );

@@ -335,12 +335,28 @@ function CleanupResults({
             ? ((entry.threadId === null
                 ? entry.path
                 : entry.path?.split(/[\\/]/).findLast(Boolean)) ?? gt`Worktrees`)
-            : entry.kind === "logs"
-              ? gt`Rotated logs`
-              : gt`Browser artifacts`;
+            : entry.kind === "branch"
+              ? (entry.branch ?? gt`Branch`)
+              : entry.kind === "logs"
+                ? gt`Rotated logs`
+                : gt`Browser artifacts`;
+        const controlText = [
+          entry.kind !== "worktree" && entry.kind !== "branch" && entry.files !== null
+            ? gt`${plural(
+                { count: entry.files },
+                {
+                  one: part`${{ formatted: entry.files.toLocaleString(locale) }} file`,
+                  other: part`${{ formatted: entry.files.toLocaleString(locale) }} files`,
+                },
+              )}`
+            : null,
+          entry.bytes !== null ? formatBytes(entry.bytes) : null,
+        ]
+          .filter(Boolean)
+          .join(" · ");
         return (
           <SettingsRow
-            key={`${entry.path ?? entry.kind}:${entry.threadId ?? index}`}
+            key={`${entry.kind}:${entry.projectPath ?? ""}:${entry.branch ?? entry.path ?? index}:${entry.threadId ?? index}`}
             title={<span className="wrap-anywhere select-text">{name}</span>}
             description={
               <span className="block space-y-2 wrap-anywhere select-text">
@@ -368,6 +384,14 @@ function CleanupResults({
                       <code className="text-foreground/80">{entry.path}</code>
                     </>
                   )}
+                  {entry.branch && (
+                    <>
+                      <span>
+                        <T>Branch</T>
+                      </span>
+                      <code className="text-foreground/80">{entry.branch}</code>
+                    </>
+                  )}
                   {entry.threadTitle && (
                     <>
                       <span>
@@ -380,24 +404,9 @@ function CleanupResults({
               </span>
             }
             control={
-              (entry.outcome === "removed" ||
-                (entry.outcome === "kept" && entry.bytes !== null)) && (
-                <span className="text-xs text-muted-foreground">
-                  {[
-                    entry.kind !== "worktree" && entry.files !== null
-                      ? gt`${plural(
-                          { count: entry.files },
-                          {
-                            one: part`${{ formatted: entry.files.toLocaleString(locale) }} file`,
-                            other: part`${{ formatted: entry.files.toLocaleString(locale) }} files`,
-                          },
-                        )}`
-                      : null,
-                    entry.bytes !== null ? formatBytes(entry.bytes) : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
+              (entry.outcome === "removed" || (entry.outcome === "kept" && entry.bytes !== null)) &&
+              controlText.length > 0 && (
+                <span className="text-xs text-muted-foreground">{controlText}</span>
               )
             }
           />

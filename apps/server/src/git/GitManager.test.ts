@@ -2002,6 +2002,66 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
   );
 
   it.effect(
+    "branchPullRequest allowUnpublishedLookup queries a local-tracking branch after its remote ref is deleted",
+    () =>
+      Effect.gen(function* () {
+        const repoDir = yield* makeTempDir("t3code-git-manager-");
+        yield* initRepo(repoDir);
+        const remoteDir = yield* createBareRemote();
+        yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+        yield* runGit(repoDir, ["push", "-u", "origin", "main"]);
+        yield* runGit(repoDir, ["remote", "set-head", "origin", "main"]);
+        yield* runGit(repoDir, ["branch", "wt/feat/deleted-remote", "main"]);
+        yield* runGit(repoDir, [
+          "branch",
+          "--track",
+          "feat/deleted-remote",
+          "wt/feat/deleted-remote",
+        ]);
+        yield* configureVisibleRemoteUrlWithLocalRewrite(
+          repoDir,
+          "origin",
+          "git@github.com:pingdotgg/codething-mvp.git",
+          remoteDir,
+        );
+
+        const { manager, providerCalls } = yield* makeManager({
+          providerScenario: {
+            prListByHeadSelector: {
+              "feat/deleted-remote": [
+                {
+                  number: 225,
+                  title: "Deleted remote branch",
+                  url: "https://github.com/pingdotgg/codething-mvp/pull/225",
+                  baseRefName: "main",
+                  headRefName: "feat/deleted-remote",
+                  state: "merged",
+                  isCrossRepository: false,
+                  headRepositoryNameWithOwner: "pingdotgg/codething-mvp",
+                  headRepositoryOwnerLogin: "pingdotgg",
+                },
+              ],
+            },
+          },
+        });
+
+        const defaultLookup = yield* manager.branchPullRequest({
+          cwd: repoDir,
+          branch: "feat/deleted-remote",
+        });
+        expect(defaultLookup).toBeNull();
+        expect(listedSelectors(providerCalls)).toEqual([]);
+
+        const forcedLookup = yield* manager.branchPullRequest(
+          { cwd: repoDir, branch: "feat/deleted-remote" },
+          { allowUnpublishedLookup: true },
+        );
+        expect(forcedLookup?.number).toBe(225);
+        expect(listedSelectors(providerCalls)).toEqual(["feat/deleted-remote"]);
+      }),
+  );
+
+  it.effect(
     "status does not inherit a release PR from a worktree's non-default base upstream",
     () =>
       Effect.gen(function* () {

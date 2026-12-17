@@ -458,6 +458,10 @@ export const runWorktreeNew = Effect.fn("cli.worktree.new")(function* (
   return worktreeDir;
 });
 
+export type WorktreeRmTrackingBranchResult =
+  | { readonly branch: string; readonly outcome: "removed" }
+  | { readonly branch: string; readonly outcome: "kept"; readonly reason: string };
+
 export interface WorktreeRmOptions {
   readonly target: string;
   readonly force?: boolean | undefined;
@@ -669,13 +673,87 @@ export const runWorktreeRm = Effect.fn("cli.worktree.rm")(function* (options: Wo
     ),
   );
 
+  const wtCommit = yield* git.stdout(mainCheckout, [
+    "rev-parse",
+    "--verify",
+    `refs/heads/${worktreeBranch}^{commit}`,
+  ]);
+
   yield* git.requireSuccess(mainCheckout, ["branch", "-q", "-D", "--", worktreeBranch]);
 
+  const defaultBranchShort = defaultBranch.replace(/^origin\//, "");
+  const restoreOrUnsetUpstream = Effect.fnUntraced(function* () {
+    if (yield* git.commitExists(mainCheckout, `refs/remotes/origin/${branch}`)) {
+      yield* git.requireSuccess(mainCheckout, [
+        "branch",
+        "-q",
+        `--set-upstream-to=origin/${branch}`,
+        "--",
+        branch,
+      ]);
+      return true;
+    }
+    yield* git.run(mainCheckout, ["branch", "-q", "--unset-upstream", "--", branch]);
+    return false;
+  });
+
+  let trackingBranch: WorktreeRmTrackingBranchResult | null = null;
   if (yield* git.refExists(mainCheckout, `refs/heads/${branch}`)) {
     const remote = yield* git.readConfig(mainCheckout, `branch.${branch}.remote`);
     const merge = yield* git.readConfig(mainCheckout, `branch.${branch}.merge`);
     if (remote === "." && merge === `refs/heads/${worktreeBranch}`) {
-      if (yield* git.commitExists(mainCheckout, `refs/remotes/origin/${branch}`)) {
+      const remainingWorktrees = yield* git.listWorktrees(mainCheckout);
+      const checkedOut = remainingWorktrees.find(
+        (entry) => !entry.prunable && entry.branch === branch,
+      );
+      if (checkedOut !== undefined) {
+        yield* restoreOrUnsetUpstream();
+        trackingBranch = {
+          branch,
+          outcome: "kept",
+          reason: `checked out in ${checkedOut.path}`,
+        };
+      } else if (branch === defaultBranchShort) {
+        yield* restoreOrUnsetUpstream();
+        trackingBranch = {
+          branch,
+          outcome: "kept",
+          reason: "default branch",
+        };
+      } else if (merged) {
+        const branchRef = `refs/heads/${branch}`;
+        const ancestorOfWt =
+          wtCommit !== null && (yield* git.isAncestor(mainCheckout, branchRef, wtCommit));
+        const ancestorOfDefault =
+          (yield* git.commitExists(mainCheckout, defaultBranch)) &&
+          (yield* git.isAncestor(mainCheckout, branchRef, defaultBranch));
+        if (ancestorOfWt || ancestorOfDefault) {
+          yield* git.requireSuccess(mainCheckout, ["branch", "-q", "-D", "--", branch]);
+          trackingBranch = { branch, outcome: "removed" };
+        } else {
+          yield* restoreOrUnsetUpstream();
+          const branchSha = yield* git.stdout(mainCheckout, [
+            "rev-parse",
+            "--verify",
+            `${branchRef}^{commit}`,
+          ]);
+          const pushed =
+            branchSha !== null &&
+            ((yield* git.stdout(mainCheckout, [
+              "for-each-ref",
+              "--count=1",
+              "--format=%(refname)",
+              "--contains",
+              branchSha,
+              "refs/remotes",
+            ])) ?? "") !== "";
+          trackingBranch = {
+            branch,
+            outcome: "kept",
+            reason: pushed ? `has commits not on ${worktreeBranch}` : "has unpushed commits",
+          };
+        }
+      } else if (yield* git.commitExists(mainCheckout, `refs/remotes/origin/${branch}`)) {
         yield* git.requireSuccess(mainCheckout, [
           "branch",
           "-q",
@@ -683,24 +761,31 @@ export const runWorktreeRm = Effect.fn("cli.worktree.rm")(function* (options: Wo
           "--",
           branch,
         ]);
+        trackingBranch = {
+          branch,
+          outcome: "kept",
+          reason: `tracks origin/${branch}`,
+        };
       } else {
         yield* git.run(mainCheckout, ["branch", "-q", "--unset-upstream", "--", branch]);
-        const remainingWorktrees = yield* git.listWorktrees(mainCheckout);
-        const checkedOut = remainingWorktrees.some(
-          (entry) => !entry.prunable && entry.branch === branch,
-        );
         if (
-          !checkedOut &&
           (yield* git.commitExists(mainCheckout, defaultBranch)) &&
           (yield* git.isAncestor(mainCheckout, `refs/heads/${branch}`, defaultBranch))
         ) {
           yield* git.requireSuccess(mainCheckout, ["branch", "-q", "-D", "--", branch]);
+          trackingBranch = { branch, outcome: "removed" };
+        } else {
+          trackingBranch = {
+            branch,
+            outcome: "kept",
+            reason: "has unpushed commits",
+          };
         }
       }
     }
   }
 
-  return { worktreeDir, worktreeBranch };
+  return { worktreeDir, worktreeBranch, trackingBranch };
 });
 
 const worktreeNewCommand = Command.make("new", {
@@ -752,8 +837,18 @@ const worktreeRmCommand = Command.make("rm", {
         merged: flags.merged,
         baseDir: Option.getOrUndefined(flags.baseDir),
       }).pipe(
-        Effect.flatMap(({ worktreeDir, worktreeBranch }) =>
-          Console.error(`t3 worktree rm: removed ${worktreeDir} and ${worktreeBranch}`),
+        Effect.flatMap(({ worktreeDir, worktreeBranch, trackingBranch }) =>
+          Console.error(`t3 worktree rm: removed ${worktreeDir} and ${worktreeBranch}`).pipe(
+            Effect.andThen(
+              trackingBranch === null
+                ? Effect.void
+                : trackingBranch.outcome === "removed"
+                  ? Console.error(`t3 worktree rm: removed branch ${trackingBranch.branch}`)
+                  : Console.error(
+                      `t3 worktree rm: kept branch ${trackingBranch.branch} (${trackingBranch.reason})`,
+                    ),
+            ),
+          ),
         ),
         Effect.provide(ProcessRunner.layer),
       ),

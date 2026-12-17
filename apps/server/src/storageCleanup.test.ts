@@ -26,6 +26,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerConfig from "./config.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
+import { ContainerLayoutEnabled } from "./vcs/ContainerLayoutEnabled.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import * as TaskFolders from "./workspace/TaskFolders.ts";
 import { approveLayoutCommands, layerTaskFoldersWithGit } from "./workspace/TaskFolders.testkit.ts";
@@ -276,6 +277,13 @@ describe("merged pull request cleanup", () => {
 
   it("removes a squash-merged worktree when the pull request names its exact head", () => {
     expect(storageCleanupPullRequestMerged(pullRequest(), squashed)).toBe(true);
+    expect(
+      storageCleanupPullRequestMerged(pullRequest({ headRef: "feature" }), {
+        ...squashed,
+        branch: "wt/feature",
+        publishedBranch: "feature",
+      }),
+    ).toBe(true);
   });
 
   it.each([
@@ -354,7 +362,7 @@ const cleanupFixture = (
     let terminals: TerminalSummary[] = [];
     let taskFolders: Pick<TaskFolders.TaskFolders["Service"], "find" | "remove"> = {
       find: () => Effect.succeed(null),
-      remove: () => Effect.succeed({ removed: [], kept: [] }),
+      remove: () => Effect.succeed({ removed: [], kept: [], branches: [] }),
     };
     let events: Stream.Stream<OrchestrationV2DomainEvent> = Stream.empty;
     const activated = yield* Deferred.make<void>();
@@ -2105,6 +2113,7 @@ describe("orphan worktree reports", () => {
               outcome: "kept",
               reason: "No thread uses this worktree",
               path: orphan,
+              branch: null,
               projectPath: null,
               threadId: null,
               threadTitle: null,
@@ -3028,5 +3037,708 @@ describe("settled worktree rechecks", () => {
           expect(yield* fixture.fs.exists(fixture.worktree)).toBe(true);
         }),
       ),
+  );
+});
+
+describe("container-layout worktree and tracking-branch cleanup", () => {
+  const containerCleanupFixture = (options?: {
+    readonly storageCleanup?: Partial<StorageCleanupSettings>;
+    readonly worktreeWorkflowEnabled?: boolean;
+    readonly withRemote?: boolean;
+  }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig.ServerConfig;
+      let settings: import("@t3tools/contracts").ServerSettings = {
+        ...DEFAULT_SERVER_SETTINGS,
+        worktreeWorkflowEnabled: options?.worktreeWorkflowEnabled ?? true,
+        storageCleanup: {
+          ...DEFAULT_SERVER_SETTINGS.storageCleanup,
+          ...options?.storageCleanup,
+        },
+      };
+
+      const gitLayer = Layer.fresh(GitVcsDriver.layer).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(
+              ContainerLayoutEnabled,
+              Effect.sync(() => settings.worktreeWorkflowEnabled),
+            ),
+            Layer.succeed(ServerConfig.ServerConfig, config),
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      );
+      const gitContext = yield* Layer.build(gitLayer);
+      const git = Context.get(gitContext, GitVcsDriver.GitVcsDriver);
+      const command = (cwd: string, args: ReadonlyArray<string>) =>
+        git.execute({ operation: "container-cleanup-test", cwd, args });
+
+      const root = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "cleanup-container-" }),
+      );
+      const container = path.join(root, "repo");
+      const mainDir = path.join(container, "main");
+      const originDir = path.join(root, "origin.git");
+      yield* fs.makeDirectory(mainDir, { recursive: true });
+      yield* fs.writeFileString(path.join(container, "t3.json"), '{"containerLayout":true}\n');
+      yield* command(mainDir, ["init", "-b", "main"]);
+      yield* command(mainDir, ["config", "user.email", "cleanup@example.test"]);
+      yield* command(mainDir, ["config", "user.name", "Cleanup test"]);
+      yield* fs.writeFileString(path.join(mainDir, "tracked.txt"), "original\n");
+      yield* command(mainDir, ["add", "."]);
+      yield* command(mainDir, ["commit", "-m", "initial"]);
+
+      if (options?.withRemote !== false) {
+        yield* fs.makeDirectory(originDir, { recursive: true });
+        yield* command(originDir, ["init", "--bare", "-b", "main"]);
+        yield* command(mainDir, ["remote", "add", "origin", originDir]);
+        yield* command(mainDir, ["push", "-u", "origin", "main"]);
+        yield* command(mainDir, ["remote", "set-head", "origin", "main"]);
+      }
+
+      let threads: OrchestrationV2ThreadShell[] = [];
+      let deletedThreads: OrchestrationV2ThreadShell[] = [];
+      let projectRoots = [mainDir];
+      let branchPullRequests: Record<string, GitManager.GitBranchPullRequest> = {};
+      const prLookupCalls: Array<{
+        readonly branch: string;
+        readonly allowUnpublishedLookup?: boolean | undefined;
+      }> = [];
+      let taskFolders: Pick<TaskFolders.TaskFolders["Service"], "find" | "remove"> = {
+        find: () => Effect.succeed(null),
+        remove: () => Effect.succeed({ removed: [], kept: [], branches: [] }),
+      };
+
+      const activated = yield* Deferred.make<void>();
+      const context = yield* Layer.build(StorageCleanup.layer).pipe(
+        Effect.provideService(GitVcsDriver.GitVcsDriver, git),
+        Effect.provideService(Settings.ServerSettingsService, {
+          getSettings: Effect.sync(() => settings),
+          subscribeChanges: Effect.succeed(Stream.empty),
+        } as unknown as Settings.ServerSettingsService["Service"]),
+        Effect.provideService(ProjectStore.ProjectStoreV2, {
+          list: () => Effect.sync(() => projectRoots.map((workspaceRoot) => ({ workspaceRoot }))),
+          listShells: () =>
+            Effect.sync(() =>
+              projectRoots.map((workspaceRoot, index) => ({
+                id: ProjectId.make(`project-${index + 1}`),
+                workspaceRoot,
+              })),
+            ),
+        } as unknown as ProjectStore.ProjectStoreV2["Service"]),
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, {
+          getShellSnapshot: (input?: { location?: string }) =>
+            Effect.sync(() => {
+              const visible = threads.filter((thread) => thread.deletedAt === null);
+              return {
+                threads:
+                  input?.location === "archive"
+                    ? []
+                    : visible.filter((thread) => thread.archivedAt === null),
+                archivedThreads:
+                  input?.location === "active"
+                    ? []
+                    : visible.filter((thread) => thread.archivedAt !== null),
+              };
+            }),
+          getThreadWorktreePaths: (input?: { includeArchived?: boolean }) =>
+            Effect.sync(() =>
+              threads.flatMap((thread) =>
+                thread.deletedAt === null &&
+                (input?.includeArchived === true || thread.archivedAt === null) &&
+                thread.worktreePath !== null
+                  ? [{ threadId: thread.id, worktreePath: thread.worktreePath }]
+                  : [],
+              ),
+            ),
+          getThreadShell: (threadId: ThreadId) =>
+            Effect.sync(() => threads.find((thread) => thread.id === threadId) ?? null),
+        } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
+        Effect.provideService(ThreadManagement.ThreadManagementService, {
+          getShellSnapshot: () => Effect.sync(() => ({ threads, archivedThreads: [] })),
+          dispatch: () => Effect.succeed({ sequence: 0, storedEvents: [] }),
+        } as unknown as ThreadManagement.ThreadManagementService["Service"]),
+        Effect.provideService(GitWorkflowService.GitWorkflowService, {
+          currentBranch: (cwd: string) =>
+            command(cwd, ["branch", "--show-current"]).pipe(
+              Effect.map((result) => result.stdout.trim() || null),
+            ),
+        } as unknown as GitWorkflowService.GitWorkflowService["Service"]),
+        Effect.provideService(ProviderSessionManager.ProviderSessionManagerV2, {
+          isLive: () => Effect.succeed(false),
+        } as unknown as ProviderSessionManager.ProviderSessionManagerV2["Service"]),
+        Effect.provideService(Orchestrator.OrchestratorV2, {
+          streamDomainEvents: Stream.empty,
+        } as unknown as Orchestrator.OrchestratorV2["Service"]),
+        Effect.provideService(SqlClient.SqlClient, ((strings: TemplateStringsArray) =>
+          Effect.sync(() =>
+            strings.join("").includes("retained_checkpoint_threads")
+              ? []
+              : strings.join("").includes("deleted_at IS NOT NULL")
+                ? deletedThreads.map((thread) => ({
+                    payload_json: JSON.stringify(thread),
+                    workspaceRoot: mainDir,
+                  }))
+                : strings.join("").includes('AS "worktreePath"')
+                  ? threads
+                      .flatMap((thread) => thread.worktreePath ?? [])
+                      .map((worktreePath) => ({ worktreePath }))
+                  : [],
+          )) as unknown as SqlClient.SqlClient),
+        Effect.provideService(GitManager.GitManager, {
+          invalidateStatus: () => Effect.void,
+          branchPullRequest: (
+            input: { branch: string },
+            lookupOptions?: { allowUnpublishedLookup?: boolean },
+          ) =>
+            Effect.sync(() => {
+              prLookupCalls.push({
+                branch: input.branch,
+                allowUnpublishedLookup: lookupOptions?.allowUnpublishedLookup,
+              });
+              return branchPullRequests[input.branch] ?? null;
+            }),
+        } as unknown as GitManager.GitManager["Service"]),
+        Effect.provideService(TerminalManager.TerminalManager, {
+          listMetadata: Effect.succeed([]),
+        } as unknown as TerminalManager.TerminalManager["Service"]),
+        Effect.provideService(PendingSettleScripts.PendingSettleScripts, {
+          has: () => false,
+          track: () => (effect) => effect,
+          unstarted: [],
+          enqueue: () => Effect.void,
+          settle: () => Effect.void,
+        }),
+        Effect.provideService(ServerActivation, Deferred.await(activated)),
+        Effect.provideService(TaskFolders.TaskFolders, {
+          find: (target: string) => taskFolders.find(target),
+          remove: (input: Parameters<TaskFolders.TaskFolders["Service"]["remove"]>[0]) =>
+            taskFolders.remove(input),
+        } as unknown as TaskFolders.TaskFolders["Service"]),
+      );
+
+      const branchList = (cwd: string) =>
+        command(cwd, ["branch", "--format=%(refname:short)"]).pipe(
+          Effect.map((result) => result.stdout.trim().split("\n").filter(Boolean).toSorted()),
+        );
+
+      const createContainerWorktree = (branchName: string) =>
+        Effect.gen(function* () {
+          const prev = settings.worktreeWorkflowEnabled;
+          settings = { ...settings, worktreeWorkflowEnabled: true };
+          const created = yield* git.createWorktree(
+            { cwd: mainDir, refName: "main", newRefName: branchName, path: null },
+            { layoutBranch: true },
+          );
+          settings = { ...settings, worktreeWorkflowEnabled: prev };
+          return created.worktree;
+        });
+
+      return {
+        service: Context.get(context, StorageCleanup.StorageCleanup),
+        fs,
+        path,
+        git,
+        root,
+        container,
+        mainDir,
+        originDir,
+        command,
+        branchList,
+        createContainerWorktree,
+        prLookupCalls,
+        setSettings: (next: Partial<typeof settings>) => {
+          settings = { ...settings, ...next };
+        },
+        setThreads: (next: OrchestrationV2ThreadShell[]) => {
+          threads = next;
+        },
+        setDeletedThreads: (next: OrchestrationV2ThreadShell[]) => {
+          deletedThreads = next;
+        },
+        setProjectRoots: (next: string[]) => {
+          projectRoots = next;
+        },
+        setBranchPullRequests: (next: typeof branchPullRequests) => {
+          branchPullRequests = next;
+        },
+        setTaskFolders: (next: typeof taskFolders) => {
+          taskFolders = next;
+        },
+      };
+    });
+
+  it.live(
+    "ignores container-layout worktrees and tracking branches when worktreeWorkflowEnabled is off",
+    () =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          const fx = yield* containerCleanupFixture({
+            worktreeWorkflowEnabled: false,
+            storageCleanup: { worktreeAfterDays: 8 },
+          });
+          const created = yield* fx.createContainerWorktree("feat/off");
+          fx.setThreads([shell({ branch: created.refName, worktreePath: created.path })]);
+
+          // Also place an unreferenced orphan worktree in <container>/worktrees.
+          const orphan = yield* fx.createContainerWorktree("feat/orphan-off");
+          yield* fx.fs.utimes(orphan.path, 1, 1);
+
+          const report = yield* fx.service.runNow;
+          expect(report.entries).toHaveLength(1);
+          expect(report.entries[0]).toMatchObject({
+            kind: "worktree",
+            outcome: "kept",
+            reason: "Outside the managed worktree folder",
+            branch: null,
+          });
+          expect(yield* fx.fs.exists(created.path)).toBe(true);
+          expect(yield* fx.branchList(fx.mainDir)).toContain("feat/off");
+          expect(yield* fx.branchList(fx.mainDir)).toContain("wt/feat/off");
+        }),
+      ),
+  );
+
+  it.live(
+    "reports orphan worktrees under <container>/worktrees when worktreeWorkflowEnabled is on",
+    () =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          const fx = yield* containerCleanupFixture({
+            worktreeWorkflowEnabled: true,
+            storageCleanup: { worktreeAfterDays: 8 },
+          });
+          const orphan = yield* fx.createContainerWorktree("feat/orphan-on");
+          yield* fx.fs.utimes(orphan.path, 1, 1);
+
+          const report = yield* fx.service.runNow;
+          expect(report.entries).toEqual([
+            expect.objectContaining({
+              kind: "worktree",
+              outcome: "kept",
+              reason: "No thread uses this worktree",
+              path: orphan.path,
+              branch: null,
+            }),
+          ]);
+        }),
+      ),
+  );
+
+  it.live(
+    "deletes both wt/<branch> and <branch> for regular-merged and squash-merged container PRs",
+    () =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          const fx = yield* containerCleanupFixture({
+            worktreeWorkflowEnabled: true,
+            storageCleanup: { worktreeOnMerge: true },
+          });
+
+          // 1. Regular merge PR whose headRef is stripped `feat/regular` and origin/feat/regular was deleted.
+          const reg = yield* fx.createContainerWorktree("feat/regular");
+          yield* fx.fs.writeFileString(fx.path.join(reg.path, "reg.txt"), "regular\n");
+          yield* fx.command(reg.path, ["add", "."]);
+          yield* fx.command(reg.path, ["commit", "-m", "regular work"]);
+          const regSha = (yield* fx.command(reg.path, ["rev-parse", "HEAD"])).stdout.trim();
+          // Pull into main/'s tracking branch then switch back to main.
+          yield* fx.command(fx.mainDir, ["checkout", "feat/regular"]);
+          yield* fx.command(fx.mainDir, ["pull", "--ff-only"]);
+          yield* fx.command(fx.mainDir, ["checkout", "main"]);
+          yield* fx.command(fx.mainDir, ["merge", "--no-ff", "wt/feat/regular", "-m", "merge reg"]);
+          yield* fx.command(fx.mainDir, ["push", "origin", "main"]);
+
+          // 2. Squash merge PR whose headRef is stripped `feat/squash` and origin/feat/squash was deleted.
+          const sq = yield* fx.createContainerWorktree("feat/squash");
+          yield* fx.fs.writeFileString(fx.path.join(sq.path, "sq.txt"), "squash\n");
+          yield* fx.command(sq.path, ["add", "."]);
+          yield* fx.command(sq.path, ["commit", "-m", "squash work"]);
+          const sqSha = (yield* fx.command(sq.path, ["rev-parse", "HEAD"])).stdout.trim();
+          yield* fx.command(fx.mainDir, ["checkout", "feat/squash"]);
+          yield* fx.command(fx.mainDir, ["pull", "--ff-only"]);
+          yield* fx.command(fx.mainDir, ["checkout", "main"]);
+          yield* fx.fs.writeFileString(fx.path.join(fx.mainDir, "sq.txt"), "squash\n");
+          yield* fx.command(fx.mainDir, ["add", "."]);
+          yield* fx.command(fx.mainDir, ["commit", "-m", "feat: squash (#2)"]);
+          yield* fx.command(fx.mainDir, ["push", "origin", "main"]);
+
+          fx.setThreads([
+            shell({
+              id: ThreadId.make("thread-reg"),
+              title: "Regular merge",
+              branch: reg.refName,
+              worktreePath: reg.path,
+            }),
+            shell({
+              id: ThreadId.make("thread-sq"),
+              title: "Squash merge",
+              branch: sq.refName,
+              worktreePath: sq.path,
+            }),
+          ]);
+          fx.setBranchPullRequests({
+            "feat/regular": {
+              number: 1,
+              title: "Regular",
+              url: "https://github.com/org/repo/pull/1",
+              baseRef: "main",
+              headRef: "feat/regular",
+              state: "merged",
+              closedAt: null,
+              mergedAt: "2026-06-10T11:00:00.000Z",
+              updatedAt: "2026-06-10T11:00:00.000Z",
+              headSha: regSha,
+              repositoryKey: "github.com/org/repo",
+            },
+            "feat/squash": {
+              number: 2,
+              title: "Squash",
+              url: "https://github.com/org/repo/pull/2",
+              baseRef: "main",
+              headRef: "feat/squash",
+              state: "merged",
+              closedAt: null,
+              mergedAt: "2026-06-10T11:00:00.000Z",
+              updatedAt: "2026-06-10T11:00:00.000Z",
+              headSha: sqSha,
+              repositoryKey: "github.com/org/repo",
+            },
+          });
+
+          const report = yield* fx.service.runNow;
+          expect(fx.prLookupCalls).toContainEqual({
+            branch: "feat/squash",
+            allowUnpublishedLookup: true,
+          });
+          expect(yield* fx.fs.exists(reg.path)).toBe(false);
+          expect(yield* fx.fs.exists(sq.path)).toBe(false);
+          expect(yield* fx.branchList(fx.mainDir)).toEqual(["main"]);
+
+          const branchEntries = report.entries.filter((entry) => entry.kind === "branch");
+          expect(branchEntries).toHaveLength(4);
+          expect(
+            branchEntries.map((entry) => ({ branch: entry.branch, outcome: entry.outcome })),
+          ).toEqual(
+            expect.arrayContaining([
+              { branch: "wt/feat/regular", outcome: "removed" },
+              { branch: "feat/regular", outcome: "removed" },
+              { branch: "wt/feat/squash", outcome: "removed" },
+              { branch: "feat/squash", outcome: "removed" },
+            ]),
+          );
+        }),
+      ),
+  );
+
+  it.live.each([
+    {
+      name: "worktreeOnDelete",
+      storageCleanup: { worktreeOnDelete: true },
+      deleted: true,
+      settled: false,
+    },
+    {
+      name: "worktreeUnchanged",
+      storageCleanup: { worktreeUnchanged: true },
+      deleted: false,
+      settled: true,
+    },
+    {
+      name: "worktreeAfterDays",
+      storageCleanup: { worktreeAfterDays: 8 },
+      deleted: false,
+      settled: false,
+    },
+  ] as const)(
+    "keeps wt/<branch> and deletes safe tracking <branch> under $name",
+    ({ storageCleanup, deleted, settled }) =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          const fx = yield* containerCleanupFixture({
+            worktreeWorkflowEnabled: true,
+            storageCleanup,
+          });
+          const created = yield* fx.createContainerWorktree("feat/non-merge");
+          const candidate = shell({
+            branch: created.refName,
+            worktreePath: created.path,
+            ...(deleted ? { deletedAt: at(-DAY_MS) } : {}),
+            ...(settled ? { settledAt: at(-DAY_MS) } : {}),
+          });
+          if (deleted) fx.setDeletedThreads([candidate]);
+          else fx.setThreads([candidate]);
+
+          const report = yield* fx.service.runNow;
+          expect(yield* fx.fs.exists(created.path)).toBe(false);
+          expect(yield* fx.branchList(fx.mainDir)).toEqual(["main", "wt/feat/non-merge"]);
+          expect(report.entries.filter((entry) => entry.kind === "branch")).toEqual([
+            expect.objectContaining({
+              kind: "branch",
+              outcome: "removed",
+              branch: "feat/non-merge",
+              path: null,
+              projectPath: fx.mainDir,
+            }),
+          ]);
+        }),
+      ),
+  );
+
+  it.live("keeps unsafe tracking branches with reasons and ignores unrelated branches", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const fx = yield* containerCleanupFixture({
+          worktreeWorkflowEnabled: true,
+          storageCleanup: { worktreeAfterDays: 8 },
+        });
+
+        // 1. Checked out in main/.
+        const checkedOut = yield* fx.createContainerWorktree("feat/checked");
+        yield* fx.command(fx.mainDir, ["checkout", "feat/checked"]);
+
+        // 2. Direct unpushed commit in main/ on tracking branch.
+        const directUnpushed = yield* fx.createContainerWorktree("feat/direct-unpushed");
+        const directCommit = (yield* fx.command(fx.mainDir, [
+          "commit-tree",
+          "-p",
+          "feat/direct-unpushed",
+          "-m",
+          "direct unpushed",
+          "feat/direct-unpushed^{tree}",
+        ])).stdout.trim();
+        yield* fx.command(fx.mainDir, [
+          "update-ref",
+          "refs/heads/feat/direct-unpushed",
+          directCommit,
+        ]);
+
+        // 3. Pulled unpushed commits from wt/<branch> into <branch> (non-merge).
+        const pulledUnpushed = yield* fx.createContainerWorktree("feat/pulled-unpushed");
+        yield* fx.fs.writeFileString(fx.path.join(pulledUnpushed.path, "u.txt"), "u\n");
+        yield* fx.command(pulledUnpushed.path, ["add", "."]);
+        yield* fx.command(pulledUnpushed.path, ["commit", "-m", "unpushed wt commit"]);
+        yield* fx.command(fx.mainDir, [
+          "branch",
+          "-f",
+          "feat/pulled-unpushed",
+          "wt/feat/pulled-unpushed",
+        ]);
+
+        // 4. Unrelated branch not tracking wt/<branch>.
+        yield* fx.command(fx.mainDir, ["branch", "feat/unrelated"]);
+        yield* fx.command(fx.mainDir, ["config", "branch.feat/unrelated.remote", "origin"]);
+        yield* fx.command(fx.mainDir, [
+          "config",
+          "branch.feat/unrelated.merge",
+          "refs/heads/feat/unrelated",
+        ]);
+        const unrelated = yield* fx.createContainerWorktree("feat/unrelated");
+
+        fx.setThreads([
+          shell({
+            id: ThreadId.make("t-checked"),
+            branch: checkedOut.refName,
+            worktreePath: checkedOut.path,
+          }),
+          shell({
+            id: ThreadId.make("t-direct"),
+            branch: directUnpushed.refName,
+            worktreePath: directUnpushed.path,
+          }),
+          shell({
+            id: ThreadId.make("t-pulled"),
+            branch: pulledUnpushed.refName,
+            worktreePath: pulledUnpushed.path,
+          }),
+          shell({
+            id: ThreadId.make("t-unrelated"),
+            branch: unrelated.refName,
+            worktreePath: unrelated.path,
+          }),
+        ]);
+
+        const report = yield* fx.service.runNow;
+        const branchEntries = report.entries.filter((entry) => entry.kind === "branch");
+        expect(branchEntries).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              branch: "feat/checked",
+              outcome: "kept",
+              reason: expect.stringContaining("main checkout"),
+            }),
+            expect.objectContaining({
+              branch: "feat/direct-unpushed",
+              outcome: "kept",
+              reason: "Has unpushed commits",
+            }),
+            expect.objectContaining({
+              branch: "feat/pulled-unpushed",
+              outcome: "kept",
+              reason: "Has unpushed commits",
+            }),
+          ]),
+        );
+        expect(branchEntries.some((entry) => entry.branch === "feat/unrelated")).toBe(false);
+        const branches = yield* fx.branchList(fx.mainDir);
+        expect(branches).toEqual(
+          expect.arrayContaining([
+            "feat/checked",
+            "feat/direct-unpushed",
+            "feat/pulled-unpushed",
+            "feat/unrelated",
+          ]),
+        );
+      }),
+    ),
+  );
+
+  it.live(
+    "deletes wt/<branch> and keeps tracking <branch> with unset upstream when squash-merged PR has an extra local commit",
+    () =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          const fx = yield* containerCleanupFixture({
+            worktreeWorkflowEnabled: true,
+            storageCleanup: { worktreeOnMerge: true },
+          });
+          const sq = yield* fx.createContainerWorktree("feat/sq-extra");
+          yield* fx.fs.writeFileString(fx.path.join(sq.path, "sq.txt"), "squash\n");
+          yield* fx.command(sq.path, ["add", "."]);
+          yield* fx.command(sq.path, ["commit", "-m", "squash work"]);
+          const sqSha = (yield* fx.command(sq.path, ["rev-parse", "HEAD"])).stdout.trim();
+          // Pull wt/feat/sq-extra into feat/sq-extra, then add an extra unpushed local commit on feat/sq-extra.
+          yield* fx.command(fx.mainDir, ["branch", "-f", "feat/sq-extra", sqSha]);
+          const extraCommit = (yield* fx.command(fx.mainDir, [
+            "commit-tree",
+            "-p",
+            "feat/sq-extra",
+            "-m",
+            "extra local commit",
+            "feat/sq-extra^{tree}",
+          ])).stdout.trim();
+          yield* fx.command(fx.mainDir, ["update-ref", "refs/heads/feat/sq-extra", extraCommit]);
+
+          fx.setThreads([shell({ branch: sq.refName, worktreePath: sq.path })]);
+          fx.setBranchPullRequests({
+            "feat/sq-extra": {
+              number: 9,
+              title: "Squash extra",
+              url: "https://github.com/org/repo/pull/9",
+              baseRef: "main",
+              headRef: "feat/sq-extra",
+              state: "merged",
+              closedAt: null,
+              mergedAt: "2026-06-10T11:00:00.000Z",
+              updatedAt: "2026-06-10T11:00:00.000Z",
+              headSha: sqSha,
+              repositoryKey: "github.com/org/repo",
+            },
+          });
+
+          const report = yield* fx.service.runNow;
+          const branchEntries = report.entries.filter((entry) => entry.kind === "branch");
+          expect(branchEntries).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({ branch: "wt/feat/sq-extra", outcome: "removed" }),
+              expect.objectContaining({
+                branch: "feat/sq-extra",
+                outcome: "kept",
+                reason: "Has unpushed commits",
+              }),
+            ]),
+          );
+          expect(yield* fx.branchList(fx.mainDir)).toEqual(["feat/sq-extra", "main"]);
+          const upstream = (yield* fx.command(fx.mainDir, [
+            "for-each-ref",
+            "--format=%(upstream:short)",
+            "refs/heads/feat/sq-extra",
+          ])).stdout.trim();
+          expect(upstream).toBe("");
+        }),
+      ),
+  );
+
+  it.live("reports removed and kept container tracking branches for task folder cleanup", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const fx = yield* containerCleanupFixture({
+          worktreeWorkflowEnabled: true,
+          withRemote: false,
+          storageCleanup: { worktreeAfterDays: 8 },
+        });
+        const secondContainer = fx.path.join(fx.root, "lib");
+        const secondMain = fx.path.join(secondContainer, "main");
+        yield* fx.fs.makeDirectory(secondMain, { recursive: true });
+        yield* fx.fs.writeFileString(
+          fx.path.join(secondContainer, "t3.json"),
+          '{"containerLayout":true}\n',
+        );
+        yield* fx.command(secondMain, ["init", "-b", "main"]);
+        yield* fx.command(secondMain, ["config", "user.email", "cleanup@example.test"]);
+        yield* fx.command(secondMain, ["config", "user.name", "Cleanup test"]);
+        yield* fx.fs.writeFileString(fx.path.join(secondMain, "lib.txt"), "lib\n");
+        yield* fx.command(secondMain, ["add", "."]);
+        yield* fx.command(secondMain, ["commit", "-m", "initial"]);
+
+        const tfState = {
+          workspaceRoot: fx.mainDir,
+          trackedFolders: [{ path: secondMain, name: "lib" }],
+          thread: null,
+        };
+        const tfContext = yield* Layer.build(
+          layerTaskFoldersWithGit(tfState).pipe(
+            Layer.provide(Layer.succeed(GitVcsDriver.GitVcsDriver, fx.git)),
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        );
+        const realTaskFolders = Context.get(tfContext, TaskFolders.TaskFolders);
+        fx.setTaskFolders(realTaskFolders);
+
+        const plan = yield* realTaskFolders.plan({
+          projectId: ProjectId.make("project:task-folders"),
+        });
+        expect(plan).not.toBeNull();
+        const { taskFolder, branch } = yield* realTaskFolders.create({
+          plan: plan!,
+          branch: "feat/tf-cleanup",
+          projectStart: { refName: "main", baseRefName: "main" },
+          startFromOrigin: false,
+          projectCommands: "permitted",
+        });
+        expect(branch).toBe("wt/feat/tf-cleanup");
+        // Check out the tracking branch in the second repo so it is kept while the primary repo deletes it.
+        yield* fx.command(secondMain, ["checkout", "feat/tf-cleanup"]);
+
+        fx.setThreads([shell({ branch, worktreePath: taskFolder.projectPath })]);
+        const report = yield* fx.service.runNow;
+
+        const branchEntries = report.entries.filter((entry) => entry.kind === "branch");
+        expect(branchEntries).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              branch: "feat/tf-cleanup",
+              outcome: "removed",
+              projectPath: fx.mainDir,
+            }),
+            expect.objectContaining({
+              branch: "feat/tf-cleanup",
+              outcome: "kept",
+              projectPath: secondMain,
+              reason: expect.stringContaining("main checkout"),
+            }),
+          ]),
+        );
+        expect(yield* fx.branchList(fx.mainDir)).toEqual(["main", "wt/feat/tf-cleanup"]);
+        expect(yield* fx.branchList(secondMain)).toEqual([
+          "feat/tf-cleanup",
+          "main",
+          "wt/feat/tf-cleanup",
+        ]);
+      }),
+    ),
   );
 });

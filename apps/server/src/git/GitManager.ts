@@ -231,6 +231,8 @@ export class GitManager extends Context.Service<
         readonly confirmTerminal?: boolean;
         /** Also accept a pull request merged inside a fork when the host searched upstream. */
         readonly includeHeadRepository?: boolean;
+        /** Bypass the unpublished-branch short-circuit (for merged container-layout tracking branches whose remote ref was deleted). */
+        readonly allowUnpublishedLookup?: boolean;
       },
     ) => Effect.Effect<GitBranchPullRequest | null, GitManagerServiceError>;
     /** Whether T3 checked this pull request out onto the branch, which ties it to later threads. */
@@ -1698,6 +1700,7 @@ export const make = Effect.gen(function* () {
       defaultBranch: string | null;
       localBranchExists?: boolean;
       remoteName?: string | null;
+      allowUnpublishedLookup?: boolean;
     },
   ) =>
     [
@@ -1707,6 +1710,7 @@ export const make = Effect.gen(function* () {
       details.defaultBranch ?? "",
       details.localBranchExists === false ? "0" : "1",
       details.remoteName ?? "",
+      details.allowUnpublishedLookup === true ? "1" : "0",
       String(prLookupEpoch(cwd)),
     ].join("\u0000");
   const prLookupFailureStreakByKey = new Map<string, number>();
@@ -1756,6 +1760,7 @@ export const make = Effect.gen(function* () {
         defaultBranch = "",
         branchExists = "1",
         remoteName = "",
+        allowUnpublished = "0",
       ] = key.split("\u0000");
       const details = {
         branch,
@@ -1772,6 +1777,7 @@ export const make = Effect.gen(function* () {
             return { latest: null, headContext };
           }
           if (
+            allowUnpublished !== "1" &&
             details.localBranchExists &&
             (details.upstreamRef === null || headContext.remoteName === null) &&
             (yield* isUnpublishedBranch(cwd, headContext))
@@ -3776,6 +3782,7 @@ export const make = Effect.gen(function* () {
       readonly retryFailure?: boolean | undefined;
       readonly freshGitState: boolean;
       readonly includeHeadRepository?: boolean | undefined;
+      readonly allowUnpublishedLookup?: boolean | undefined;
     },
   ) {
     const remember = <E>(key: string, read: Effect.Effect<string | null, E>) =>
@@ -3862,6 +3869,7 @@ export const make = Effect.gen(function* () {
       defaultBranch,
       localBranchExists,
       ...(localBranchExists ? {} : { remoteName }),
+      ...(options.allowUnpublishedLookup === true ? { allowUnpublishedLookup: true } : {}),
     });
     if (options.refresh) {
       const cached = yield* Effect.exit(Cache.getOption(prLookupCache, cacheKey));
@@ -3953,6 +3961,7 @@ export const make = Effect.gen(function* () {
       retryFailure: options?.retryFailure,
       freshGitState,
       includeHeadRepository: options?.includeHeadRepository,
+      allowUnpublishedLookup: options?.allowUnpublishedLookup,
     });
     if (
       pullRequest === null ||
@@ -3981,6 +3990,7 @@ export const make = Effect.gen(function* () {
       refresh: false,
       freshGitState: true,
       includeHeadRepository: options?.includeHeadRepository,
+      allowUnpublishedLookup: options?.allowUnpublishedLookup,
     });
     settledPrLookupByBranchKey.delete(settledKey);
     if (confirmed !== null && confirmed.state !== "open") {

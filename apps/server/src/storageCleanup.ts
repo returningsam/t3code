@@ -62,6 +62,14 @@ import * as Settings from "./serverSettings.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import { isFilesystemRoot, managedWorktreesDirectories } from "./worktreesDirectory.ts";
 import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
+import {
+  CONTAINER_MAIN_FOLDER,
+  CONTAINER_WORKTREES_FOLDER,
+  type ContainerLayoutState,
+  isRecognizedContainerLayoutState,
+  readContainerLayoutState,
+  stripContainerWorktreeBranchPrefix,
+} from "./vcs/containerLayout.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import { isNonRepositoryGitStderr } from "./vcs/GitVcsDriverCore.ts";
 import { isLinkedWorktree, removeLinkedWorktree } from "./vcs/worktreeRemoval.ts";
@@ -305,6 +313,7 @@ export function storageCleanupPullRequestMerged(
   > | null,
   worktree: {
     readonly branch: string;
+    readonly publishedBranch?: string | null;
     readonly defaultBranch: string;
     readonly headSha: string;
     readonly integrated: boolean;
@@ -313,7 +322,8 @@ export function storageCleanupPullRequestMerged(
   return (
     pullRequest?.state === "merged" &&
     (worktree.integrated ||
-      (pullRequest.headRef === worktree.branch &&
+      ((pullRequest.headRef === worktree.branch ||
+        (worktree.publishedBranch != null && pullRequest.headRef === worktree.publishedBranch)) &&
         pullRequest.baseRef === worktree.defaultBranch &&
         pullRequest.headSha === worktree.headSha))
   );
@@ -748,6 +758,7 @@ const make = Effect.gen(function* () {
         ...orphan,
         kind: "worktree",
         outcome: "kept",
+        branch: null,
         projectPath: null,
         threadId: null,
         threadTitle: null,
@@ -1328,6 +1339,47 @@ const make = Effect.gen(function* () {
         return "thread has a scheduled task";
       return null;
     });
+    const containerStatesByCommonDir = new Map<string, ContainerLayoutState | null>();
+    const readCachedContainerLayoutState = Effect.fnUntraced(function* (commonDir: string) {
+      const key = pathKey(commonDir);
+      if (containerStatesByCommonDir.has(key)) return containerStatesByCommonDir.get(key) ?? null;
+      const state = yield* readContainerLayoutState(fs, path, commonDir);
+      containerStatesByCommonDir.set(key, state);
+      return state;
+    });
+    const isContainerLayoutWorktreePath = Effect.fnUntraced(function* (realPath: string) {
+      if (!serverSettings.worktreeWorkflowEnabled || isWorktreeDevHome) return false;
+      if (path.basename(path.dirname(realPath)) !== CONTAINER_WORKTREES_FOLDER) return false;
+      const container = path.dirname(path.dirname(realPath));
+      if (isFilesystemRoot(container, path)) return false;
+      const state = yield* readCachedContainerLayoutState(
+        path.join(container, CONTAINER_MAIN_FOLDER, ".git"),
+      );
+      return isRecognizedContainerLayoutState(state);
+    });
+    const strippedContainerBranch = Effect.fnUntraced(function* (
+      worktreePath: string,
+      branch: string,
+    ) {
+      if (!serverSettings.worktreeWorkflowEnabled) return null;
+      const commonDirResult = yield* git
+        .execute({
+          operation: "StorageCleanup.containerLayoutCommonDir",
+          cwd: worktreePath,
+          args: ["rev-parse", "--git-common-dir"],
+          allowNonZeroExit: true,
+        })
+        .pipe(Effect.orElseSucceed(() => null));
+      if (commonDirResult === null || commonDirResult.exitCode !== 0) return null;
+      const rawCommonDir = trimAsciiWhitespace(commonDirResult.stdout);
+      if (rawCommonDir.length === 0) return null;
+      const realWorktree = yield* fs
+        .realPath(worktreePath)
+        .pipe(Effect.orElseSucceed(() => worktreePath));
+      const commonDir = path.resolve(realWorktree, rawCommonDir);
+      const state = yield* readCachedContainerLayoutState(commonDir);
+      return stripContainerWorktreeBranchPrefix(state, branch);
+    });
     const worktreePathReason = Effect.fn("StorageCleanup.worktreePathReason")(function* (
       worktreePath: string,
     ) {
@@ -1336,7 +1388,10 @@ const make = Effect.gen(function* () {
       const realParent = yield* fs.realPath(path.dirname(worktreePath));
       if (realPath !== path.join(realParent, path.basename(worktreePath)))
         return "worktree is a symbolic link";
-      if (!roots.some((root) => inside(root, realPath)))
+      if (
+        !roots.some((root) => inside(root, realPath)) &&
+        !(yield* isContainerLayoutWorktreePath(realPath))
+      )
         return "outside the managed worktree folder";
       const linked = yield* isLinkedWorktree(worktreePath).pipe(
         Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
@@ -1542,6 +1597,7 @@ const make = Effect.gen(function* () {
         outcome: "kept",
         reason: "",
         path: worktreePath,
+        branch: null,
         projectPath: project?.workspaceRoot ?? null,
         threadId: thread.id,
         threadTitle: thread.title,
@@ -1748,6 +1804,7 @@ const make = Effect.gen(function* () {
           const currentSettings = yield* settingsService.getSettings;
           const current = resolveWorktreeCleanup(currentSettings, thread.projectId);
           return (
+            currentSettings.worktreeWorkflowEnabled !== serverSettings.worktreeWorkflowEnabled ||
             currentSettings.autoResumeLimitedThreads !== serverSettings.autoResumeLimitedThreads ||
             currentSettings.snoozeLimitedThreads !== serverSettings.snoozeLimitedThreads ||
             Object.keys(settings).some(
@@ -1790,6 +1847,10 @@ const make = Effect.gen(function* () {
             }),
           );
         }
+        let mergedPr = false;
+        let mergedPrHeadSha: string | null = null;
+        let resolvedDefaultRef: string | null = null;
+        let resolvedDefaultBranch: string | null = null;
         // `projectHead` is the project checkout's commit the merge or unchanged rule passed; null
         // when age, settling or deletion removes the folder whatever its commits.
         const removeTaskFolder = Effect.fnUntraced(function* (
@@ -1812,6 +1873,16 @@ const make = Effect.gen(function* () {
                 force: false,
                 forget: deleted,
                 projectCommands: TaskFolders.projectCommandsForLink(thread.linkOrigin),
+                ...(mergedPr
+                  ? {
+                      branchCleanup: {
+                        mergedPr: true,
+                        mergedPrHeadSha,
+                        defaultRef: resolvedDefaultRef,
+                        defaultBranch: resolvedDefaultBranch,
+                      },
+                    }
+                  : {}),
                 inspect: (checkout, phase) =>
                   worktreeAdminDir(checkout.worktreePath).pipe(
                     Effect.map((adminDir) => adminDirs.set(checkout.worktreePath, adminDir)),
@@ -1862,6 +1933,20 @@ const make = Effect.gen(function* () {
                 const adminDir = adminDirs.get(keptCheckout.path);
                 if (adminDir !== undefined)
                   yield* noteLeftover(adminDir, { ...entry, path: keptCheckout.path });
+              }
+              for (const branchResult of result.branches) {
+                entries.push({
+                  kind: "branch",
+                  outcome: branchResult.outcome,
+                  reason: sentence(branchResult.reason),
+                  path: null,
+                  branch: branchResult.branch,
+                  projectPath: branchResult.repositoryPath,
+                  threadId: thread.id,
+                  threadTitle: thread.title,
+                  bytes: null,
+                  files: null,
+                });
               }
               if (result.kept.length > 0 && deleted && settings.worktreeOnDelete)
                 kept.push(worktreePath);
@@ -1962,6 +2047,8 @@ const make = Effect.gen(function* () {
             }
             yield* refresh;
           }
+          resolvedDefaultRef = defaultRef;
+          resolvedDefaultBranch = branch;
           const base = yield* git.resolveCommit({
             cwd: worktreePath,
             revision: defaultRef,
@@ -1987,20 +2074,38 @@ const make = Effect.gen(function* () {
             settledThread !== undefined;
           if (!eligible && integrated && remote !== null && subagentFinished) {
             eligible = true;
+            mergedPr = true;
             removalReason = "work is on the default branch";
           }
           if (!eligible && remote !== null && settings.worktreeOnMerge && thread.branch !== null) {
-            const pullRequest = yield* gitManager.branchPullRequest(
+            const publishedBranch = yield* strippedContainerBranch(worktreePath, thread.branch);
+            const lookupOptions = {
+              refresh: true,
+              retryFailure: trigger === "manual",
+              includeHeadRepository: true,
+            };
+            let pullRequest = yield* gitManager.branchPullRequest(
               { cwd: worktreePath, branch: thread.branch },
-              { refresh: true, retryFailure: trigger === "manual", includeHeadRepository: true },
+              lookupOptions,
             );
+            if (pullRequest === null && publishedBranch !== null) {
+              pullRequest = yield* gitManager.branchPullRequest(
+                { cwd: worktreePath, branch: publishedBranch },
+                { ...lookupOptions, allowUnpublishedLookup: true },
+              );
+            }
             eligible = storageCleanupPullRequestMerged(pullRequest, {
               branch: thread.branch,
+              publishedBranch,
               defaultBranch: branch,
               headSha: head.commitSha,
               integrated,
             });
-            if (eligible) removalReason = "pull request was merged";
+            if (eligible) {
+              mergedPr = true;
+              mergedPrHeadSha = pullRequest?.headSha ?? null;
+              removalReason = "pull request was merged";
+            }
           }
           // Squash and rebase merges leave a subagent's commits off the default branch, so
           // its work counts as shipped when a parent's merged pull request head contains it.
@@ -2013,10 +2118,25 @@ const make = Effect.gen(function* () {
               seen.add(parent.id);
               child = parent;
               if (parent.branch === null || parent.branch === thread.branch) continue;
-              const pullRequest = yield* gitManager.branchPullRequest(
-                { cwd: worktreePath, branch: parent.branch },
-                { refresh: true, retryFailure: trigger === "manual", includeHeadRepository: true },
+              const parentPublishedBranch = yield* strippedContainerBranch(
+                worktreePath,
+                parent.branch,
               );
+              const lookupOptions = {
+                refresh: true,
+                retryFailure: trigger === "manual",
+                includeHeadRepository: true,
+              };
+              let pullRequest = yield* gitManager.branchPullRequest(
+                { cwd: worktreePath, branch: parent.branch },
+                lookupOptions,
+              );
+              if (pullRequest === null && parentPublishedBranch !== null) {
+                pullRequest = yield* gitManager.branchPullRequest(
+                  { cwd: worktreePath, branch: parentPublishedBranch },
+                  { ...lookupOptions, allowUnpublishedLookup: true },
+                );
+              }
               const headSha = pullRequest?.headSha;
               if (
                 pullRequest?.state !== "merged" ||
@@ -2032,7 +2152,11 @@ const make = Effect.gen(function* () {
                 allowNonZeroExit: true,
               });
               eligible = shipped.exitCode === 0;
-              if (eligible) removalReason = "parent's pull request was merged";
+              if (eligible) {
+                mergedPr = true;
+                mergedPrHeadSha = headSha;
+                removalReason = "parent's pull request was merged";
+              }
             }
           }
           if (!eligible && remote === null)
@@ -2087,6 +2211,45 @@ const make = Effect.gen(function* () {
               run: (args, cwd) => cleanupGit(cwd, [...args], "git worktree remove"),
             }).pipe(Effect.tapError(() => noteLeftover(adminDir, entry)));
             entries.push({ ...entry, outcome: "removed", reason: sentence(removalReason), bytes });
+            const latestSettings = yield* settingsService.getSettings.pipe(
+              Effect.orElseSucceed(() => serverSettings),
+            );
+            if (latestSettings.worktreeWorkflowEnabled && thread.branch !== null) {
+              const branchResults = yield* git
+                .cleanupContainerWorktreeBranches({
+                  cwd: repository,
+                  worktreeBranch: thread.branch,
+                  mergedPr,
+                  mergedPrHeadSha,
+                  defaultRef: resolvedDefaultRef,
+                  defaultBranch: resolvedDefaultBranch,
+                })
+                .pipe(
+                  Effect.catch((error) =>
+                    Effect.succeed<ReadonlyArray<GitVcsDriver.ContainerBranchCleanupResult>>([
+                      {
+                        branch: thread.branch!,
+                        outcome: "failed",
+                        reason: cleanupFailureReason(error),
+                      },
+                    ]),
+                  ),
+                );
+              for (const branchResult of branchResults) {
+                entries.push({
+                  kind: "branch",
+                  outcome: branchResult.outcome,
+                  reason: sentence(branchResult.reason),
+                  path: null,
+                  branch: branchResult.branch,
+                  projectPath: project.workspaceRoot,
+                  threadId: thread.id,
+                  threadTitle: thread.title,
+                  bytes: null,
+                  files: null,
+                });
+              }
+            }
             yield* gitManager.invalidateStatus(project.workspaceRoot);
             // Preserve branch/path so ProviderTurnStartService can recreate the checkout on resume.
             yield* Effect.logInfo("storage cleanup removed worktree", { threadId: thread.id });
@@ -2109,13 +2272,36 @@ const make = Effect.gen(function* () {
         ),
       );
     }
-    yield* reportOrphanWorktrees(
-      roots,
-      yield* projectStore.list({ includeDeleted: true }),
-      entries,
-      scratchRoot,
-      trigger,
-    );
+    const allProjects = yield* projectStore.list({ includeDeleted: true });
+    const orphanRoots = [...roots];
+    if (serverSettings.worktreeWorkflowEnabled && !isWorktreeDevHome) {
+      const seenRoots = new Set(orphanRoots.map(pathKey));
+      for (const project of allProjects) {
+        if (isWslSharePath(project.workspaceRoot)) continue;
+        const resolvedWorkspace = path.resolve(project.workspaceRoot);
+        const realWorkspace = yield* fs
+          .realPath(resolvedWorkspace)
+          .pipe(Effect.orElseSucceed(() => resolvedWorkspace));
+        const state = yield* readCachedContainerLayoutState(path.join(realWorkspace, ".git"));
+        if (!isRecognizedContainerLayoutState(state) || state.container === null) continue;
+        const containerWorktreesDir = path.join(state.container, CONTAINER_WORKTREES_FOLDER);
+        const realContainerRoot = yield* fs.exists(containerWorktreesDir).pipe(
+          Effect.flatMap((exists) =>
+            exists ? fs.realPath(containerWorktreesDir) : Effect.succeed(null),
+          ),
+          Effect.orElseSucceed(() => null),
+        );
+        if (
+          realContainerRoot !== null &&
+          !isFilesystemRoot(realContainerRoot, path) &&
+          !seenRoots.has(pathKey(realContainerRoot))
+        ) {
+          seenRoots.add(pathKey(realContainerRoot));
+          orphanRoots.push(realContainerRoot);
+        }
+      }
+    }
+    yield* reportOrphanWorktrees(orphanRoots, allProjects, entries, scratchRoot, trigger);
     return { waiting, kept };
   });
 
@@ -2323,6 +2509,7 @@ const make = Effect.gen(function* () {
             outcome: "failed",
             reason: `Could not read the record of leftover git metadata: ${cleanupFailureReason(error)}`,
             path: leftoversPath,
+            branch: null,
             projectPath: null,
             threadId: null,
             threadTitle: null,
@@ -2343,6 +2530,7 @@ const make = Effect.gen(function* () {
             outcome: "failed",
             reason: cleanupFailureReason(error),
             path: null,
+            branch: null,
             projectPath: null,
             threadId: null,
             threadTitle: null,
@@ -2385,6 +2573,7 @@ const make = Effect.gen(function* () {
                 ? "No expired files"
                 : `Removed ${files} ${files === 1 ? category.singularLabel : category.label}`,
             path: null,
+            branch: null,
             projectPath: null,
             threadId: null,
             threadTitle: null,
@@ -2399,6 +2588,7 @@ const make = Effect.gen(function* () {
               outcome: "failed",
               reason: cleanupFailureReason(error),
               path: null,
+              branch: null,
               projectPath: null,
               threadId: null,
               threadTitle: null,
@@ -2476,13 +2666,17 @@ const make = Effect.gen(function* () {
     );
     yield* forkParked(
       Stream.runForEach(changes, (settings) => {
-        if (
-          Equal.equals(settings.storageCleanup, lastSettings.storageCleanup) &&
-          Equal.equals(settings.worktreeCleanup, lastSettings.worktreeCleanup) &&
-          sameProjectWorktreePolicies(settings, lastSettings)
-        )
-          return Effect.void;
+        const worktreeWorkflowChanged =
+          settings.worktreeWorkflowEnabled !== lastSettings.worktreeWorkflowEnabled;
+        const policyChanged =
+          !Equal.equals(settings.storageCleanup, lastSettings.storageCleanup) ||
+          !Equal.equals(settings.worktreeCleanup, lastSettings.worktreeCleanup) ||
+          !sameProjectWorktreePolicies(settings, lastSettings);
+        if (!policyChanged && !worktreeWorkflowChanged) return Effect.void;
         lastSettings = settings;
+        if (!policyChanged && !anyWorktreePolicy(settings, worktreeCleanupEnabled)) {
+          return Effect.void;
+        }
         return requestSweep;
       }),
     );

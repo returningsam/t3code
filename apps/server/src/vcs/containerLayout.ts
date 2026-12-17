@@ -271,6 +271,32 @@ export function worktreeBranchPrefixes(layout: ContainerLayout | null): Readonly
   ].toSorted((left, right) => right.length - left.length);
 }
 
+/** True when the repository has container-layout markers (`.wt` or `containerLayout` in `t3.json`). */
+export function isRecognizedContainerLayoutState(
+  state: ContainerLayoutState | null,
+): state is ContainerLayoutState {
+  return (
+    state !== null && (state.legacy !== null || state.file?.settings.containerLayout !== undefined)
+  );
+}
+
+/** Strips a recognized container worktree branch prefix, returning null for temporary or non-prefixed branches. */
+export function stripContainerWorktreeBranchPrefix(
+  state: ContainerLayoutState | null,
+  worktreeBranch: string,
+): string | null {
+  if (!isRecognizedContainerLayoutState(state) || isTemporaryWorktreeBranch(worktreeBranch)) {
+    return null;
+  }
+  const prefixes = [
+    ...new Set([state.settings.branchPrefix, ...worktreeBranchPrefixes(state.layout)]),
+  ].toSorted((left, right) => right.length - left.length);
+  const matched = prefixes.find((prefix) => worktreeBranch.startsWith(`${prefix}/`));
+  if (matched === undefined) return null;
+  const stripped = worktreeBranch.slice(matched.length + 1);
+  return stripped.length > 0 ? stripped : null;
+}
+
 /** A GitHub Projects board as `owner/number`, e.g. `UseAllFive/16`. */
 export function isProjectBoard(value: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9-]*\/[1-9][0-9]*$/.test(value);
