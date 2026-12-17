@@ -16031,11 +16031,7 @@
   "dba32cb5a125346e": "Predeterminado del modelo",
   "95e2dbc011342486": ["Reducir ", ["label"]],
   "878dfa56ffa95ed2": ["Aumentar ", ["label"]],
-  "a7e77b28c0eaba20": [
-    "El enrutamiento lee los límites de uso solo mientras los agentes pueden verlos (",
-    ["setting"],
-    ")."
-  ],
+  "38c66db8a46c8638": "El enrutamiento lee los límites de uso solo cuando este servidor permite que los agentes los vean. Está desactivado de forma predeterminada y se configura en el archivo de ajustes del servidor, como se describe en la documentación de uso.",
   "ced2db740cccebd7": ["Restablecer el enrutamiento de ", ["role"], " al valor predeterminado"],
   "3e3af548c10c529b": ["Proveedor del candidato ", ["position"]],
   "f5fc98c76ec1e8b1": ["Modelo del candidato ", ["position"]],
@@ -21471,7 +21467,7 @@
   "625f25278bc683ba": "Entorno elegido (no disponible)",
   "e69e34d4f44d4136": "Integrado",
   "ebc22f728cf4c02e": "Flujo de trabajo con worktrees",
-  "4dd63d7f517da831": "Enrutamiento de agentes basado en roles, diseño de worktrees en contenedor, cola compartida de tareas pesadas, resultados de PR en la página Uso y las acciones Implement, /herd-review, /screenshots y /coordinate. Desactivado mantiene el comportamiento estándar.",
+  "e99c81f7f5ca49f7": "Enrutamiento de agentes basado en roles, diseño de worktrees en contenedor, cola compartida de tareas pesadas, resultados de PR en la página Uso y los comandos /implement, /herd-review, /screenshots y /coordinate. Desactivado mantiene el comportamiento estándar.",
   "6f8581c081cc2162": "Herramientas del flujo de trabajo con worktrees",
   "cddc988a3dec56bf": "Usa el último commit de la rama remota a la que sigue la rama base, aunque su nombre sea distinto. Si no, usa la rama con el mismo nombre en origin. Usa tu rama local si falta esa rama remota.",
   "16c4d5f3c37666d0": "Restablecer los worktrees nuevos empiezan desde el remoto al valor predeterminado",

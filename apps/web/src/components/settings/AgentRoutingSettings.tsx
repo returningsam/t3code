@@ -287,7 +287,7 @@ export function AgentRoutingSettings() {
       id={section.id}
       title={section.title}
       variant="plain"
-      description={gt`Routing reads usage limits only while agents may see them (${{ setting: "agentUsageLimitsVisible" }}).`}
+      description={gt`Routing reads usage limits only when this server lets agents see them. That is off by default and is set in the server settings file, as described in the usage docs.`}
     >
       {AgentRoutingRole.literals.map((role) => {
         const roleLabel = m(ROLE_LABELS[role]);
