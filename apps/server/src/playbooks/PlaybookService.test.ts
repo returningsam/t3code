@@ -59,7 +59,6 @@ it.effect("writes the playbook and its review settings once per content", () =>
     assert.equal((yield* prepareAndRead("implement")).text, first.text);
 
     yield* settings.updateSettings({
-      agentRouting: { hardFloorPercent: 25 },
       playbooks: {
         reviewers: [
           { provider: null, model: null },
@@ -81,8 +80,6 @@ it.effect("writes the playbook and its review settings once per content", () =>
         "",
         "1. Automatic: route automatically by lens using the review rules, mixing top-tier model families on 3+ and risk-flag reviews.",
         '2. Pass `target: { providerInstanceId: "codex", model: "gpt-5.5" }` and no `routingRole`.',
-        "",
-        "Quota floors for explicit top-tier targets: hard floor 25%, sticky floor 30%, short-window tie 15 points.",
         "",
       ].join("\n"),
     );

@@ -49,10 +49,7 @@ describe("reviewSettingsSection", () => {
         { provider: null, model: null },
         { provider: ProviderInstanceId.make("codex"), model: "gpt-5.5" },
       ],
-      {
-        sizing: "risk",
-        floors: { hardFloorPercent: 25, stickyFloorPercent: 40, gapPoints: 25, tiePoints: 10 },
-      },
+      { sizing: "risk" },
     );
     expect(multi).toBe(
       [
@@ -62,8 +59,6 @@ describe("reviewSettingsSection", () => {
         "",
         "1. Automatic: route automatically by lens using the review rules, mixing top-tier model families on 3+ and risk-flag reviews.",
         '2. Pass `target: { providerInstanceId: "codex", model: "gpt-5.5" }` and no `routingRole`.',
-        "",
-        "Quota floors for explicit top-tier targets: hard floor 25%, sticky floor 40%, short-window tie 10 points.",
         "",
       ].join("\n"),
     );

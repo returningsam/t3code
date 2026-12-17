@@ -1,4 +1,3 @@
-import { resolveAgentRoutingPolicy } from "@t3tools/agent-routing/policy";
 import {
   playbookAvailable,
   type PlaybookId,
@@ -72,11 +71,7 @@ const make = Effect.gen(function* () {
     if (playbookId === "screenshots") {
       return `${instructions.trimEnd()}\n`;
     }
-    const floors = resolveAgentRoutingPolicy(settings.agentRouting).floors;
-    const reviewSettings = reviewSettingsSection(settings.playbooks.reviewers, {
-      sizing: "risk",
-      floors,
-    });
+    const reviewSettings = reviewSettingsSection(settings.playbooks.reviewers, { sizing: "risk" });
     const companion =
       playbookId === "implement" && !settings.playbooks.screenshots.enabled
         ? [

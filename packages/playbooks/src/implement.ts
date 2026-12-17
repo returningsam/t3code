@@ -221,7 +221,8 @@ implemented it directly) for step 4 and "Outcome logging".
 Run the same review procedure as \`/herd-review\` below on this worktree, with:
 
 - \`<path>\` set to the worktree path and the exact diff command \`git diff origin/<base>...HEAD\`;
-- the restatement, the issue URL if there is one, and the implementer's model family as Family A;
+- the restatement, the issue URL if there is one, and the implementer's model family as
+  \`implementerFamily\` on every \`mixedReview\` slot;
 - auto-apply enabled: because this is an \`/implement\` run, **apply all confirmed blocking and
   worth-fixing findings without asking**, skipping any interactive triage prompt or Open Artifact
   workbook (in a coordinated run, still ask the coordinator about any finding on the "Ask instead
@@ -404,9 +405,10 @@ through \`record_pr_outcome\` when the tool is available, following "Outcome log
 
 ## 8. Screenshot follow-up
 
-Run only when step 6 sent a screenshot request directly (skip in coordinated runs). Wait via
-\`t3_thread_wait\` on the returned run, then read the last message with \`t3_thread_read\`. On timeout
-with \`next\`, follow it and end the turn; never poll.
+Run only when step 6 sent a screenshot request directly (skip in coordinated runs). The generator
+won't send a separate message back; its reply is the last message of the turn your request
+started. Wait via \`t3_thread_wait\` on the returned run, then read that last message with
+\`t3_thread_read\`. On timeout with \`next\`, follow it and end the turn; never poll.
 
 Check the reply against the diff. If a screen missed an expected change or had an unexplained diff
 (including on check-only), resend a corrected request if the request was wrong, or tell the user

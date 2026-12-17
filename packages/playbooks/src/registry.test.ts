@@ -6,7 +6,7 @@ import { PLAYBOOKS } from "./registry.ts";
 it("names only routing roles that delegate_task accepts", () => {
   // Prose that names a renamed role still type-checks, and delegate_task then rejects it.
   for (const playbook of Object.values(PLAYBOOKS)) {
-    const named = [...playbook.text.matchAll(/`((?:implementer|reviewer)-[a-z]+)`/g)];
+    const named = [...playbook.text.matchAll(/[`"]((?:implementer|reviewer)-[a-z]+)[`"]/g)];
     if (playbook.id === "implement" || playbook.id === "review") {
       expect(named).not.toHaveLength(0);
     }
@@ -99,7 +99,9 @@ it("keeps implement and review playbooks aligned on shared review, workflow, and
     expect(text).toContain("never retry without `routingRole`");
     expect(text).not.toContain("retry once without it");
     expect(text).not.toContain("call it once more without `routingRole`");
-    expect(text).toContain("Never drop to `reviewer-core`");
+    expect(text).toContain("`mixedReview: { slot: <n>, implementerFamily:");
+    expect(text).toContain('`fallback: "single_family"` on that reviewer entry');
+    expect(text).not.toContain("Family A");
     expect(text).toContain("only this model family reported");
     expect(text).toContain("diff_lines");
   }

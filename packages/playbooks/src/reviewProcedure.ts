@@ -74,51 +74,21 @@ Route each reviewer by its slot using \`delegate_task\` with \`role: "review"\`,
   \`target\`.
 - Automatic slot for 2 reviewers without risk flags. Pass \`routingRole: "reviewer-core"\` and
   no \`target\`.
-- Automatic slot for 3 or more reviewers, or any risk-flag review with 2 or more reviewers. Mix
-  top-tier model families across the core, subsystem, and risk-flag lenses:
-  - Call \`orchestrator_capabilities\` once to inspect enabled providers with
-    \`canRunChildTask: true\` and empty \`constraints\`, their top-tier models by family, and
-    active usage headroom. If a top-tier model is missing and \`omittedModels\` is non-zero, call
-    \`orchestrator_capabilities\` again with \`search\`.
-  - When \`usage.windows\` is reported, keep only active applicable windows (\`resetsAt\` absent or
-    in the future, \`modelIds\` includes \`model\` when present, ignoring mismatched \`claudeAgent\`
-    model-scoped weekly windows) and compute \`headroom = min(leftPercent)\`. Use the quota floors
-    printed in "Review settings" (defaults: 15% hard floor, 30% sticky floor, 15-point tie
-    window). Exclude any candidate at or below the hard floor. If some eligible providers report
-    usage and others omit it, prefer candidates with known headroom at or above the sticky floor
-    over unknown-usage ones, and use unknown-usage ones only when every known-usage pool is at or
-    below the hard floor. If every eligible top-tier candidate is at or below the hard floor, stop
-    and ask the user instead of bypassing the floor.
-  - Keep the conventions lens, when present, on \`routingRole: "reviewer-conventions"\` with no
-    \`target\`.
-  - Let Family A be the implementer's model family (or the caller's family for an external PR)
-    and Family B be the highest-headroom different top-tier family available above the hard floor,
-    plus Family C if a third top-tier family is enabled and above the hard floor. If every
-    Family A top-tier pool is at or below the hard floor, treat Family A as unavailable and assign
-    its lens to the next-highest-headroom eligible top-tier family above the floor (or fall back
-    to the single remaining eligible top-tier family below and record \`fallback: "single_family"\`
-    on the affected reviewer entries); if no eligible top-tier family is above the floor, stop and
-    ask. When choosing between \`claudeAgent\` and an \`antigravityCli\` third-party pool for an
-    Anthropic slot, prefer higher headroom, breaking ties within the tie window (both at or above
-    the sticky floor) by shorter bottleneck \`windowDurationMins\`. For 3 reviewers, assign Lens 1
-    (\`correctness\`) to Family B top-tier at \`high\` effort and Lens 2 (\`regressions\`) to Family A
-    top-tier at \`high\` effort. For 4 or 5 reviewers, or a 2-reviewer risk-flag run, alternate
-    distinct top-tier families across risk-flag, regressions, and subsystem lenses, using \`xhigh\`
-    effort for risk-flag lenses and \`high\` effort for core and subsystem lenses.
-  - Because \`reviewer-core\` defaults to mid-tier models and \`followCaller\` routing can switch
-    families on headroom gaps, pass an explicit \`target: { providerInstanceId, model, options }\`
-    and no \`routingRole\` for these mixed top-tier lenses. \`orchestrator_capabilities\` returns
-    each model's \`options\` as an array of \`{ id, values }\` descriptors, while \`delegate_task\`
-    expects \`target.options\` as an object keyed by the model's advertised effort option id,
-    such as \`{"effort": "high"}\` or \`{"reasoningEffort": "high"}\`. When a target level is not
-    in \`values\`, step \`xhigh\` up to \`max\` if offered, otherwise step down to the nearest
-    offered level. Omit \`options\` when the model advertises no effort option.
-  - If only one top-tier model family is enabled or available, keep every risk-flag, core, and
-    subsystem lens on that family's top-tier model by passing an explicit \`target\` (\`xhigh\` for
-    risk-flag lenses, \`high\` for core and subsystem lenses). Never drop to \`reviewer-core\`,
-    which is mid-tier. Keep the conventions lens on \`routingRole: "reviewer-conventions"\` when
-    present. Note the single-family fallback in the report, log \`mixed: false\`, and record
-    \`fallback: "single_family"\` on the affected reviewer entries.
+- Automatic slot for 3 or more reviewers, or any risk-flag review with 2 or more reviewers. Let
+  the router mix top-tier model families. Number these lenses from slot 0 in lens order, skipping
+  any conventions lens, and call \`delegate_task\` with no \`target\`, \`routingRole:
+  "reviewer-risk"\` for a risk-flag lens or \`routingRole: "reviewer-core"\` for a correctness,
+  regressions, or subsystem lens, and \`mixedReview: { slot: <n>, implementerFamily:
+  <family> }\`. \`implementerFamily\` is the implementer's model family (\`anthropic\`,
+  \`gemini\`, or \`openai\`); omit it for an external PR so the router uses your own family. The
+  router picks the family for each slot (slot 0 a different family from the implementer's, slot 1
+  the implementer's family, slot 2 a third family, then the highest headroom), sets top-tier
+  effort, and applies the usage floors and tie-breaks. It stays on one family's top tier when no
+  other family is available. Keep the conventions lens on \`routingRole: "reviewer-conventions"\`
+  with no \`mixedReview\`. From each routed result, note the \`routing.family\` and
+  \`routing.mixed\` fields with the provider, model, and effort the task ran on. When
+  \`routing.mixed\` is \`false\`, note the single-family fallback in the report and record
+  \`fallback: "single_family"\` on that reviewer entry.
 
 Launch all reviewers in parallel in one turn. Each \`task\` is this text, filled in:
 
@@ -168,15 +138,15 @@ export const REVIEW_OUTCOME_LOGGING = `Pass \`type: "review"\`, \`repo\` (\`wt.n
 otherwise the container or repository folder basename), \`target\` (PR URL, \`#N\`, or branch
 name), \`diff_lines\` (insertions plus deletions of the reviewed diff recorded before applying
 any fixes), \`implementer_family\` when known (for example \`anthropic\`, \`gemini\`, or \`openai\`),
-\`reviewer_count\`, \`mixed\` (\`true\` when more than one model family reviewed, \`false\` otherwise,
-including 1- and 2-reviewer runs and single-family fallbacks), \`total_confirmed\` (deduplicated
+\`reviewer_count\`, \`mixed\` (the \`routing.mixed\` value the \`mixedReview\` slots reported, and
+\`false\` for runs without \`mixedReview\` slots), \`total_confirmed\` (deduplicated
 count of confirmed \`blocking\` plus \`worth_fixing\` findings across all reviewers in the run),
 and \`reviewers\` entries with:
 
 - \`lens\`: canonical lowercase slug (\`correctness\`, \`regressions\`, \`conventions\`, \`risk\`, or
   \`subsystem\`);
-- \`provider\` (instance id), \`model\` (model slug without an effort suffix), \`family\`, and
-  \`effort\`;
+- \`provider\` (instance id), \`model\` (model slug without an effort suffix), \`family\` (from
+  \`routing.family\` when routed with \`mixedReview\`), and \`effort\`;
 - \`proposed\`, \`blocking\`, \`worth_fixing\`, \`rejected\`, optional \`nits\`, and
   \`unique_confirmed\` (confirmed \`blocking\` plus \`worth_fixing\` findings that only this model
   family reported);
