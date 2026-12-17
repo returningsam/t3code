@@ -51,12 +51,15 @@ it.effect("writes the playbook and its review settings once per content", () =>
     assert.equal(again.filePath, first.filePath);
     assert.lengthOf(yield* fs.readDirectory(path.join(config.stateDir, "playbooks")), 1);
     assert.isTrue(first.text.startsWith(PLAYBOOKS.implement.text.trimEnd()));
-    assert.include(first.text, "Run 3 reviewers, one per slot:");
+    assert.include(first.text, "Size the review from 1 to 5 by risk");
+    assert.include(first.text, "slots 1 to 3");
+    assert.notInclude(first.text, "Run 3 reviewers, one per slot:");
 
     yield* fs.writeFileString(first.filePath, first.text.slice(0, 10));
     assert.equal((yield* prepareAndRead("implement")).text, first.text);
 
     yield* settings.updateSettings({
+      agentRouting: { hardFloorPercent: 25 },
       playbooks: {
         reviewers: [
           { provider: null, model: null },
@@ -74,10 +77,12 @@ it.effect("writes the playbook and its review settings once per content", () =>
         "",
         "## Review settings",
         "",
-        "Run 2 reviewers, one per slot:",
+        "Size the review from 1 to 5 by risk, or use an explicit count from the message that linked this file. Apply slots 1 to 2 in order up to the chosen reviewer count; ignore unused slots when running fewer reviewers, and run any reviewers past slot 2 as automatic slots.",
         "",
-        "1. Automatic: pass `routingRole` for its lens.",
+        "1. Automatic: route automatically by lens using the review rules, mixing top-tier model families on 3+ and risk-flag reviews.",
         '2. Pass `target: { providerInstanceId: "codex", model: "gpt-5.5" }` and no `routingRole`.',
+        "",
+        "Quota floors for explicit top-tier targets: hard floor 25%, sticky floor 30%, short-window tie 15 points.",
         "",
       ].join("\n"),
     );
@@ -194,6 +199,7 @@ it.effect(
       assert.equal(error.reason, "disabled");
       const implement = yield* prepareAndRead("implement");
       assert.isTrue(implement.filePath.endsWith(`/${PLAYBOOKS.implement.fileName}`));
+      assert.include(implement.text, "Screenshots playbook: turned off in Settings.");
     }).pipe(Effect.provide(TestLayer)),
 );
 

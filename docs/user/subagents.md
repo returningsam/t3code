@@ -43,19 +43,19 @@ An agent can delegate by role instead of naming a model. T3 Code then picks the 
 
 ## Implement a change
 
-Implement is a skill built into T3 Code. It takes an issue or a change you describe to an open pull request. The agent makes the change in the thread's worktree, runs independent reviews as subagents, and applies the findings it confirms. Then it pushes the branch and opens the pull request. It never merges.
+Implement is a skill built into T3 Code. It takes an issue or a change you describe to an open pull request. The agent makes the change in an isolated worktree, runs independent reviews as subagents, and applies the findings it confirms. Then it pushes the branch and opens the pull request. It never merges.
 
-Start it in a new thread that runs in a worktree. Pick **Implement** from the `/` or `$` menu in the composer. It adds a line that links the playbook. Describe the change or paste an issue link after it, then send. In the project's main checkout, the agent stops and asks before editing anything.
+Start it in a new thread that runs in a worktree, or in the project's `main/` checkout or container folder when the container layout is enabled. Pick **Implement** from the `/` or `$` menu in the composer. It adds a line that links the playbook. Describe the change or paste an issue link after it, then send. When started in `main/` or the container folder, the agent creates a worktree with `t3 worktree new` instead of editing `main/`; it stops if the container layout is off or the `t3` CLI is unavailable.
 
 Implement needs **Settings → Labs → Worktree workflow tools** turned on. Its settings sit under that switch, for each machine:
 
 - **Offer Implement** adds it to the composer menus. It is on by default. When Implement is missing from the menus, check this setting and the Labs switch on the thread's machine.
-- **Reviewers** sets the reviewer slots shared by Implement and Review, from one to five. An automatic slot follows agent routing, and Review mixes top-tier model families on three or more reviewers or risk-flag changes. To pin a slot, pick a provider and model for it.
+- **Reviewers** sets the reviewer slots shared by Implement and Review, from one to five. Both playbooks size the review from one to five by risk, apply these slots in order (running any additional reviewers automatically), and mix top-tier model families on three or more reviewers or risk-flag changes. To pin a slot, pick a provider and model for it.
 - **Playbook** holds the instructions the agent follows. Your edited copy is saved in the machine's T3 Code settings, never in the repository. Reset it to go back to the built-in text.
 
 ## Review a change
 
-Review is a skill built into T3 Code, offered as `/herd-review` and `$herd-review` so it does not collide with providers' built-in `/review` command. It sizes a branch diff or pull request by risk, runs one to five independent read-only reviewers as subagents, and triages their findings against the code. It asks before editing anything, and never commits, pushes, or posts to GitHub without your confirmation in the thread.
+Review is a skill built into T3 Code, offered as `/herd-review` and `$herd-review` so it does not collide with providers' built-in `/review` command. It sizes a branch diff or pull request by risk, runs one to five independent read-only reviewers as subagents, and triages their findings against the code (in an Open Artifact Sheets workbook when `open-artifact` is installed, otherwise in chat). It asks before editing anything, and never commits, pushes, or posts to GitHub without your confirmation in the thread.
 
 Pick `/herd-review` from the `/` menu or `$herd-review` from the `$` menu in the composer. It adds a line that links the playbook. Send it as-is to review the current branch against its base, or follow it with a pull request reference, a worktree path, or a reviewer count from one to five.
 

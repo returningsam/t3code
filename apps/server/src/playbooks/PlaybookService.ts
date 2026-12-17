@@ -1,3 +1,4 @@
+import { resolveAgentRoutingPolicy } from "@t3tools/agent-routing/policy";
 import {
   playbookAvailable,
   type PlaybookId,
@@ -71,10 +72,22 @@ const make = Effect.gen(function* () {
     if (playbookId === "screenshots") {
       return `${instructions.trimEnd()}\n`;
     }
-    return `${instructions.trimEnd()}\n\n${reviewSettingsSection(
-      settings.playbooks.reviewers,
-      playbookId === "review" ? { sizing: "risk" } : undefined,
-    )}`;
+    const floors = resolveAgentRoutingPolicy(settings.agentRouting).floors;
+    const reviewSettings = reviewSettingsSection(settings.playbooks.reviewers, {
+      sizing: "risk",
+      floors,
+    });
+    const companion =
+      playbookId === "implement" && !settings.playbooks.screenshots.enabled
+        ? [
+            "",
+            "## Companion playbooks",
+            "",
+            "- Screenshots playbook: turned off in Settings. Do not launch or message a screenshot generator thread; put any drafted screenshot request in the report and ask the user to enable it under Settings -> Labs -> Worktree workflow.",
+            "",
+          ].join("\n")
+        : "";
+    return `${instructions.trimEnd()}\n\n${reviewSettings}${companion}`;
   };
 
   const prepareCompanion = (
