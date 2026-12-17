@@ -86,6 +86,9 @@ import {
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
 import { UsageLimitsSection } from "./UsageLimits";
+import { UsagePrOutcomes } from "./UsagePrOutcomes";
+import { refreshPrOutcomeReports } from "../../state/prOutcomes";
+import { usePrOutcomesTab } from "./usePrOutcomesTab";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
@@ -206,15 +209,16 @@ export function UsagePage() {
       preferences.windowDays === 1 ? "hour" : "day",
     ),
   }));
-  const metric = preferences.metric;
+  const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
+    useState<ReadonlySet<EnvironmentId> | null>(null);
+  const { metric, metricOptions } = usePrOutcomesTab(preferences.metric, selectedEnvironmentIds);
   const showingLimits = metric === "limits";
+  const showingOutcomes = metric === "outcomes";
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [limitsNow, setLimitsNow] = useState(() => Date.now());
   const refreshingRef = useRef(false);
   const modalActionsRef = useRef<DialogPrimitive.Root.Actions | null>(null);
   const [priceDialog, setPriceDialog] = useState<{ readonly model?: string } | null>(null);
-  const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
-    useState<ReadonlySet<EnvironmentId> | null>(null);
   const hiddenProviders = new Set(preferences.hiddenProviders);
   const { days: windowDays, window } = windowSelection;
   const isPast24Hours = windowDays === 1;
@@ -309,7 +313,7 @@ export function UsagePage() {
       modalActionsRef.current?.close();
       return;
     }
-    const metricOption = METRIC_OPTIONS.find((option) => option.command === command);
+    const metricOption = metricOptions.find((option) => option.command === command);
     const periodOption = WINDOW_OPTIONS.find((option) => option.command === command);
     if (!metricOption && !periodOption) return;
 
@@ -327,6 +331,10 @@ export function UsagePage() {
 
   const refreshWindow = () => {
     if (refreshingRef.current) return;
+    if (showingOutcomes) {
+      refreshPrOutcomeReports();
+      return;
+    }
 
     if (showingLimits) {
       refreshingRef.current = true;
@@ -389,7 +397,7 @@ export function UsagePage() {
       ? gt`${{ start: formatDateTimeShort(shownWindow.sinceTime, shownWindow.timeZone, hour12, locale) }} to ${{ end: formatDateTimeShort(shownWindow.untilTime, shownWindow.timeZone, hour12, locale) }}`
       : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
   const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
-  const metricOptionLabel = METRIC_OPTIONS.find((option) => option.value === metric)?.label;
+  const metricOptionLabel = metricOptions.find((option) => option.value === metric)?.label;
   const topbarContent = (
     <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2 @4xl/usage-header:flex">
       <WorkspaceBreadcrumb ariaLabel={gt`Usage breadcrumb`} className="min-w-0">
@@ -399,13 +407,13 @@ export function UsagePage() {
           </h1>
         </WorkspaceBreadcrumbItem>
         <WorkspaceBreadcrumbSeparator />
-        <WorkspaceBreadcrumbItem className="min-w-10 shrink">
+        <WorkspaceBreadcrumbItem current={showingOutcomes} className="min-w-10 shrink">
           <UsageEnvironmentFilter
             environments={environments}
             selectedEnvironments={selectedEnvironments}
             selectedEnvironmentIds={selectedEnvironmentIds}
             onSelectionChange={setSelectedEnvironmentIds}
-            showUsageStatus={!showingLimits}
+            showUsageStatus={!showingLimits && !showingOutcomes}
             refreshing={refreshingUsage}
             isPartial={isPartial}
             duplicateSources={merged.duplicateSources}
@@ -413,8 +421,8 @@ export function UsagePage() {
             onOpenModelPrices={() => setPriceDialog({})}
           />
         </WorkspaceBreadcrumbItem>
-        <WorkspaceBreadcrumbSeparator />
-        <WorkspaceBreadcrumbItem current className="min-w-10">
+        <WorkspaceBreadcrumbSeparator className={cn(showingOutcomes && "hidden")} />
+        <WorkspaceBreadcrumbItem current className={cn("min-w-10", showingOutcomes && "hidden")}>
           <UsageProviderFilter
             hiddenProviders={hiddenProviders}
             onChange={(next) => updatePreferences({ hiddenProviders: next })}
@@ -455,7 +463,7 @@ export function UsagePage() {
             if (isUsageMetric(value)) selectMetric(value);
           }}
         >
-          {METRIC_OPTIONS.map((option) => (
+          {metricOptions.map((option) => (
             <Toggle key={option.value} value={option.value} title={shortcutTitle(option)}>
               {m(option.label)}
             </Toggle>
@@ -511,7 +519,7 @@ export function UsagePage() {
             <SelectValue>{metricOptionLabel && m(metricOptionLabel)}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
-            {METRIC_OPTIONS.map((option) => (
+            {metricOptions.map((option) => (
               <SelectItem key={option.value} value={option.value} title={shortcutTitle(option)}>
                 {m(option.label)}
               </SelectItem>
@@ -560,6 +568,8 @@ export function UsagePage() {
                 hiddenProviders={hiddenProviders}
                 now={limitsNow}
               />
+            ) : showingOutcomes ? (
+              <UsagePrOutcomes environments={selectedEnvironments} days={windowDays} />
             ) : shown === null ? (
               <UsageSkeleton />
             ) : !canReadDiagnostics ? (

@@ -70,6 +70,7 @@ export type T3McpToolSummaryAction =
   | "unwatch-pr"
   | "write-pr-guides"
   | "read-pr-guide"
+  | "record-pr-outcome"
   | "list-issues"
   | "read-issue"
   | "create-issue"
@@ -177,6 +178,7 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     "read-pr-guide",
     "pull-request",
   ),
+  record_pr_outcome: tool(["Record", "Recording", "Recorded", "a PR metric"], "record-pr-outcome"),
   list_issues: tool(["List", "Listing", "Listed", "issues"], "list-issues"),
   read_issue: tool(["Read", "Reading", "Read", "an issue"], "read-issue"),
   create_issue: tool(["File", "Filing", "Filed", "an issue"], "create-issue"),

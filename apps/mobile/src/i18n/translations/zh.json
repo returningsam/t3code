@@ -5315,6 +5315,24 @@
       }
     ]
   ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已记录 ", ["count"], " 个 PR 指标"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试记录 ", ["count"], " 个 PR 指标"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -7750,6 +7768,20 @@
       }
     ]
   ],
+  "86a8e04f7b576e55": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "已记录 PR 指标",
+        "declined": "已拒绝记录 PR 指标",
+        "failed": "记录 PR 指标失败",
+        "inProgress": "正在记录 PR 指标",
+        "other": "正在记录 PR 指标",
+        "stopped": "已停止记录 PR 指标"
+      }
+    ]
+  ],
   "8cd610fb84e1ef86": [
     [
       "status",
@@ -9281,6 +9313,7 @@
   "3d0a4088eec48975": "停止关注 PR",
   "87b82145094d0571": "编写审查导览",
   "adc6158b841d1e4a": "读取审查导览",
+  "b7fea53ddacaa3e6": "记录 PR 指标",
   "f329cd90021e9f9d": "读取 PR",
   "f063a3a6abaf3c2b": "列出 PR",
   "a8a98015e8b21e26": "搜索 PR",

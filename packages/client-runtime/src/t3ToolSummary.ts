@@ -1159,6 +1159,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "record-pr-outcome": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Recorded ${{ count }} PR metric`,
+                other: part`Recorded ${{ count }} PR metrics`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to record ${{ count }} PR metric`,
+                other: part`Tried to record ${{ count }} PR metrics`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "thread-list": {
       const count = selected.length;
       label = done

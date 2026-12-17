@@ -1341,6 +1341,26 @@
       }
     ]
   ],
+  "67cd06fac82e9c4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Registrerade ", ["count"], " PR-mätvärde"],
+        "other": ["Registrerade ", ["count"], " PR-mätvärden"]
+      }
+    ]
+  ],
+  "aba0525522b19b0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte registrera ", ["count"], " PR-mätvärde"],
+        "other": ["Försökte registrera ", ["count"], " PR-mätvärden"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -4162,6 +4182,20 @@
       }
     ]
   ],
+  "86a8e04f7b576e55": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Registrerade ett PR-mätvärde",
+        "declined": "Avböjde att registrera ett PR-mätvärde",
+        "failed": "Kunde inte registrera ett PR-mätvärde",
+        "inProgress": "Registrerar ett PR-mätvärde",
+        "other": "Registrerar ett PR-mätvärde",
+        "stopped": "Slutade registrera ett PR-mätvärde"
+      }
+    ]
+  ],
   "8cd610fb84e1ef86": [
     [
       "status",
@@ -5716,6 +5750,7 @@
   "3d0a4088eec48975": "Sluta bevaka en pull request",
   "87b82145094d0571": "Skriv granskningsguider",
   "adc6158b841d1e4a": "Läs en granskningsguide",
+  "b7fea53ddacaa3e6": "Registrera ett PR-mätvärde",
   "f329cd90021e9f9d": "Läs en pull request",
   "f063a3a6abaf3c2b": "Lista pull requests",
   "a8a98015e8b21e26": "Sök pull requests",
@@ -17314,6 +17349,7 @@
   "a3bcedcc70a86ee9": "Användning: kostnad",
   "b8816b28178657f0": "Användning: token",
   "933f40af3b5876b3": "Användning: gränser",
+  "20591a40d9f48e1e": "Användning: PR-utfall",
   "2d83bb4eaf928741": "Användning: period: senaste 24 h",
   "186789c94ac9930b": "Användning: period: 7 dagar",
   "c84b603e23d52495": "Användning: period: 30 dagar",
@@ -22045,6 +22081,21 @@
   "b11af3f3da3d494e": "Summorna är ofullständiga medan valda miljöer genomsöks.",
   "8062808b87ce6032": "Modellpriser",
   "cf5409d12fc3f53b": "Alla leverantörer",
+  "5110aba608865e85": "Tilldelningar",
+  "224040d0d0ca79d3": "Granskningar",
+  "8002fb467f0aa272": "Utfall per modell",
+  "de2a1036734d0a0c": "PR-utfall per leverantör, modell och ansträngning",
+  "eaf0c95ca2552f17": "Ansträngning",
+  "957f336e59850b94": "PR:er",
+  "2ba2989ea137f39a": "Öppnade",
+  "45e613cbf7eb948c": "Stoppade",
+  "4dcff1b5209a6f60": "Släppta",
+  "f7c20c8ff20b3ccb": "Snitt rättningsrundor",
+  "2f8a110d3e8fdc3b": "Inga PR-händelser under den här perioden.",
+  "4dae7e054f5e2965": "Granskningsfynd",
+  "ef5bf63b5c929b90": "Granskningsfynd per modellfamilj, modell och perspektiv",
+  "6039bab92091a8c9": "Familj",
+  "c6a0f91590ef11f5": "Perspektiv",
   "624edfb10567d447": "Priserna har inte lästs in",
   "2614b8d802282577": "Skrivskyddad åtkomst",
   "2ffd304d8c1d42b1": "Ange ett modell-id.",
@@ -22112,6 +22163,7 @@
   "bb73dd0d9c91a45a": "Uppdatera servern för att mappa modeller",
   "00933e00ea3ba26b": "Kunde inte spara. Försök igen.",
   "99a4c3e88fad5453": "Gränser",
+  "eb3de15a12a6846f": "PR-utfall",
   "d62deebbf56a21aa": "Senaste 24 h",
   "31d67745f32ff01e": "7 dagar",
   "034099202926ab1d": "30 dagar",
@@ -22196,6 +22248,50 @@
   "faddd2cd3785f761": "Inget väntar på dig.",
   "42db5ac20ca78625": "Ingen fråga matchar filtret.",
   "9df234c85ea4dd13": "Körningar",
+  "435bbd372fd835a6": "Föreslagna",
+  "9a6712f830b49d1e": "Blockerande",
+  "a94b36d7da2c4d9d": "Värda att åtgärda",
+  "2658694e4e3791d5": "Avvisade",
+  "8400e986c8597ead": "Precision",
+  "cea4ec77b8f5800d": "Unika",
+  "e301dc1306e32e44": "Inga granskningar under den här perioden.",
+  "184cc3a9dcfcbee3": [
+    "I blandade granskningar med tre granskare kom ",
+    ["share"],
+    " av de bekräftade fynden bara från en annan familj än implementerarens (",
+    ["unique"],
+    " av ",
+    ["confirmed"],
+    ")."
+  ],
+  "9b1b4e40f3a72f0a": [
+    "Granskningar med lokala modeller föll tillbaka i ",
+    ["share"],
+    " av körningarna (",
+    ["fallbacks"],
+    " av ",
+    ["runs"],
+    ")."
+  ],
+  "05ca049054aeb614": "Routning",
+  "703b563db7f0b5cb": "Tilldelningar per leverantör och routningsorsak",
+  "e861546c2df47d46": "Orsak",
+  "f9dbf1c83b4039c4": "Snitt kvarvarande kvot",
+  "da10110a8298f03b": "Hastighetsgränser",
+  "639e7512aec237b0": "Inga tilldelningar under den här perioden.",
+  "69f1b4cfbca1229a": "Reservlösningar i miljön",
+  "10a04d1f73f27ae7": "Reservlösning",
+  "ef1fb41f4ffa1f5d": "Ingen vald miljö har Labs → Worktree-arbetsflöde på, vilket PR-utfall kräver.",
+  "3100b1f6aa3322f2": "Inga PR-utfall registrerades under den här perioden.",
+  "aa73c678f82687aa": [
+    "Agenter registrerar dem med verktyget ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "record_pr_outcome"
+    },
+    " när de tilldelar, granskar och levererar pull requests."
+  ],
   "cf89c8609f7d9be1": "Frågor",
   "ddb4eff81475fcdd": "Stängd någon annanstans",
   "53df0600313b6fc3": [
