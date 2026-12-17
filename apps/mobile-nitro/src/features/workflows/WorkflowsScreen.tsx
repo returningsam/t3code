@@ -109,8 +109,28 @@ function FilterChip(props: {
   );
 }
 
+const BUILT_IN = msg({ context: "badge on a workflow that comes with T3 Code" })`Built-in`;
+
+/** Marks a workflow that comes with T3 Code. */
+function BuiltInBadge() {
+  const theme = useTheme();
+  const m = useMessages();
+  return (
+    <View
+      layout={{ height: 20, paddingLeft: 6, paddingRight: 6, justifyContent: "center" }}
+      style={{ background: theme.subtleStrong, cornerRadius: 6 }}
+    >
+      <Text fontSize={10} fontWeight="medium" color={theme.secondary}>
+        {m(BUILT_IN)}
+      </Text>
+    </View>
+  );
+}
+
 function RunRow(props: {
   readonly node: WorkflowRunNode;
+  /** Its workflow comes with T3 Code. */
+  readonly builtIn: boolean;
   readonly selected?: boolean;
   readonly onOpen: () => void;
   readonly onOpenSubject: (() => void) | null;
@@ -133,10 +153,12 @@ function RunRow(props: {
             color={theme.muted}
             numberOfLines={1}
             iosRenderer="label"
-            layout={{ flex: 1 }}
+            layout={{ flexShrink: 1 }}
           >
             {run.workflow}
           </Text>
+          {props.builtIn ? <BuiltInBadge /> : null}
+          <View layout={{ flex: 1 }} />
           <Text fontSize={12} fontWeight="medium" color={workflowToneColor(theme, state.tone)}>
             {state.word}
           </Text>
@@ -215,6 +237,9 @@ function EnvironmentRuns(props: {
     kind === null
       ? inTab
       : inTab.filter((node) => workflowRunAsksKind(snapshot.workflows, node, kind));
+  const builtIn = new Set(
+    snapshot.workflows.filter((workflow) => workflow.builtIn).map(({ name }) => name),
+  );
   return (
     <View>
       {props.label === null ? null : (
@@ -241,6 +266,7 @@ function EnvironmentRuns(props: {
           <RunRow
             key={node.run.runId}
             node={node}
+            builtIn={builtIn.has(node.run.workflow)}
             selected={selectedRunKey === `${props.environmentId}:${node.run.runId}`}
             onOpenSubject={node.run.subject === undefined ? null : subjectOpener(node.run.subject)}
             onOpen={() =>
