@@ -13,6 +13,27 @@ export const ContainerScreenshotViewport = Schema.Struct({
 });
 export type ContainerScreenshotViewport = typeof ContainerScreenshotViewport.Type;
 
+/** One action on the page before a screen's shot. Exactly one action key per step. */
+export const ContainerScreenshotStep = Schema.Union([
+  Schema.Struct({ goto: TrimmedNonEmptyString }),
+  Schema.Struct({ click: TrimmedNonEmptyString }),
+  Schema.Struct({ hover: TrimmedNonEmptyString }),
+  Schema.Struct({ fill: TrimmedNonEmptyString, value: Schema.String }),
+  Schema.Struct({ select: TrimmedNonEmptyString, value: Schema.String }),
+  Schema.Struct({
+    press: TrimmedNonEmptyString,
+    selector: Schema.optionalKey(TrimmedNonEmptyString),
+  }),
+  Schema.Struct({
+    waitForSelector: TrimmedNonEmptyString,
+    state: Schema.optionalKey(Schema.Literals(["attached", "detached", "visible", "hidden"])),
+  }),
+  Schema.Struct({ wait: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+]);
+export type ContainerScreenshotStep = typeof ContainerScreenshotStep.Type;
+
+const StringRecord = Schema.Record(Schema.String, Schema.String);
+
 export const ContainerScreenshotScreen = Schema.Struct({
   name: TrimmedNonEmptyString,
   path: lenientKey(Schema.String),
@@ -25,8 +46,28 @@ export const ContainerScreenshotScreen = Schema.Struct({
   settleMs: lenientKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   capMs: lenientKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(100))),
   maskSelectors: lenientKey(Schema.Array(TrimmedNonEmptyString)),
+  /** Query parameters added to every page this screen opens. */
+  query: lenientKey(StringRecord),
+  /** localStorage entries set before the page's own scripts run, on every navigation. */
+  localStorage: lenientKey(StringRecord),
+  steps: lenientKey(Schema.Array(ContainerScreenshotStep)),
 });
 export type ContainerScreenshotScreen = typeof ContainerScreenshotScreen.Type;
+
+/** A dev server the runner starts besides `devCommand`, such as an API the app proxies to. */
+export const ContainerScreenshotServer = Schema.Struct({
+  name: TrimmedNonEmptyString.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)),
+  command: TrimmedNonEmptyString,
+  /** Relative to the runner worktree. */
+  cwd: lenientKey(TrimmedNonEmptyString),
+  env: lenientKey(StringRecord),
+  readyPattern: lenientKey(TrimmedNonEmptyString),
+  readyUrl: lenientKey(TrimmedNonEmptyString),
+  rebuildPattern: lenientKey(TrimmedNonEmptyString),
+  watchPaths: lenientKey(Schema.Array(TrimmedNonEmptyString)),
+  restartOnCommit: lenientKey(Schema.Boolean),
+});
+export type ContainerScreenshotServer = typeof ContainerScreenshotServer.Type;
 
 export const ContainerScreenshotsConfig = Schema.Struct({
   devCommand: TrimmedNonEmptyString,
@@ -34,13 +75,20 @@ export const ContainerScreenshotsConfig = Schema.Struct({
   readyPattern: lenientKey(TrimmedNonEmptyString),
   readyUrl: lenientKey(TrimmedNonEmptyString),
   readyTimeoutMs: lenientKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(100))),
+  /** A log line the dev server prints after each rebuild; the runner waits for a new one. */
+  rebuildPattern: lenientKey(TrimmedNonEmptyString),
+  /** Paths from the repository root whose changes trigger that rebuild. Defaults to all of them. */
+  watchPaths: lenientKey(Schema.Array(TrimmedNonEmptyString)),
+  /** Restart on every commit change, for a server that doesn't rebuild when files change. */
+  restartOnCommit: lenientKey(Schema.Boolean),
   installCommand: lenientKey(TrimmedNonEmptyString),
   lockfiles: lenientKey(Schema.Array(TrimmedNonEmptyString)),
-  env: lenientKey(Schema.Record(Schema.String, Schema.String)),
+  env: lenientKey(StringRecord),
   captureCommand: lenientKey(TrimmedNonEmptyString),
   chromeExecutable: lenientKey(TrimmedNonEmptyString),
   worktreeName: lenientKey(TrimmedNonEmptyString),
   screens: lenientKey(Schema.Array(ContainerScreenshotScreen)),
+  servers: lenientKey(Schema.Array(ContainerScreenshotServer)),
 });
 export type ContainerScreenshotsConfig = typeof ContainerScreenshotsConfig.Type;
 

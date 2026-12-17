@@ -19454,8 +19454,8 @@
   "c252355a8f2e8f2d": "Ejecutar cada",
   "a64cd4ce499fb678": "Activado",
   "a8fad08ceff4e04f": "Las tareas desactivadas siguen guardadas, pero no se ejecutan.",
-  "529029ee94616f19": [
-    "Screenshots captura vistas de antes y después en un worktree ejecutor aislado, las compara y adjunta la tabla aprobada a una pull request. Inícialo con ",
+  "ffa26f52305cf4ae": [
+    "Screenshots captura vistas de antes y después en un worktree ejecutor aislado, las compara y añade la tabla a la pull request. Inícialo con ",
     ["slashCommand"],
     " o ",
     ["skillCommand"],

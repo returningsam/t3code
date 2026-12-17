@@ -20903,8 +20903,8 @@
   "c252355a8f2e8f2d": "Uruchamiaj co",
   "a64cd4ce499fb678": "Włączone",
   "a8fad08ceff4e04f": "Wyłączone zadania pozostają zapisane, ale się nie uruchamiają.",
-  "529029ee94616f19": [
-    "Screenshots wykonuje widoki przed i po w odizolowanym worktree roboczym, porównuje je i dołącza zatwierdzoną tabelę do pull requesta. Uruchom go w edytorze poleceniem ",
+  "ffa26f52305cf4ae": [
+    "Screenshots wykonuje widoki przed i po w odizolowanym worktree roboczym, porównuje je i dodaje tabelę do pull requesta. Uruchom go w edytorze poleceniem ",
     ["slashCommand"],
     " lub ",
     ["skillCommand"],

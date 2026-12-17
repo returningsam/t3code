@@ -103,6 +103,23 @@ function hasUploadedImage(text: string): boolean {
   return UPLOADED_IMAGE_TEST_PATTERN.test(text);
 }
 
+/** The body without its `### Screenshots` section or blank lines, to spot edits made since body.md. */
+function bodyOutsideScreenshots(body: string): string {
+  const kept: Array<string> = [];
+  let inSection = false;
+  for (const line of body.split(/\r?\n/)) {
+    if (/^###\s+Screenshots\s*$/.test(line)) {
+      inSection = true;
+      continue;
+    }
+    if (inSection && (/^#{1,6}\s/.test(line) || /^(Closes|Refs|Fixes|Resolves)\b/i.test(line))) {
+      inSection = false;
+    }
+    if (!inSection && line.trim().length > 0) kept.push(line.trimEnd());
+  }
+  return kept.join("\n");
+}
+
 function isRegularFile(filePath: string): boolean {
   try {
     return NodeFS.lstatSync(filePath).isFile();
@@ -168,6 +185,11 @@ export function attachScreenshotsToPr(options: AttachScreenshotsOptions): Attach
     );
   }
   NodeFS.writeFileSync(backupFile, original.stdout, "utf8");
+  if (bodyOutsideScreenshots(original.stdout) !== bodyOutsideScreenshots(body)) {
+    throw new Error(
+      `t3 screenshots attach: the PR body changed outside its ### Screenshots section since ${bodyFile} was written. Write it again from the current body; nothing was uploaded.`,
+    );
+  }
 
   let giveUpError: Error | null = null;
   const giveUp = (message: string): never => {

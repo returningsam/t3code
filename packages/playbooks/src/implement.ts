@@ -372,8 +372,7 @@ target the thread titled \`Screenshot generator: <repo>\`:
   \`<container>/worktrees/shots-runner\` nor \`<container>/.t3-shots/\` exists.
 - Without \`t3_thread_search\`, message a matching peer agent or include the request in the report.
 
-A failed send does not fail the run; note it in the report. \`/screenshots\` asks for explicit user
-confirmation before attaching \`### Screenshots\` to a PR.
+A failed send does not fail the run; note it in the report.
 
 **Move the project board item.** With an issue, \`projectBoard\`, and GitHub remote, move the item
 to the awaiting-review status (\`Ready for review\`, \`In review\`, ...) via \`gh project item-edit\`

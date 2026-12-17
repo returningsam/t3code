@@ -24,7 +24,6 @@ it("registers the screenshots playbook with required guardrails", () => {
   expect(playbook.text).toContain("t3 screenshots attach");
   expect(playbook.text).toContain("t3 screenshots down");
   expect(playbook.text).toContain("--use-mock-keychain");
-  expect(playbook.text).toContain("explicit user confirmation");
   expect(playbook.text).toContain("<container>/t3.json");
   expect(playbook.text).not.toContain("wt shots-");
 });

@@ -19335,8 +19335,8 @@
   "c252355a8f2e8f2d": "Kör var",
   "a64cd4ce499fb678": "Aktiverad",
   "a8fad08ceff4e04f": "Inaktiverade uppgifter sparas men körs inte.",
-  "529029ee94616f19": [
-    "Screenshots tar före- och eftervyer i en isolerad runner-worktree, jämför dem och bifogar den godkända tabellen till en pull request. Starta den med ",
+  "ffa26f52305cf4ae": [
+    "Screenshots tar före- och eftervyer i en isolerad runner-worktree, jämför dem och lägger till tabellen i pull requesten. Starta den med ",
     ["slashCommand"],
     " eller ",
     ["skillCommand"],

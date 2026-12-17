@@ -19232,8 +19232,8 @@
   "c252355a8f2e8f2d": "Run every",
   "a64cd4ce499fb678": "Enabled",
   "a8fad08ceff4e04f": "Disabled tasks stay saved but do not run.",
-  "529029ee94616f19": [
-    "Screenshots captures before and after views on an isolated runner worktree, diffs them, and attaches the approved table to a pull request. Start it with ",
+  "ffa26f52305cf4ae": [
+    "Screenshots captures before and after views on an isolated runner worktree, diffs them, and adds the table to the pull request. Start it with ",
     ["slashCommand"],
     " or ",
     ["skillCommand"],
