@@ -92,7 +92,13 @@ describe("antigravityCommandRulesAllow", () => {
 
   const pushRules = parseAntigravityCommandRules(
     settings({
-      allow: ["command(git push)", "command(printf)", "command(GIT_SSH=/bin/ssh git push)"],
+      allow: [
+        "command(git push)",
+        "command(printf)",
+        "command(true)",
+        "command(yes)",
+        "command(GIT_SSH=/bin/ssh git push)",
+      ],
     }),
   );
   const lock = "lockf -k /tmp/heavy-jobs.lock";
@@ -102,6 +108,7 @@ describe("antigravityCommandRulesAllow", () => {
     ["t3 --log-level=debug run --queue=heavy -- git push", true],
     ["t3 run --queue=heavy --fg --base-dir /tmp/t3 -- nice -n 5 git push", true],
     ["t3 run --fg --base-dir=/tmp/t3 --queue heavy -- git push", true],
+    ["t3 run --queue heavy --fg -- git push", true],
     ["t3 run --queue heavy git push", true],
     [`${lock} env HEAVY_JOBS_LOCKED=1 VITEST_MAX_WORKERS=2 git push origin HEAD:topic`, true],
     [`${lock} env HEAVY_JOBS_LOCKED=1 t3 run --queue heavy -- git push`, true],
@@ -116,6 +123,9 @@ describe("antigravityCommandRulesAllow", () => {
     ["t3 --log-level info run --queue heavy -- rm -rf x", false],
     ["t3 run --queue heavy --bogus -- git push", false],
     ["t3 run --queue heavy --base-dir -- git push", false],
+    ["t3 run --queue heavy --fg true -- rm -rf x", false],
+    ["t3 run --queue heavy --fg yes -- rm -rf x", false],
+    ["t3 run --queue heavy --fg git push", false],
     ["t3 run --queue heavy -- rm -rf x", false],
     ["t3 run --queue heavy -- zsh script.sh", false],
     ["t3 run --queue heavy -- zsh -c 'git push'", false],
@@ -192,6 +202,19 @@ describe("antigravityCommandRulesAllow", () => {
     expect(
       antigravityCommandRulesAllow(t3WrapperDenied, "nice t3 run --queue heavy -- git push"),
     ).toBe(false);
+    const trueAllowed = parseAntigravityCommandRules(
+      settings({ allow: ["command(true)"], deny: ["command(rm)"] }),
+    );
+    expect(
+      antigravityCommandRulesAllow(trueAllowed, "t3 run --queue heavy --fg true -- rm -rf x"),
+    ).toBe(false);
+    const wtAllowed = parseAntigravityCommandRules(
+      settings({ allow: ["command(wt)"], deny: ["command(rm)"] }),
+    );
+    expect(antigravityCommandRulesAllow(wtAllowed, "wt heavy -- rm -rf x")).toBe(false);
+    expect(antigravityCommandRulesAllow(wtAllowed, "wt track")).toBe(true);
+    const wtHeavyAllowed = parseAntigravityCommandRules(settings({ allow: ["command(wt heavy)"] }));
+    expect(antigravityCommandRulesAllow(wtHeavyAllowed, "wt heavy -- rm -rf x")).toBe(false);
   });
 
   it.each([

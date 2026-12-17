@@ -346,6 +346,8 @@ function unwrap(
           break;
         }
         if (current === "--fg") {
+          // effect/cli reads a following boolean literal (such as `true`) as `--fg`'s value.
+          if (!at(1).startsWith("-")) return undefined;
           index += 1;
         } else if (current === "--queue") {
           if (at(1) !== "heavy") return undefined;
@@ -484,6 +486,9 @@ function runsOtherProgram(command: ReadonlyArray<string>): boolean {
       const found = findT3RunSubcommand(command);
       return found !== undefined && !isT3HeavyStatusCommand(command);
     }
+    case "wt":
+      // `wt heavy` runs arbitrary inner commands, so a `command(wt)` rule cannot allow it.
+      return args[0] === "heavy";
     default:
       return false;
   }
