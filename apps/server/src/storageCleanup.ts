@@ -2618,8 +2618,8 @@ const make = Effect.gen(function* () {
       if (state.container !== null && !state.insideWorkTree) {
         registerCacheDir(group, path.join(state.container, SCREENSHOTS_CONTAINER_CACHE_DIR));
         registerCacheDir(group, path.join(state.container, LEGACY_WT_SHOTS_CACHE_DIR));
-        if (wtShotsDir.length > 0) {
-          const wtName = state.legacy?.name ?? path.basename(state.container);
+        if (wtShotsDir.length > 0 && state.legacy !== null) {
+          const wtName = state.legacy.name ?? path.basename(state.container);
           const candidate = path.resolve(wtShotsDir, wtName);
           if (inside(wtShotsDir, candidate)) {
             registerCacheDir(group, candidate);
@@ -2896,6 +2896,16 @@ const make = Effect.gen(function* () {
           );
         if (!isCommit) continue;
         if (!(yield* settingsStillActive())) return;
+        const latestStat = yield* fs.lstat(folder.fullPath).pipe(Effect.orElseSucceed(() => null));
+        const latestMtime = latestStat !== null ? Option.getOrNull(latestStat.mtime) : null;
+        if (
+          latestStat === null ||
+          latestStat.type !== "Directory" ||
+          latestMtime === null ||
+          latestMtime.getTime() >= cutoffMs
+        ) {
+          continue;
+        }
 
         const bytes = yield* measureDirectoryBytes(folder.fullPath);
         const removed = yield* fs.remove(folder.fullPath, { recursive: true }).pipe(

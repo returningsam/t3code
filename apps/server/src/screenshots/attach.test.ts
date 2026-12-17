@@ -215,4 +215,82 @@ describe("attachScreenshotsToPr", () => {
     expect(restoredFromBackup).toBe(true);
     expect(currentPrBody).toBe("Original PR body to preserve\n");
   });
+
+  it("preserves ordinary relative Markdown links, rejects symlinked images, and restores on unexpected errors", () => {
+    const dir = makeTempDir("t3-shots-attach-safety-");
+    NodeFS.writeFileSync(NodePath.join(dir, "01-home.png"), "png");
+    NodeFS.writeFileSync(
+      NodePath.join(dir, "body.md"),
+      [
+        "See [cli docs](./docs/cli.md) and [parent](../README.md).",
+        "| Home | ![420](./01-home.png) |",
+      ].join("\n"),
+    );
+
+    let currentPrBody = "Original body\n";
+    const okGh: GhRunner = (args) => {
+      if (args[0] === "--version") return { code: 0, stdout: "gh version 2.106.0\n", stderr: "" };
+      if (args[0] === "pr" && args[1] === "view") {
+        return { code: 0, stdout: currentPrBody, stderr: "" };
+      }
+      if (args[0] === "pr" && args[1] === "edit") {
+        const bodyIdx = args.indexOf("--body-file");
+        let nextBody = NodeFS.readFileSync(args[bodyIdx + 1]!, "utf8");
+        if (args.includes("--attach")) {
+          nextBody = nextBody.replaceAll(
+            "(./01-home.png)",
+            "(https://github.com/user-attachments/assets/01-home)",
+          );
+        }
+        currentPrBody = nextBody;
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      return { code: 1, stdout: "", stderr: "" };
+    };
+
+    const result = attachScreenshotsToPr({ prUrl: PR_URL, dir, gh: okGh });
+    expect(result.imageCount).toBe(1);
+    expect(currentPrBody).toContain("[cli docs](./docs/cli.md)");
+    expect(currentPrBody).toContain("[parent](../README.md)");
+
+    // Symlinked local image must be rejected.
+    const symlinkDir = makeTempDir("t3-shots-attach-symlink-");
+    const secretFile = NodePath.join(dir, "secret.txt");
+    NodeFS.writeFileSync(secretFile, "secret");
+    NodeFS.symlinkSync(secretFile, NodePath.join(symlinkDir, "01-leak.png"));
+    NodeFS.writeFileSync(
+      NodePath.join(symlinkDir, "body.md"),
+      "| Leak | ![420](./01-leak.png) |\n",
+    );
+    expect(() => attachScreenshotsToPr({ prUrl: PR_URL, dir: symlinkDir, gh: okGh })).toThrow(
+      /not in/,
+    );
+
+    // Unexpected thrown error after backup must restore body.before.md.
+    const throwDir = makeTempDir("t3-shots-attach-throw-");
+    NodeFS.writeFileSync(NodePath.join(throwDir, "01-home.png"), "png");
+    NodeFS.writeFileSync(NodePath.join(throwDir, "body.md"), "| Home | ![420](./01-home.png) |\n");
+    let restored = false;
+    let editCalls = 0;
+    const throwingGh: GhRunner = (args) => {
+      if (args[0] === "--version") return { code: 0, stdout: "gh version 2.106.0\n", stderr: "" };
+      if (args[0] === "pr" && args[1] === "view") {
+        return { code: 0, stdout: "Original body before crash\n", stderr: "" };
+      }
+      if (args[0] === "pr" && args[1] === "edit") {
+        const bodyIdx = args.indexOf("--body-file");
+        if (args[bodyIdx + 1]?.endsWith("body.before.md")) {
+          restored = true;
+          return { code: 0, stdout: "", stderr: "" };
+        }
+        editCalls += 1;
+        if (editCalls === 1) throw new Error("disk exploded");
+      }
+      return { code: 1, stdout: "", stderr: "" };
+    };
+    expect(() => attachScreenshotsToPr({ prUrl: PR_URL, dir: throwDir, gh: throwingGh })).toThrow(
+      /unexpected error \(disk exploded\); the PR body is back as it was/,
+    );
+    expect(restored).toBe(true);
+  });
 });

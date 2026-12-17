@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off globalFetch:off -- Manages runner worktree, dev server PID lifecycle, HTTP readiness probes, and per-pass heavy queue locking.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import type { ContainerScreenshotsConfig } from "@t3tools/contracts";
@@ -14,6 +15,7 @@ import {
   CONTAINER_MAIN_FOLDER,
   CONTAINER_WORKTREES_FOLDER,
   parseWorktreeListPorcelain,
+  worktreeBranchPrefixes,
 } from "../vcs/containerLayout.ts";
 import { unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
 import { captureScreensWithPlaywright, type CapturedScreenResult } from "./browserCapture.ts";
@@ -47,11 +49,18 @@ const toRunnerError = (cause: unknown): ScreenshotsRunnerError =>
 
 interface RunnerServerRecord {
   readonly pid: number;
+  readonly pgid: number | null;
+  readonly lstart: string | null;
   readonly detached: boolean;
   readonly sha: string;
   readonly url: string;
   readonly worktreePath: string;
   readonly startedAt: string;
+}
+
+interface ProcessIdentity {
+  readonly pgid: number;
+  readonly lstart: string;
 }
 
 export interface ScreenshotsRunnerCaptureOptions {
@@ -147,7 +156,12 @@ function discoverGitCommonDirSync(
     const raw = res.stdout.trim();
     if (!raw) return null;
     const physical = NodeFS.realpathSync(dir);
-    return NodePath.resolve(physical, raw);
+    const resolved = NodePath.resolve(physical, raw);
+    try {
+      return NodeFS.realpathSync(resolved);
+    } catch {
+      return resolved;
+    }
   };
 
   const direct = resolveAt(cwd);
@@ -186,6 +200,55 @@ function isProcessAlive(pid: number): boolean {
   } catch (error) {
     return (error as NodeJS.ErrnoException | null)?.code === "EPERM";
   }
+}
+
+function isProcessGroupAlive(pgid: number): boolean {
+  if (!Number.isInteger(pgid) || pgid <= 0) return false;
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException | null)?.code === "EPERM";
+  }
+}
+
+function readProcessIdentity(pid: number, platform: NodeJS.Platform): ProcessIdentity | null {
+  if (platform === "win32" || !Number.isInteger(pid) || pid <= 0) return null;
+  const result = NodeChildProcess.spawnSync("ps", ["-o", "pgid=,lstart=", "-p", String(pid)], {
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C" },
+    timeout: 2_000,
+  });
+  if (result.error || result.status !== 0) return null;
+  const match = /^\s*(\d+)\s+(.+?)\s*$/.exec(result.stdout.trim());
+  if (!match) return null;
+  const pgid = Number.parseInt(match[1]!, 10);
+  const lstart = match[2]!.trim();
+  if (!Number.isInteger(pgid) || pgid <= 0 || lstart.length === 0) return null;
+  return { pgid, lstart };
+}
+
+function matchesRecordedServerProcess(
+  record: RunnerServerRecord,
+  platform: NodeJS.Platform,
+): { readonly matches: boolean; readonly isGroupLeader: boolean } {
+  if (!isProcessAlive(record.pid)) {
+    return { matches: false, isGroupLeader: false };
+  }
+  if (platform === "win32") {
+    return { matches: true, isGroupLeader: false };
+  }
+  if (record.lstart === null || record.pgid === null) {
+    return { matches: false, isGroupLeader: false };
+  }
+  const current = readProcessIdentity(record.pid, platform);
+  if (current === null || current.lstart !== record.lstart || current.pgid !== record.pgid) {
+    return { matches: false, isGroupLeader: false };
+  }
+  return {
+    matches: true,
+    isGroupLeader: record.detached && current.pgid === record.pid,
+  };
 }
 
 function listDescendantPids(rootPid: number, platform: NodeJS.Platform): Array<number> {
@@ -237,8 +300,25 @@ function readServerRecord(runnerDir: string): RunnerServerRecord | null {
     ) {
       return null;
     }
+    const pgid =
+      parsed.pgid === null || parsed.pgid === undefined
+        ? null
+        : typeof parsed.pgid === "number" && Number.isInteger(parsed.pgid) && parsed.pgid > 0
+          ? parsed.pgid
+          : undefined;
+    const lstart =
+      parsed.lstart === null || parsed.lstart === undefined
+        ? null
+        : typeof parsed.lstart === "string" && parsed.lstart.trim().length > 0
+          ? parsed.lstart
+          : undefined;
+    if (pgid === undefined || lstart === undefined) {
+      return null;
+    }
     return {
       pid: parsed.pid,
+      pgid,
+      lstart,
       detached: parsed.detached,
       sha: parsed.sha,
       url: parsed.url,
@@ -277,20 +357,33 @@ async function stopRunnerServer(
   readonly pid: number | null;
 }> {
   const record = readServerRecord(runnerDir);
-  if (record === null) return { stopped: false, pid: null };
+  if (record === null) {
+    removeServerRecord(runnerDir);
+    return { stopped: false, pid: null };
+  }
 
-  const { pid, detached } = record;
-  const wasAlive = isProcessAlive(pid);
-  if (wasAlive) {
-    const descendants = listDescendantPids(pid, platform);
-    const signalAll = (signal: NodeJS.Signals) => {
-      if (detached && platform !== "win32") {
-        try {
-          process.kill(-pid, signal);
-        } catch {
-          // Process group may already have exited.
-        }
+  const identity = matchesRecordedServerProcess(record, platform);
+  if (!identity.matches) {
+    removeServerRecord(runnerDir);
+    return { stopped: false, pid: null };
+  }
+
+  const { pid } = record;
+  const canSignalGroup = identity.isGroupLeader && platform !== "win32";
+  const descendants = listDescendantPids(pid, platform);
+  const isStillRunning = () =>
+    matchesRecordedServerProcess(record, platform).matches ||
+    (canSignalGroup && isProcessGroupAlive(pid));
+
+  const signalAll = (signal: NodeJS.Signals) => {
+    if (canSignalGroup) {
+      try {
+        process.kill(-pid, signal);
+      } catch {
+        // Process group may already have exited.
       }
+    }
+    if (matchesRecordedServerProcess(record, platform).matches) {
       for (const childPid of descendants) {
         try {
           process.kill(childPid, signal);
@@ -303,24 +396,24 @@ async function stopRunnerServer(
       } catch {
         // Leader already exited.
       }
-    };
-
-    signalAll("SIGTERM");
-    const deadline = Date.now() + 3_000;
-    while (Date.now() < deadline && isProcessAlive(pid)) {
-      await sleep(50);
     }
-    if (isProcessAlive(pid)) {
-      signalAll("SIGKILL");
-      const killDeadline = Date.now() + 1_000;
-      while (Date.now() < killDeadline && isProcessAlive(pid)) {
-        await sleep(50);
-      }
+  };
+
+  signalAll("SIGTERM");
+  const deadline = Date.now() + 3_000;
+  while (Date.now() < deadline && isStillRunning()) {
+    await sleep(50);
+  }
+  if (isStillRunning()) {
+    signalAll("SIGKILL");
+    const killDeadline = Date.now() + 1_000;
+    while (Date.now() < killDeadline && isStillRunning()) {
+      await sleep(50);
     }
   }
 
   removeServerRecord(runnerDir);
-  return { stopped: wasAlive, pid };
+  return { stopped: true, pid };
 }
 
 function shellCommandTuple(
@@ -398,6 +491,21 @@ async function waitForDevServerReady(input: {
   );
 }
 
+async function isHttpEndpointInUse(url: string): Promise<boolean> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1_000);
+    try {
+      await fetch(url, { signal: controller.signal, redirect: "manual" });
+      return true;
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return false;
+  }
+}
+
 async function ensureDevServerUp(input: {
   readonly runnerDir: string;
   readonly worktreePath: string;
@@ -411,13 +519,25 @@ async function ensureDevServerUp(input: {
     existing !== null &&
     existing.sha === input.targetSha &&
     NodePath.resolve(existing.worktreePath) === NodePath.resolve(input.worktreePath) &&
-    isProcessAlive(existing.pid)
+    matchesRecordedServerProcess(existing, input.platform).matches
   ) {
     return;
   }
 
   if (existing !== null) {
     await stopRunnerServer(input.runnerDir, input.platform);
+  }
+
+  const preflightUrls = new Set<string>([input.config.url]);
+  if (input.config.readyUrl !== undefined) {
+    preflightUrls.add(input.config.readyUrl);
+  }
+  for (const probeUrl of preflightUrls) {
+    if (await isHttpEndpointInUse(probeUrl)) {
+      throw new Error(
+        `Screenshot runner port is already in use at ${probeUrl}. Stop the existing server or configure a dedicated port in t3.json.`,
+      );
+    }
   }
 
   NodeFS.mkdirSync(input.runnerDir, { recursive: true });
@@ -447,8 +567,11 @@ async function ensureDevServerUp(input: {
   }
   child.unref();
 
+  const identity = readProcessIdentity(child.pid, input.platform);
   writeServerRecord(input.runnerDir, {
     pid: child.pid,
+    pgid: identity?.pgid ?? null,
+    lstart: identity?.lstart ?? null,
     detached,
     sha: input.targetSha,
     url: input.config.url,
@@ -463,7 +586,15 @@ async function ensureDevServerUp(input: {
       config: input.config,
     });
   } catch (error) {
-    await stopRunnerServer(input.runnerDir, input.platform);
+    const stopped = await stopRunnerServer(input.runnerDir, input.platform);
+    if (!stopped.stopped && identity === null && isProcessAlive(child.pid)) {
+      try {
+        if (detached) process.kill(-child.pid, "SIGKILL");
+        else child.kill("SIGKILL");
+      } catch {
+        // Already exited.
+      }
+    }
     throw error;
   }
 }
@@ -474,10 +605,11 @@ function findOrCreateRunnerWorktree(input: {
   readonly insideWorkTree: boolean;
   readonly cacheDir: string;
   readonly worktreeName: string;
+  readonly branchPrefixes: ReadonlyArray<string>;
   readonly targetSha: string;
   readonly env: NodeJS.ProcessEnv;
   readonly platform: NodeJS.Platform;
-}): string {
+}): { readonly worktreePath: string; readonly created: boolean } {
   const listResult = runGitSync(
     input.mainCheckout,
     ["worktree", "list", "--porcelain", "-z"],
@@ -497,6 +629,14 @@ function findOrCreateRunnerWorktree(input: {
         );
 
   const realMain = NodeFS.realpathSync(input.mainCheckout);
+  const allowedDirNames = new Set<string>([
+    input.worktreeName,
+    ...input.branchPrefixes.map((prefix) => `${prefix.replace(/\//g, "-")}-${input.worktreeName}`),
+  ]);
+  const allowedBranches = new Set<string>([
+    input.worktreeName,
+    ...input.branchPrefixes.map((prefix) => `${prefix}/${input.worktreeName}`),
+  ]);
   const existing = entries.find((entry) => {
     if (entry.prunable || entry.bare) return false;
     try {
@@ -504,11 +644,15 @@ function findOrCreateRunnerWorktree(input: {
     } catch {
       return false;
     }
-    const base = NodePath.basename(entry.path);
-    return base === input.worktreeName || base.endsWith(`-${input.worktreeName}`);
+    return allowedDirNames.has(NodePath.basename(entry.path));
   });
   if (existing !== undefined) {
-    return NodeFS.realpathSync(existing.path);
+    if (existing.branch !== null && !allowedBranches.has(existing.branch)) {
+      throw new Error(
+        `Runner worktree ${existing.path} is checked out on branch "${existing.branch}". Refusing to detach a non-runner branch.`,
+      );
+    }
+    return { worktreePath: NodeFS.realpathSync(existing.path), created: false };
   }
 
   const targetDir =
@@ -522,7 +666,42 @@ function findOrCreateRunnerWorktree(input: {
     input.env,
     input.platform,
   );
-  return NodeFS.realpathSync(targetDir);
+  return { worktreePath: NodeFS.realpathSync(targetDir), created: true };
+}
+
+function computeLockfilesFingerprint(
+  worktreePath: string,
+  lockfiles: ReadonlyArray<string>,
+): string {
+  const hash = NodeCrypto.createHash("sha256");
+  hash.update(NodePath.resolve(worktreePath));
+  hash.update("\0");
+  for (const rel of lockfiles) {
+    hash.update(rel);
+    hash.update("\0");
+    const fullPath = NodePath.join(worktreePath, rel);
+    if (NodeFS.existsSync(fullPath) && NodeFS.statSync(fullPath).isFile()) {
+      hash.update("1\0");
+      hash.update(NodeFS.readFileSync(fullPath));
+    } else {
+      hash.update("0\0");
+    }
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+
+function readDepsHash(runnerDir: string): string | null {
+  try {
+    return NodeFS.readFileSync(NodePath.join(runnerDir, "deps-hash"), "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDepsHash(runnerDir: string, hash: string): void {
+  NodeFS.mkdirSync(runnerDir, { recursive: true });
+  NodeFS.writeFileSync(NodePath.join(runnerDir, "deps-hash"), `${hash}\n`, "utf8");
 }
 
 function assertCleanWorktree(
@@ -622,6 +801,7 @@ export const runScreenshotsCapture = Effect.fn("screenshots.runner.capture")(fun
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
+  const architecture = yield* HostProcess.Architecture;
   const env = options.env ?? process.env;
 
   const gitCommonDir = yield* Effect.try({
@@ -657,12 +837,13 @@ export const runScreenshotsCapture = Effect.fn("screenshots.runner.capture")(fun
   return yield* Effect.tryPromise({
     try: async () => {
       const targetSha = resolveTargetCommit(repo.state.mainCheckout, options.sha, env, platform);
-      const worktreePath = findOrCreateRunnerWorktree({
+      const { worktreePath, created } = findOrCreateRunnerWorktree({
         mainCheckout: repo.state.mainCheckout,
         container: repo.state.container,
         insideWorkTree: repo.state.insideWorkTree,
         cacheDir: repo.cacheDir,
         worktreeName,
+        branchPrefixes: worktreeBranchPrefixes(repo.state.layout),
         targetSha,
         env,
         platform,
@@ -671,19 +852,26 @@ export const runScreenshotsCapture = Effect.fn("screenshots.runner.capture")(fun
       assertCleanWorktree(worktreePath, env, platform, "has local changes before capture");
 
       const oldHead = requireGitSync(worktreePath, ["rev-parse", "HEAD"], env, platform);
-      if (oldHead !== targetSha) {
-        const lockfiles = config.lockfiles ?? DEFAULT_SCREENSHOTS_LOCKFILES;
-        const lockDiff = runGitSync(
+      const isOnBranch =
+        runGitSync(worktreePath, ["symbolic-ref", "--quiet", "HEAD"], env, platform).code === 0;
+      const lockfiles = config.lockfiles ?? DEFAULT_SCREENSHOTS_LOCKFILES;
+      const lockfilesChanged =
+        oldHead !== targetSha &&
+        runGitSync(
           worktreePath,
           ["diff", "--quiet", oldHead, targetSha, "--", ...lockfiles],
           env,
           platform,
-        );
-        const lockfilesChanged = lockDiff.code === 1;
+        ).code === 1;
 
+      if (oldHead !== targetSha || isOnBranch) {
+        await stopRunnerServer(runnerDir, platform);
         requireGitSync(worktreePath, ["switch", "-q", "--detach", targetSha], env, platform);
+      }
 
-        if (lockfilesChanged && config.installCommand !== undefined) {
+      if (config.installCommand !== undefined) {
+        const depsHash = computeLockfilesFingerprint(worktreePath, lockfiles);
+        if (created || lockfilesChanged || readDepsHash(runnerDir) !== depsHash) {
           await stopRunnerServer(runnerDir, platform);
           runShellSyncOrThrow(
             config.installCommand,
@@ -692,6 +880,7 @@ export const runScreenshotsCapture = Effect.fn("screenshots.runner.capture")(fun
             platform,
             "Screenshot runner installCommand",
           );
+          writeDepsHash(runnerDir, depsHash);
         }
       }
 
@@ -802,6 +991,7 @@ export const runScreenshotsCapture = Effect.fn("screenshots.runner.capture")(fun
               chromeExecutable: config.chromeExecutable,
               baseDir: options.baseDir,
               platform,
+              architecture,
               onLine: options.onLine,
             }),
         );

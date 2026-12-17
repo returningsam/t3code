@@ -182,6 +182,32 @@ export const executeScreenshotsDown = Effect.fn("cli.screenshots.down")(function
   return result;
 });
 
+export function parseScreensFlag(raw: string): ReadonlyArray<string> {
+  const parts = raw.split(",").map((name) => name.trim());
+  if (parts.length === 0 || parts.some((name) => name.length === 0)) {
+    throw new ScreenshotsCliError({
+      detail: `t3 screenshots capture: invalid --screens value "${raw}" (provide a comma-separated list of non-empty screen names).`,
+    });
+  }
+  return parts;
+}
+
+export function parseFuzzFlag(raw: string): number {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    throw new ScreenshotsCliError({
+      detail: `t3 screenshots diff: invalid --fuzz value "${raw}"`,
+    });
+  }
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value < 0 || value > 100) {
+    throw new ScreenshotsCliError({
+      detail: `t3 screenshots diff: invalid --fuzz value "${raw}"`,
+    });
+  }
+  return value;
+}
+
 const captureCommand = Command.make("capture", {
   baseDir: baseDirFlag,
   sha: Flag.String("sha").pipe(
@@ -196,20 +222,26 @@ const captureCommand = Command.make("capture", {
   ),
 }).pipe(
   Command.withDescription("Capture one screenshot pass on the runner worktree."),
-  Command.withHandler(({ baseDir, sha, out, screens }) => {
-    const parsedScreens = Option.getOrUndefined(screens)
-      ?.split(",")
-      .map((name) => name.trim())
-      .filter(Boolean);
-    return reportScreenshotsErrors(
-      executeScreenshotsCapture({
-        sha,
-        out,
-        screens: parsedScreens && parsedScreens.length > 0 ? parsedScreens : undefined,
-        baseDir: Option.getOrUndefined(baseDir),
-      }).pipe(Effect.asVoid),
-    );
-  }),
+  Command.withHandler(({ baseDir, sha, out, screens }) =>
+    reportScreenshotsErrors(
+      Effect.gen(function* () {
+        const rawScreens = Option.getOrUndefined(screens);
+        const parsedScreens =
+          rawScreens === undefined
+            ? undefined
+            : yield* Effect.try({
+                try: () => parseScreensFlag(rawScreens),
+                catch: toCliError,
+              });
+        yield* executeScreenshotsCapture({
+          sha,
+          out,
+          screens: parsedScreens,
+          baseDir: Option.getOrUndefined(baseDir),
+        });
+      }),
+    ),
+  ),
 );
 
 const diffCommand = Command.make("diff", {
@@ -245,22 +277,27 @@ const diffCommand = Command.make("diff", {
   ),
 }).pipe(
   Command.withDescription("Pixel-diff before and after screenshots and generate contact sheets."),
-  Command.withHandler(({ baseDir, noise, crops, removed, check, fuzz, before, after, out }) => {
-    const parsedFuzz = Number(fuzz);
-    return reportScreenshotsErrors(
-      executeScreenshotsDiff({
-        beforeDir: before,
-        afterDir: after,
-        outDir: out,
-        noiseDir: Option.getOrUndefined(noise),
-        cropsFile: Option.getOrUndefined(crops),
-        removed,
-        check,
-        fuzzPct: parsedFuzz,
-        baseDir: Option.getOrUndefined(baseDir),
-      }).pipe(Effect.asVoid),
-    );
-  }),
+  Command.withHandler(({ baseDir, noise, crops, removed, check, fuzz, before, after, out }) =>
+    reportScreenshotsErrors(
+      Effect.gen(function* () {
+        const parsedFuzz = yield* Effect.try({
+          try: () => parseFuzzFlag(fuzz),
+          catch: toCliError,
+        });
+        yield* executeScreenshotsDiff({
+          beforeDir: before,
+          afterDir: after,
+          outDir: out,
+          noiseDir: Option.getOrUndefined(noise),
+          cropsFile: Option.getOrUndefined(crops),
+          removed,
+          check,
+          fuzzPct: parsedFuzz,
+          baseDir: Option.getOrUndefined(baseDir),
+        });
+      }),
+    ),
+  ),
 );
 
 const attachCommand = Command.make("attach", {

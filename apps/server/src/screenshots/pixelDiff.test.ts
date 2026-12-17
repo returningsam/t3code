@@ -10,6 +10,7 @@ import {
   crc32,
   createRgbaImage,
   decodePng,
+  drawRectOutline,
   encodePng,
   type PngFilterType,
   type RgbaImage,
@@ -381,6 +382,56 @@ describe("pixelDiff engine", () => {
 
     expect(() => runPixelDiff({ beforeDir, afterDir, outDir, removed: ["new-screen"] })).toThrow(
       /not a before-only screen/,
+    );
+  });
+
+  it("handles premultiplied alpha, fuzz 100%, 16-bit tRNS, thin outlines, and zero-area crops", () => {
+    // Two fully transparent pixels with different RGB channels must compare equal.
+    const transRed = createRgbaImage(4, 4, [255, 0, 0, 0]);
+    const transGreen = createRgbaImage(4, 4, [0, 255, 0, 0]);
+    expect(countDifferingPixels(transRed, transGreen, 0)).toBe(0);
+
+    // fuzz 100% must match extreme RGBA pairs.
+    const transBlack = createRgbaImage(4, 4, [0, 0, 0, 0]);
+    const opaqueWhite = createRgbaImage(4, 4, [255, 255, 255, 255]);
+    const opaqueBlack = createRgbaImage(4, 4, [0, 0, 0, 255]);
+    expect(countDifferingPixels(transBlack, opaqueWhite, 100)).toBe(0);
+    expect(countDifferingPixels(transBlack, opaqueBlack, 3)).toBe(16);
+
+    // 16-bit big-endian tRNS sample with non-zero high byte must not falsely match 8-bit pixel.
+    const rgbOutOfRangeTrns = buildCustomPng({
+      width: 1,
+      height: 1,
+      colorType: 2,
+      trns: new Uint8Array([0x01, 10, 0x00, 20, 0x00, 30]),
+      rawScanlines: new Uint8Array([0, 10, 20, 30]),
+    });
+    expect([...decodePng(rgbOutOfRangeTrns).data]).toEqual([10, 20, 30, 255]);
+
+    // 1px-tall outline must stay within its single row.
+    const canvas = createRgbaImage(10, 10, [0, 0, 0, 255]);
+    drawRectOutline(canvas, 2, 5, 6, 5, DIFF_GUIDE_COLOR, 2);
+    expect([...canvas.data.subarray((4 * 10 + 3) * 4, (4 * 10 + 3) * 4 + 4)]).toEqual([
+      0, 0, 0, 255,
+    ]);
+    expect([...canvas.data.subarray((5 * 10 + 3) * 4, (5 * 10 + 3) * 4 + 4)]).toEqual([
+      ...DIFF_GUIDE_COLOR,
+    ]);
+    expect([...canvas.data.subarray((6 * 10 + 3) * 4, (6 * 10 + 3) * 4 + 4)]).toEqual([
+      0, 0, 0, 255,
+    ]);
+
+    // Zero-dimension crop/outline geometry must be rejected.
+    const root = makeTempDir("t3-shots-diff-zero-geom-");
+    const beforeDir = NodePath.join(root, "before");
+    const afterDir = NodePath.join(root, "after");
+    const outDir = NodePath.join(root, "out");
+    writePng(NodePath.join(beforeDir, "home.png"), createRgbaImage(20, 20, [0, 0, 0, 255]));
+    writePng(NodePath.join(afterDir, "home.png"), createRgbaImage(20, 20, [255, 255, 255, 255]));
+    const cropsFile = NodePath.join(root, "crops.txt");
+    NodeFS.writeFileSync(cropsFile, "home 0x10+0+0 -- Invalid\n");
+    expect(() => runPixelDiff({ beforeDir, afterDir, outDir, cropsFile })).toThrow(
+      /positive width and height/,
     );
   });
 });

@@ -3,9 +3,10 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-const LOCAL_IMAGE_PATTERN = /\]\(\.\/([^)\s/]+\.png)\)/g;
-const LOCAL_IMAGE_TEST_PATTERN = /\]\(\.\/([^)\s/]+\.png)\)/;
-const EXTERNAL_RELATIVE_PATTERN = /\]\(\.{1,2}\/[^)\s]*\//;
+const LOCAL_IMAGE_PATTERN = /!\[[^\]]*\]\(\.\/([^)\s/]+\.png)\)/g;
+const LOCAL_IMAGE_TEST_PATTERN = /!\[[^\]]*\]\(\.\/([^)\s/]+\.png)\)/;
+const EXTERNAL_RELATIVE_IMAGE_PATTERN = /!\[[^\]]*\]\(\.{1,2}\/[^)\s]*\//;
+const PARENT_RELATIVE_IMAGE_PATTERN = /!\[[^\]]*\]\(\.\.\/[^)\s]*/;
 const UPLOADED_IMAGE_PATTERN =
   /!\[(\d+)\]\((https:\/\/github\.com\/user-attachments\/assets\/[^)\s]+)\)/g;
 const UPLOADED_IMAGE_TEST_PATTERN =
@@ -104,7 +105,7 @@ function hasUploadedImage(text: string): boolean {
 
 function isRegularFile(filePath: string): boolean {
   try {
-    return NodeFS.statSync(filePath).isFile();
+    return NodeFS.lstatSync(filePath).isFile();
   } catch {
     return false;
   }
@@ -135,7 +136,7 @@ export function attachScreenshotsToPr(options: AttachScreenshotsOptions): Attach
   }
 
   let body = NodeFS.readFileSync(bodyFile, "utf8");
-  if (EXTERNAL_RELATIVE_PATTERN.test(body) || /\]\(\.\.\/[^)\s]*/.test(body)) {
+  if (EXTERNAL_RELATIVE_IMAGE_PATTERN.test(body) || PARENT_RELATIVE_IMAGE_PATTERN.test(body)) {
     throw new Error(
       "t3 screenshots attach: body.md names an image outside its folder; only ./<name>.png is uploaded",
     );
@@ -168,88 +169,98 @@ export function attachScreenshotsToPr(options: AttachScreenshotsOptions): Attach
   }
   NodeFS.writeFileSync(backupFile, original.stdout, "utf8");
 
+  let giveUpError: Error | null = null;
   const giveUp = (message: string): never => {
     const restored = gh(["pr", "edit", options.prUrl, "--body-file", backupFile]).code === 0;
     const state = restored
       ? "the PR body is back as it was"
       : `the PR body may be half-done; its old text is in ${backupFile}`;
-    throw new Error(
+    const err = new Error(
       `t3 screenshots attach: ${message}; ${state}. Uploaded files stay uploaded, so rerun only once the cause is fixed.`,
     );
+    giveUpError = err;
+    throw err;
   };
 
-  const tries = new Map<string, number>();
-  let idle = 0;
+  try {
+    const tries = new Map<string, number>();
+    let idle = 0;
 
-  while (true) {
-    const pending = findLocalImages(body).filter((file) => (tries.get(file) ?? 0) < 2);
-    if (pending.length === 0) break;
+    while (true) {
+      const pending = findLocalImages(body).filter((file) => (tries.get(file) ?? 0) < 2);
+      if (pending.length === 0) break;
 
-    const batch = pending.slice(0, ATTACH_BATCH_SIZE);
+      const batch = pending.slice(0, ATTACH_BATCH_SIZE);
+      NodeFS.writeFileSync(outFile, body, "utf8");
+      const attachArgs = batch.flatMap((file) => ["--attach", NodePath.join(folder, file)]);
+      const editResult = gh(["pr", "edit", options.prUrl, "--body-file", outFile, ...attachArgs]);
+      if (editResult.code !== 0 && editResult.stderr.trim().length > 0) {
+        options.onStderr?.(editResult.stderr.trim());
+      }
+
+      const readBack = gh(["pr", "view", options.prUrl, "--json", "body", "-q", ".body"]);
+      if (readBack.code !== 0 || readBack.stdout.trim().length === 0) {
+        giveUp(`could not read the PR body back (${readBack.stderr.trim()})`);
+      }
+
+      const beforeCount = countUploadedImages(body);
+      if (hasLocalImage(readBack.stdout) || hasUploadedImage(readBack.stdout)) {
+        body = readBack.stdout;
+      }
+
+      const remaining = new Set(findLocalImages(body));
+      const firstFailed = batch.find((file) => remaining.has(file));
+      if (firstFailed !== undefined) {
+        tries.set(firstFailed, (tries.get(firstFailed) ?? 0) + 1);
+      }
+
+      idle = countUploadedImages(body) === beforeCount ? idle + 1 : 0;
+      if (idle === 2 && !hasUploadedImage(body)) {
+        giveUp("two gh calls in a row uploaded nothing");
+      }
+    }
+
+    if (!hasUploadedImage(body)) {
+      giveUp("nothing uploaded");
+    }
+
+    const dropped = findLocalImages(body).toSorted();
+    if (dropped.length > 0) {
+      body = `${body
+        .split(/\r?\n/)
+        .filter((line) => !hasLocalImage(line))
+        .join("\n")}\n`;
+    }
+
+    body = body.replace(UPLOADED_IMAGE_PATTERN, '<img src="$2" width="$1">');
+    if (REMAINING_MARKDOWN_WIDTH_IMAGE.test(body)) {
+      giveUp("a markdown image is left that is not an attachment");
+    }
+
     NodeFS.writeFileSync(outFile, body, "utf8");
-    const attachArgs = batch.flatMap((file) => ["--attach", NodePath.join(folder, file)]);
-    const editResult = gh(["pr", "edit", options.prUrl, "--body-file", outFile, ...attachArgs]);
-    if (editResult.code !== 0 && editResult.stderr.trim().length > 0) {
-      options.onStderr?.(editResult.stderr.trim());
+    const finalEdit = gh(["pr", "edit", options.prUrl, "--body-file", outFile]);
+    if (finalEdit.code !== 0) {
+      giveUp(`the last gh pr edit failed (${finalEdit.stderr.trim()})`);
     }
 
-    const readBack = gh(["pr", "view", options.prUrl, "--json", "body", "-q", ".body"]);
-    if (readBack.code !== 0 || readBack.stdout.trim().length === 0) {
-      giveUp(`could not read the PR body back (${readBack.stderr.trim()})`);
+    const imageCount = [...body.matchAll(/<img src=/g)].length;
+    const lines = [`${imageCount} images in the body of ${options.prUrl}`];
+    if (dropped.length > 0) {
+      lines.push(`dropped the rows for ${dropped.join(", ")}: they did not upload`);
     }
 
-    const beforeCount = countUploadedImages(body);
-    if (hasLocalImage(readBack.stdout) || hasUploadedImage(readBack.stdout)) {
-      body = readBack.stdout;
-    }
-
-    const remaining = new Set(findLocalImages(body));
-    const firstFailed = batch.find((file) => remaining.has(file));
-    if (firstFailed !== undefined) {
-      tries.set(firstFailed, (tries.get(firstFailed) ?? 0) + 1);
-    }
-
-    idle = countUploadedImages(body) === beforeCount ? idle + 1 : 0;
-    if (idle === 2 && !hasUploadedImage(body)) {
-      giveUp("two gh calls in a row uploaded nothing");
-    }
+    return {
+      prUrl: options.prUrl,
+      imageCount,
+      dropped,
+      outFile,
+      backupFile,
+      lines,
+    };
+  } catch (error) {
+    if (error === giveUpError) throw error;
+    const detail =
+      error instanceof Error && error.message.length > 0 ? error.message : String(error);
+    return giveUp(`unexpected error (${detail})`);
   }
-
-  if (!hasUploadedImage(body)) {
-    giveUp("nothing uploaded");
-  }
-
-  const dropped = findLocalImages(body).toSorted();
-  if (dropped.length > 0) {
-    body = `${body
-      .split(/\r?\n/)
-      .filter((line) => !hasLocalImage(line))
-      .join("\n")}\n`;
-  }
-
-  body = body.replace(UPLOADED_IMAGE_PATTERN, '<img src="$2" width="$1">');
-  if (REMAINING_MARKDOWN_WIDTH_IMAGE.test(body)) {
-    giveUp("a markdown image is left that is not an attachment");
-  }
-
-  NodeFS.writeFileSync(outFile, body, "utf8");
-  const finalEdit = gh(["pr", "edit", options.prUrl, "--body-file", outFile]);
-  if (finalEdit.code !== 0) {
-    giveUp(`the last gh pr edit failed (${finalEdit.stderr.trim()})`);
-  }
-
-  const imageCount = [...body.matchAll(/<img src=/g)].length;
-  const lines = [`${imageCount} images in the body of ${options.prUrl}`];
-  if (dropped.length > 0) {
-    lines.push(`dropped the rows for ${dropped.join(", ")}: they did not upload`);
-  }
-
-  return {
-    prUrl: options.prUrl,
-    imageCount,
-    dropped,
-    outFile,
-    backupFile,
-    lines,
-  };
 }

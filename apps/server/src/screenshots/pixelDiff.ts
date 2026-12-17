@@ -79,11 +79,16 @@ const DISK_HALF_WIDTHS = (() => {
 })();
 
 function pixelDiffers(a: Uint8Array, b: Uint8Array, offset: number, thresholdSq: number): boolean {
-  const dr = a[offset]! - b[offset]!;
-  const dg = a[offset + 1]! - b[offset + 1]!;
-  const db = a[offset + 2]! - b[offset + 2]!;
-  const da = a[offset + 3]! - b[offset + 3]!;
-  return dr * dr + dg * dg + db * db + 3 * da * da > thresholdSq;
+  const aa = a[offset + 3]!;
+  const ba = b[offset + 3]!;
+  if (aa === 0 && ba === 0) return false;
+  const dr = (a[offset]! * aa - b[offset]! * ba) / 255;
+  const dg = (a[offset + 1]! * aa - b[offset + 1]! * ba) / 255;
+  const db = (a[offset + 2]! * aa - b[offset + 2]! * ba) / 255;
+  const da = aa - ba;
+  const rgbDistSq = dr * dr + dg * dg + db * db;
+  const alphaDistSq = 3 * da * da;
+  return (rgbDistSq > alphaDistSq ? rgbDistSq : alphaDistSq) > thresholdSq;
 }
 
 function fuzzThresholdSq(fuzzPct: number): number {
@@ -263,6 +268,9 @@ function parseGeometry(text: string): Box {
   const h = Number.parseInt(match[2]!, 10);
   const x = Number.parseInt(match[3]!, 10);
   const y = Number.parseInt(match[4]!, 10);
+  if (w <= 0 || h <= 0) {
+    throw new Error(`t3 screenshots diff: "${text}" must have positive width and height`);
+  }
   return [x, y, x + w, y + h];
 }
 

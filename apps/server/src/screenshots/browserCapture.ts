@@ -66,31 +66,78 @@ export interface CaptureScreensOptions {
   readonly chromeExecutable?: string | undefined;
   readonly baseDir?: string | undefined;
   readonly platform: NodeJS.Platform;
+  readonly architecture: NodeJS.Architecture;
   readonly pollIntervalMs?: number | undefined;
   readonly onLine?: ((line: string) => void) | undefined;
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-function findInstalledT3ChromeHeadlessShell(
+function resolveChromePlatformDir(
+  platform: NodeJS.Platform,
+  architecture: NodeJS.Architecture,
+): string | null {
+  switch (platform) {
+    case "linux":
+      return architecture === "x64" ? "linux64" : architecture === "arm64" ? "linux-arm64" : null;
+    case "darwin":
+      return architecture === "arm64" ? "mac-arm64" : architecture === "x64" ? "mac-x64" : null;
+    case "win32":
+      return architecture === "ia32"
+        ? "win32"
+        : architecture === "x64" || architecture === "arm64"
+          ? "win64"
+          : null;
+    default:
+      return null;
+  }
+}
+
+function compareVersionsDesc(left: string, right: string): number {
+  const leftParts = left.split(/[^0-9A-Za-z]+/);
+  const rightParts = right.split(/[^0-9A-Za-z]+/);
+  const len = Math.max(leftParts.length, rightParts.length);
+  for (let i = 0; i < len; i += 1) {
+    const a = leftParts[i] ?? "";
+    const b = rightParts[i] ?? "";
+    const aNum = /^\d+$/.test(a) ? Number.parseInt(a, 10) : null;
+    const bNum = /^\d+$/.test(b) ? Number.parseInt(b, 10) : null;
+    if (aNum !== null && bNum !== null) {
+      if (aNum !== bNum) return bNum - aNum;
+    } else if (a !== b) {
+      return b.localeCompare(a);
+    }
+  }
+  return 0;
+}
+
+export function findInstalledT3ChromeHeadlessShell(
   baseDir: string | undefined,
   platform: NodeJS.Platform,
+  architecture: NodeJS.Architecture,
 ): string | null {
   if (!baseDir) return null;
-  const root = NodePath.join(baseDir, "tools", "chrome-headless-shell");
-  if (!NodeFS.existsSync(root)) return null;
+  const platformDir = resolveChromePlatformDir(platform, architecture);
+  if (platformDir === null) return null;
+  const platformPath = NodePath.join(baseDir, "tools", "chrome-headless-shell", platformDir);
+  if (!NodeFS.existsSync(platformPath)) return null;
   const binary = platform === "win32" ? "chrome-headless-shell.exe" : "chrome-headless-shell";
   try {
-    for (const platformDir of NodeFS.readdirSync(root)) {
-      const platformPath = NodePath.join(root, platformDir);
-      if (!NodeFS.statSync(platformPath).isDirectory()) continue;
-      const versions = NodeFS.readdirSync(platformPath).toSorted().toReversed();
-      for (const version of versions) {
-        const candidate = NodePath.join(platformPath, version, binary);
-        if (NodeFS.existsSync(candidate) && NodeFS.statSync(candidate).isFile()) {
-          return candidate;
+    if (!NodeFS.statSync(platformPath).isDirectory()) return null;
+    const versions = NodeFS.readdirSync(platformPath)
+      .filter((entry) => !entry.startsWith("."))
+      .toSorted(compareVersionsDesc);
+    for (const version of versions) {
+      const candidate = NodePath.join(platformPath, version, binary);
+      if (!NodeFS.existsSync(candidate) || !NodeFS.statSync(candidate).isFile()) continue;
+      if (platform !== "win32") {
+        try {
+          NodeFS.accessSync(candidate, NodeFS.constants.X_OK);
+        } catch {
+          continue;
         }
       }
+      return candidate;
     }
   } catch {
     return null;
@@ -102,6 +149,7 @@ async function launchCaptureBrowser(
   chromeExecutable: string | undefined,
   baseDir: string | undefined,
   platform: NodeJS.Platform,
+  architecture: NodeJS.Architecture,
 ): Promise<Browser> {
   const { chromium } = loadPlaywright();
   if (chromeExecutable !== undefined) {
@@ -114,7 +162,7 @@ async function launchCaptureBrowser(
   try {
     return await chromium.launch({ headless: true });
   } catch (defaultError) {
-    const t3Shell = findInstalledT3ChromeHeadlessShell(baseDir, platform);
+    const t3Shell = findInstalledT3ChromeHeadlessShell(baseDir, platform, architecture);
     if (t3Shell !== null) {
       return chromium.launch({
         executablePath: t3Shell,
@@ -130,7 +178,17 @@ export async function captureScreensWithPlaywright(
   options: CaptureScreensOptions,
 ): Promise<ReadonlyArray<CapturedScreenResult>> {
   const configuredScreens: ReadonlyArray<ContainerScreenshotScreen> =
-    options.screens.length > 0 ? options.screens : [{ name: "home", path: "/" }];
+    options.screens.length > 0 ? options.screens : [{ name: "home" }];
+
+  if (options.onlyScreens !== undefined) {
+    if (
+      options.onlyScreens.length === 0 ||
+      options.onlyScreens.some((name) => name.trim().length === 0)
+    ) {
+      throw new Error("At least one non-empty screen name is required when filtering screens.");
+    }
+  }
+
   const filter = options.onlyScreens ? new Set(options.onlyScreens) : null;
   const selected =
     filter === null
@@ -153,6 +211,7 @@ export async function captureScreensWithPlaywright(
     options.chromeExecutable,
     options.baseDir,
     options.platform,
+    options.architecture,
   );
   const results: Array<CapturedScreenResult> = [];
 
@@ -166,8 +225,19 @@ export async function captureScreensWithPlaywright(
       });
       try {
         const page = await context.newPage();
-        const targetUrl = new URL(screen.path ?? "/", options.baseUrl).toString();
+        const targetUrl =
+          screen.path !== undefined
+            ? new URL(screen.path, options.baseUrl).toString()
+            : new URL(options.baseUrl).toString();
         await page.goto(targetUrl, { waitUntil: "load", timeout: 120_000 });
+
+        if (screen.waitForSelector !== undefined) {
+          await page
+            .locator(screen.waitForSelector)
+            .first()
+            .waitFor({ state: "visible", timeout: 15_000 });
+        }
+
         await page.evaluate(`(async () => {
           if (document.fonts && document.fonts.ready) await document.fonts.ready;
           const pending = Array.from(document.images).filter(
@@ -191,13 +261,6 @@ export async function captureScreensWithPlaywright(
           }
         })()`);
 
-        if (screen.waitForSelector !== undefined) {
-          await page
-            .locator(screen.waitForSelector)
-            .first()
-            .waitFor({ state: "visible", timeout: 15_000 });
-        }
-
         if (screen.settleMs !== undefined && screen.settleMs > 0) {
           await sleep(screen.settleMs);
         }
@@ -211,11 +274,11 @@ export async function captureScreensWithPlaywright(
         };
 
         const capMs = screen.capMs ?? DEFAULT_CAPTURE_CAP_MS;
-        const deadline = Date.now() + capMs;
         let previous = await page.screenshot(screenshotOptions);
+        const deadline = Date.now() + capMs;
         let stable = false;
 
-        while (Date.now() < deadline) {
+        do {
           await sleep(pollIntervalMs);
           const next = await page.screenshot(screenshotOptions);
           if (next.equals(previous)) {
@@ -223,7 +286,7 @@ export async function captureScreensWithPlaywright(
             break;
           }
           previous = next;
-        }
+        } while (Date.now() < deadline);
 
         const outPath = NodePath.join(options.outDir, `${screen.name}.png`);
         NodeFS.writeFileSync(outPath, previous);

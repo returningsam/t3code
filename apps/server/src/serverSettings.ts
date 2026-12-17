@@ -175,6 +175,7 @@ const normalizeServerSettings = (
 export interface SettingsClient {
   readonly secretReferences: boolean;
   readonly httpUsageLimitSources?: boolean;
+  readonly screenshotCacheCleanupReport?: boolean;
 }
 
 export function redactServerSettingsForClient(
@@ -652,6 +653,10 @@ function decodeSettingsFile(
           defaultRuntimeMode: "approval-required",
           sidebarAutoSettleAfterDays: null,
           sidebarAutoSettleOnMerge: false,
+          storageCleanup: {
+            ...managed.defaults.storageCleanup,
+            screenshotCacheAfterDays: null,
+          },
         };
   return { settings, legacy: Exit.isSuccess(legacy) ? legacy.value : undefined, failure };
 }

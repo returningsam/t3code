@@ -44,9 +44,13 @@ Find the main checkout and container folder:
 
 All runner state, cached before sets, and temporary runs stay outside the Git checkout:
 
+- \`t3 screenshots capture\` requires a container-layout repository with a \`screenshots\` block in
+  \`<container>/t3.json\` outside any Git work tree. If the repository has no container layout or
+  no \`screenshots\` block in \`<container>/t3.json\`, stop and tell the user what is missing
+  rather than creating a \`t3.json\` inside the checkout.
 - For container-layout repositories, the cache directory \`<cache>\` is \`<container>/.t3-shots/\`.
-- For non-container repositories, \`t3 screenshots\` uses \`<stateDir>/screenshots/<repo-hash>/\`
-  automatically.
+  (\`t3 screenshots down\` and storage cleanup also check \`<stateDir>/screenshots/<repo-hash>/\`
+  as a fallback for non-container repositories.)
 
 Read the repository's \`screenshots\` configuration from \`<container>/t3.json\` (for example
 \`devCommand\`, \`url\`, \`readyPattern\` or \`readyUrl\`, \`installCommand\`, \`lockfiles\`,
@@ -57,16 +61,17 @@ work tree.
 
 ## 2. Set up the runner worktree
 
-Look for a worktree ending in \`shots-runner\` (or the configured \`worktreeName\`) in
-\`git -C <main> worktree list\`. If none exists in a container-layout repo, create one with:
+\`t3 screenshots capture\` reuses an existing runner worktree (\`<container>/worktrees/<worktreeName>\`
+or \`wt-<worktreeName>\`, defaulting to \`shots-runner\`) or creates a detached one automatically
+with \`git worktree add --detach\`, so you do not need to create it before resolving the PR SHAs.
 
-\`\`\`bash
-t3 worktree new --base origin/<base> shots-runner
-\`\`\`
-
-Use \`t3 worktree rm\` when removing a runner worktree. The runner stays detached at the target
-commit during captures, so never edit or commit inside it. Use \`t3 screenshots down\` to stop
-the runner's dev server when asked to free memory or when you are finished.
+If you need to inspect or create the runner manually after resolving the SHAs, use
+\`git -C <main> worktree list\` and \`git -C <main> worktree add --detach <container>/worktrees/shots-runner <sha>\`.
+Do not use \`t3 worktree new\` for the runner, because it creates a named branch. The runner
+stays detached at the target commit during captures, so never edit or commit inside it. Use
+\`t3 screenshots down\` to stop the runner's dev server when asked to free memory or when you
+are finished, and \`git -C <main> worktree remove <runner-path>\` if asked to remove a detached
+runner worktree.
 
 ## 3. Resolve the PR and SHAs
 

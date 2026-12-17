@@ -4003,6 +4003,7 @@ describe("screenshot cache cleanup", () => {
     readonly wtShotsDir?: string;
     readonly legacyWtName?: string;
     readonly ghHandler?: (input: ScreenshotCacheGhRunInput) => ScreenshotCacheGhRunResult;
+    readonly onGhCall?: (input: ScreenshotCacheGhRunInput) => Effect.Effect<void>;
     readonly originRemoteUrl?: string;
   }) =>
     Effect.gen(function* () {
@@ -4152,8 +4153,11 @@ describe("screenshot cache cleanup", () => {
         } as unknown as TaskFolders.TaskFolders["Service"]),
         Effect.provideService(ScreenshotCacheGhRunner, {
           run: (input) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               ghCalls.push(input);
+              if (options?.onGhCall !== undefined) {
+                yield* options.onGhCall(input);
+              }
               return ghHandler(input);
             }),
         }),
@@ -4351,6 +4355,48 @@ describe("screenshot cache cleanup", () => {
             expect(yield* fx.fs.exists(fx.path.join(t3Cache, old7))).toBe(true);
             expect(yield* fx.fs.exists(fx.path.join(t3Cache, "tmp", "run-expired"))).toBe(true);
           }
+        }),
+      ),
+  );
+
+  it.live(
+    "ignores WT_SHOTS_DIR for T3-only repos without .wt and skips SHA folders freshened before deletion",
+    () =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const wtShotsRoot = yield* fs.realPath(
+            yield* fs.makeTempDirectoryScoped({ prefix: "wt-shots-only-" }),
+          );
+
+          let targetToFreshen: string | null = null;
+          const fx = yield* screenshotCacheFixture({
+            wtShotsDir: wtShotsRoot,
+            ghHandler: () => ({ code: 0, stdout: "[]", stderr: "" }),
+            onGhCall: () =>
+              Effect.gen(function* () {
+                if (targetToFreshen !== null) {
+                  const nowSec =
+                    (yield* Effect.clockWith((clock) => clock.currentTimeMillis)) / 1000;
+                  yield* fs.utimes(targetToFreshen, nowSec, nowSec).pipe(Effect.ignore);
+                }
+              }),
+          });
+
+          // T3-only container (no .wt): $WT_SHOTS_DIR/<basename> must stay untouched.
+          const foreignEnvCache = fx.path.join(wtShotsRoot, "demo-repo", "tmp", "foreign-expired");
+          yield* fx.writeFolder(foreignEnvCache, true);
+
+          // SHA folder that becomes fresh while gh pr list runs must not be removed.
+          const old7 = fx.oldSha.slice(0, 7);
+          const shaFolder = fx.path.join(fx.container, ".t3-shots", old7);
+          yield* fx.writeFolder(shaFolder, true);
+          targetToFreshen = shaFolder;
+
+          const report = yield* fx.service.runNow;
+          expect(report.entries.filter((e) => e.kind === "screenshot-cache")).toEqual([]);
+          expect(yield* fx.fs.exists(foreignEnvCache)).toBe(true);
+          expect(yield* fx.fs.exists(shaFolder)).toBe(true);
         }),
       ),
   );

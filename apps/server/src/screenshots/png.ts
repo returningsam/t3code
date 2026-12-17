@@ -222,9 +222,9 @@ export function decodePng(bytes: Uint8Array): RgbaImage {
   if (colorType === 6) {
     rgba.set(raw);
   } else if (colorType === 2) {
-    const trnsR = trns !== null && trns.length >= 6 ? trns[1]! : -1;
-    const trnsG = trns !== null && trns.length >= 6 ? trns[3]! : -1;
-    const trnsB = trns !== null && trns.length >= 6 ? trns[5]! : -1;
+    const trnsR = trns !== null && trns.length >= 6 ? (trns[0]! << 8) | trns[1]! : -1;
+    const trnsG = trns !== null && trns.length >= 6 ? (trns[2]! << 8) | trns[3]! : -1;
+    const trnsB = trns !== null && trns.length >= 6 ? (trns[4]! << 8) | trns[5]! : -1;
     for (let i = 0, o = 0; i < raw.length; i += 3, o += 4) {
       const r = raw[i]!;
       const g = raw[i + 1]!;
@@ -235,7 +235,7 @@ export function decodePng(bytes: Uint8Array): RgbaImage {
       rgba[o + 3] = r === trnsR && g === trnsG && b === trnsB ? 0 : 255;
     }
   } else if (colorType === 0) {
-    const trnsGray = trns !== null && trns.length >= 2 ? trns[1]! : -1;
+    const trnsGray = trns !== null && trns.length >= 2 ? (trns[0]! << 8) | trns[1]! : -1;
     for (let i = 0, o = 0; i < raw.length; i += 1, o += 4) {
       const gray = raw[i]!;
       rgba[o] = gray;
@@ -556,14 +556,27 @@ export function drawRectOutline(
   const right = Math.max(x0, x1);
   const top = Math.min(y0, y1);
   const bottom = Math.max(y0, y1);
-  for (let t = 0; t < strokeWidth; t += 1) {
-    for (let x = left; x <= right; x += 1) {
-      setPixel(image, x, top + t, color);
-      setPixel(image, x, bottom - t, color);
+  if (right < 0 || bottom < 0 || left >= image.width || top >= image.height) return;
+  const clampedLeft = Math.max(0, left);
+  const clampedRight = Math.min(image.width - 1, right);
+  const clampedTop = Math.max(0, top);
+  const clampedBottom = Math.min(image.height - 1, bottom);
+  const horizontalStroke = Math.min(strokeWidth, bottom - top + 1);
+  const verticalStroke = Math.min(strokeWidth, right - left + 1);
+  for (let t = 0; t < horizontalStroke; t += 1) {
+    const topY = top + t;
+    const bottomY = bottom - t;
+    for (let x = clampedLeft; x <= clampedRight; x += 1) {
+      setPixel(image, x, topY, color);
+      setPixel(image, x, bottomY, color);
     }
-    for (let y = top; y <= bottom; y += 1) {
-      setPixel(image, left + t, y, color);
-      setPixel(image, right - t, y, color);
+  }
+  for (let t = 0; t < verticalStroke; t += 1) {
+    const leftX = left + t;
+    const rightX = right - t;
+    for (let y = clampedTop; y <= clampedBottom; y += 1) {
+      setPixel(image, leftX, y, color);
+      setPixel(image, rightX, y, color);
     }
   }
 }

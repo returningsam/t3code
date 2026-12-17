@@ -16,10 +16,17 @@ import {
   executeScreenshotsCapture,
   executeScreenshotsDiff,
   executeScreenshotsDown,
+  parseFuzzFlag,
+  parseScreensFlag,
 } from "../cli/screenshots.ts";
 import { WorktreeWorkflowOffError } from "../cli/worktreeWorkflowGate.ts";
 import { HEAVY_JOBS_LOCKED_ENV, runHeavyJob } from "../heavyQueue/heavyQueueCore.ts";
-import { buildDirectChromeLaunchArgs, MOCK_KEYCHAIN_FLAG } from "./browserCapture.ts";
+import {
+  buildDirectChromeLaunchArgs,
+  captureScreensWithPlaywright,
+  findInstalledT3ChromeHeadlessShell,
+  MOCK_KEYCHAIN_FLAG,
+} from "./browserCapture.ts";
 import { readContainerScreenshotsConfig, readScreenshotsConfigForRepo } from "./config.ts";
 import { runScreenshotsCapture, runScreenshotsDown } from "./runner.ts";
 
@@ -288,6 +295,10 @@ describe("screenshots runner lifecycle and per-pass heavy queue locking", () => 
           },
         });
         expect(first.sha).toBe(repo.sha1);
+        // Initial runner worktree creation must run installCommand once.
+        expect(NodeFS.readFileSync(repo.installLog, "utf8").trim().split(/\r?\n/)).toEqual([
+          "installed",
+        ]);
 
         // Wait for the queued waiter to finish between pass 1 and pass 2; this proves pass 1
         // actually released the heavy queue lock instead of holding it across passes.
@@ -318,7 +329,26 @@ describe("screenshots runner lifecycle and per-pass heavy queue locking", () => 
           "pass2:start",
           "pass2:end",
         ]);
-        expect(NodeFS.readFileSync(repo.installLog, "utf8").trim()).toBe("installed");
+        expect(NodeFS.readFileSync(repo.installLog, "utf8").trim().split(/\r?\n/)).toEqual([
+          "installed",
+          "installed",
+        ]);
+
+        // Repeat pass on sha2 should not re-run installCommand when deps-hash matches.
+        yield* runScreenshotsCapture({
+          sha: repo.sha2,
+          outDir: out2,
+          stateDir: repo.stateDir,
+          cwd: repo.mainDir,
+          env: cleanEnv,
+          lockPath,
+          holderPath,
+          capturePassOverride: async () => [],
+        });
+        expect(NodeFS.readFileSync(repo.installLog, "utf8").trim().split(/\r?\n/)).toEqual([
+          "installed",
+          "installed",
+        ]);
 
         // Verify HEAD-moved-during-capture check fails cleanly.
         const movedError = yield* runScreenshotsCapture({
@@ -402,5 +432,195 @@ describe("t3 screenshots CLI gate", () => {
       }).pipe(Effect.flip);
       expect(downErr).toBeInstanceOf(WorktreeWorkflowOffError);
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("screenshots runner safety guards and CLI flag validation", () => {
+  it("validates --fuzz and --screens flags and rejects empty screen lists", async () => {
+    expect(parseFuzzFlag("0")).toBe(0);
+    expect(parseFuzzFlag("3")).toBe(3);
+    expect(parseFuzzFlag("100")).toBe(100);
+    for (const bad of ["", "   ", "3%", "-1", "101", "NaN"]) {
+      expect(() => parseFuzzFlag(bad)).toThrow(
+        new RegExp(bad.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+      );
+    }
+
+    expect(parseScreensFlag("home, settings")).toEqual(["home", "settings"]);
+    for (const bad of ["", " , ", "home,", ",home"]) {
+      expect(() => parseScreensFlag(bad)).toThrow(/invalid --screens/);
+    }
+
+    await expect(
+      captureScreensWithPlaywright({
+        baseUrl: "http://127.0.0.1:1",
+        outDir: makeTempDir("t3-shots-empty-screens-"),
+        screens: [{ name: "home" }],
+        onlyScreens: [],
+        platform: "darwin",
+        architecture: "arm64",
+      }),
+    ).rejects.toThrow(/At least one non-empty screen name/);
+  });
+
+  it("selects only the matching platform and highest numeric version for chrome-headless-shell", () => {
+    const baseDir = makeTempDir("t3-shots-chrome-shell-");
+    const toolsRoot = NodePath.join(baseDir, "tools", "chrome-headless-shell");
+    const makeBin = (platformDir: string, version: string, executable: boolean) => {
+      const binPath = NodePath.join(toolsRoot, platformDir, version, "chrome-headless-shell");
+      NodeFS.mkdirSync(NodePath.dirname(binPath), { recursive: true });
+      NodeFS.writeFileSync(binPath, "#!/bin/sh\n");
+      NodeFS.chmodSync(binPath, executable ? 0o755 : 0o644);
+      return binPath;
+    };
+
+    makeBin("linux64", "200.0.0.0", true);
+    makeBin("mac-arm64", ".staging-999", true);
+    makeBin("mac-arm64", "144.0.99.0", true);
+    const highest = makeBin("mac-arm64", "144.0.100.0", true);
+    makeBin("mac-arm64", "145.0.0.0", false);
+
+    expect(findInstalledT3ChromeHeadlessShell(baseDir, "darwin", "arm64")).toBe(highest);
+    expect(findInstalledT3ChromeHeadlessShell(baseDir, "darwin", "x64")).toBeNull();
+  });
+
+  it.live(
+    "ignores stale server.json when PID identity does not match an unrelated live process",
+    () =>
+      Effect.gen(function* () {
+        const port = yield* Effect.promise(() => getFreePort());
+        const repo = createTinyDevServerRepo(port);
+        const runnerDir = NodePath.join(repo.container, ".t3-shots", "runner");
+        NodeFS.mkdirSync(runnerDir, { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(runnerDir, "server.json"),
+          JSON.stringify({
+            pid: process.pid,
+            pgid: process.pid,
+            lstart: "Thu Jan  1 00:00:00 1970",
+            detached: true,
+            sha: repo.sha1,
+            url: `http://127.0.0.1:${port}`,
+            worktreePath: repo.mainDir,
+            startedAt: "1970-01-01T00:00:00.000Z",
+          }),
+        );
+
+        const down = yield* runScreenshotsDown({
+          stateDir: repo.stateDir,
+          cwd: repo.mainDir,
+        });
+        expect(down.stopped).toBe(false);
+        expect(down.pid).toBeNull();
+        expect(NodeFS.existsSync(NodePath.join(runnerDir, "server.json"))).toBe(false);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live(
+    "does not hijack wt-fix-shots-runner and refuses a shots-runner worktree on a user branch",
+    () =>
+      Effect.gen(function* () {
+        const port = yield* Effect.promise(() => getFreePort());
+        const repo = createTinyDevServerRepo(port);
+        const lockDir = makeTempDir("t3-shots-guard-lock-");
+        const lockPath = NodePath.join(lockDir, "heavy.lock");
+        const holderPath = NodePath.join(lockDir, "heavy.holder");
+        const userWorktree = NodePath.join(repo.container, "worktrees", "wt-fix-shots-runner");
+        NodeFS.mkdirSync(NodePath.dirname(userWorktree), { recursive: true });
+        gitSync(repo.mainDir, [
+          "worktree",
+          "add",
+          "-b",
+          "wt/fix-shots-runner",
+          userWorktree,
+          repo.sha1,
+        ]);
+
+        const cleanEnv: NodeJS.ProcessEnv = { ...process.env };
+        delete cleanEnv[HEAVY_JOBS_LOCKED_ENV];
+        yield* Effect.addFinalizer(() =>
+          runScreenshotsDown({ stateDir: repo.stateDir, cwd: repo.mainDir, env: cleanEnv }).pipe(
+            Effect.ignore,
+          ),
+        );
+
+        const result = yield* runScreenshotsCapture({
+          sha: repo.sha2,
+          outDir: NodePath.join(repo.container, ".t3-shots", "tmp", "guard"),
+          stateDir: repo.stateDir,
+          cwd: repo.mainDir,
+          env: cleanEnv,
+          lockPath,
+          holderPath,
+          capturePassOverride: async () => [],
+        });
+        expect(NodePath.basename(result.worktreePath)).toBe("shots-runner");
+        expect(gitSync(userWorktree, ["symbolic-ref", "--short", "HEAD"])).toBe(
+          "wt/fix-shots-runner",
+        );
+
+        // Checking out a non-runner named branch in shots-runner must be refused.
+        gitSync(result.worktreePath, ["checkout", "-b", "feat/unrelated"]);
+        const err = yield* runScreenshotsCapture({
+          sha: repo.sha1,
+          outDir: NodePath.join(repo.container, ".t3-shots", "tmp", "guard2"),
+          stateDir: repo.stateDir,
+          cwd: repo.mainDir,
+          env: cleanEnv,
+          lockPath,
+          holderPath,
+          capturePassOverride: async () => [],
+        }).pipe(Effect.flip);
+        expect(err.message).toContain("Refusing to detach a non-runner branch");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live(
+    "fails before spawning when another server already listens on the configured runner port",
+    () =>
+      Effect.gen(function* () {
+        const port = yield* Effect.promise(() => getFreePort());
+        const repo = createTinyDevServerRepo(port);
+        const lockDir = makeTempDir("t3-shots-port-lock-");
+        const lockPath = NodePath.join(lockDir, "heavy.lock");
+        const holderPath = NodePath.join(lockDir, "heavy.holder");
+        const cleanEnv: NodeJS.ProcessEnv = { ...process.env };
+        delete cleanEnv[HEAVY_JOBS_LOCKED_ENV];
+
+        const sockets = new Set<NodeNet.Socket>();
+        const blocker = yield* Effect.promise(
+          () =>
+            new Promise<NodeNet.Server>((resolve, reject) => {
+              const srv = NodeNet.createServer((socket) => {
+                sockets.add(socket);
+                socket.on("close", () => sockets.delete(socket));
+                socket.end("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\nhi");
+              });
+              srv.listen(port, "127.0.0.1", () => resolve(srv));
+              srv.on("error", reject);
+            }),
+        );
+        yield* Effect.addFinalizer(() =>
+          Effect.promise(
+            () =>
+              new Promise<void>((resolve) => {
+                for (const socket of sockets) socket.destroy();
+                blocker.close(() => resolve());
+              }),
+          ),
+        );
+
+        const err = yield* runScreenshotsCapture({
+          sha: repo.sha1,
+          outDir: NodePath.join(repo.container, ".t3-shots", "tmp", "port-in-use"),
+          stateDir: repo.stateDir,
+          cwd: repo.mainDir,
+          env: cleanEnv,
+          lockPath,
+          holderPath,
+          capturePassOverride: async () => [],
+        }).pipe(Effect.flip);
+        expect(err.message).toContain("port is already in use");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
