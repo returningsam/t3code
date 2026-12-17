@@ -96,12 +96,15 @@ per-project agy settings or the shared rules in `~/.gemini/config/config.json`.
   apply your allow rules at all.
 - Every command joined by `&&`, `||`, `;`, or `|` must match. `cd <dir>` and leading `LANG`
   or `LC_*` variables with plain values such as `en_US.UTF-8` are accepted without a rule, and
-  T3 Code matches the command inside `env`, `timeout`, `nohup`, `nice`, and `wt heavy`. A
-  `wt heavy` command with a `$` or backtick in it never matches, even in quotes.
+  T3 Code matches the command inside `env`, `timeout`, `nohup`, `nice`, `wt heavy`, and
+  `t3 run --queue heavy` (with optional `--fg` and `--base-dir <dir>` before `--`). A
+  `wt heavy` command with a `$` or backtick in it never matches, even in quotes. Unknown flags
+  or a missing inner command on `t3 run --queue heavy` never match. Keep `git push` and other
+  light commands outside the heavy queue so they do not sit behind long-running jobs.
 - `git -C <dir> status` matches the same rules as `git status`.
-- `lockf -k /tmp/heavy-jobs.lock <command>`, the lock `wt heavy` uses, also matches by its inner
-  command, and numeric `HEAVY_JOBS_LOCKED` and `VITEST_MAX_WORKERS` variables are accepted.
-  `lockf` on any other file never matches.
+- `lockf -k /tmp/heavy-jobs.lock <command>`, the lock `wt heavy` and `t3 run --queue heavy`
+  share, also matches by its inner command, and numeric `HEAVY_JOBS_LOCKED` and
+  `VITEST_MAX_WORKERS` variables are accepted. `lockf` on any other file never matches.
 - A command that starts with another environment assignment, such as `GH_TOKEN=x gh pr view`,
   matches only a rule that starts with the same assignment.
 - A line never matches if it uses `$` expansion, backticks, globs such as `*.ts`, braces,

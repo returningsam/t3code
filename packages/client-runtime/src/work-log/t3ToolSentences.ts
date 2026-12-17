@@ -802,6 +802,40 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Run\nRunning\nRan\na heavy command",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Running a heavy command",
+            completed: "Ran a heavy command",
+            failed: "Failed to run a heavy command",
+            declined: "Declined to run a heavy command",
+            stopped: "Stopped running a heavy command",
+            other: "Running a heavy command",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Check\nChecking\nChecked\nheavy queue status",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Checking heavy queue status",
+            completed: "Checked heavy queue status",
+            failed: "Failed to check heavy queue status",
+            declined: "Declined to check heavy queue status",
+            stopped: "Stopped checking heavy queue status",
+            other: "Checking heavy queue status",
+          },
+        )}`,
+    },
+  ],
+  [
     "Get\nGetting\nGot\npreview browser status",
     {
       detail: ({ status }: { status: string }) =>

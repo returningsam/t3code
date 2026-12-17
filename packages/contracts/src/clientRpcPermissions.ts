@@ -79,6 +79,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // The server runs an approved layout command: approving one is running code there, as a terminal does.
   [WS_METHODS.workspaceApproveLayoutCommands]: AuthTerminalOperateScope,
   [WS_METHODS.workspaceUpdateContainerLayout]: AuthSettingsWriteScope,
+  [WS_METHODS.workspaceConvertToContainerLayout]: AuthSettingsWriteScope,
   [WS_METHODS.vcsCreateRef]: AuthSourceControlWriteScope,
   [WS_METHODS.vcsSwitchRef]: AuthSourceControlWriteScope,
   [WS_METHODS.vcsInit]: AuthSourceControlWriteScope,
@@ -152,6 +153,9 @@ export function clientRpcRequiredScopes(
   // Checking a secret source resolves a caller-named reference and applies it to providers.
   if (method === WS_METHODS.serverCheckSecretSource) {
     return [AuthSettingsWriteScope, AuthProvidersManageScope];
+  }
+  if (method === WS_METHODS.workspaceConvertToContainerLayout) {
+    return [AuthSettingsWriteScope, AuthOrchestrationOperateScope, AuthSourceControlWriteScope];
   }
   return Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
     ? [CLIENT_GUARDED_RPC_SCOPES[method as ClientGuardedRpcTag]]

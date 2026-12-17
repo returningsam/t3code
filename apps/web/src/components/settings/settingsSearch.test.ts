@@ -171,6 +171,35 @@ describe("searchSettings", () => {
     }
   });
 
+  it("finds Heavy queue and Convert to container layout only when server capabilities and worktree workflow are on", () => {
+    for (const [hasCapability, hasWorktreeWorkflowEnvironment, expected] of [
+      [false, false, false],
+      [true, false, false],
+      [false, true, false],
+      [true, true, true],
+    ] as const) {
+      const available = filterAvailableSettingsSearchItems({
+        hasCloudPublicConfig: false,
+        hasEnvironment: true,
+        hasProviderSettingsEnvironment: true,
+        canManageLocalBackend: false,
+        isWslSettingsRowVisible: false,
+        hasThreadAutoSettlement: false,
+        hasHeavyQueueEnvironment: hasCapability,
+        hasContainerLayoutConvertEnvironment: hasCapability,
+        hasWorktreeWorkflowEnvironment,
+      });
+      expect(
+        searchSettings("heavy queue", available).some((item) => item.id === "heavy-queue"),
+      ).toBe(expected);
+      expect(
+        searchSettings("convert to container layout", available).some(
+          (item) => item.id === "convert-container-layout",
+        ),
+      ).toBe(expected);
+    }
+  });
+
   it("matches query words across fields and ranks the strongest result first", () => {
     expect(searchSettings("pairing remote", ITEMS).map((item) => item.id)).toEqual([
       "network-access",
@@ -241,6 +270,8 @@ describe("searchSettings", () => {
       hasTextGeneratorsEnvironment: true,
       hasSecretProvidersEnvironment: true,
       hasMcpGatewayEnvironment: true,
+      hasHeavyQueueEnvironment: true,
+      hasContainerLayoutConvertEnvironment: true,
       hasWorktreeWorkflowEnvironment: true,
     }).filter((item) => item.to === "/settings/labs");
 
@@ -251,7 +282,12 @@ describe("searchSettings", () => {
       )
       .map((item) => item.id);
 
-    expect(blockedInAllScope).toEqual(["worktree-fast-checkout", "container-layout"]);
+    expect(blockedInAllScope).toEqual([
+      "worktree-fast-checkout",
+      "container-layout",
+      "convert-container-layout",
+    ]);
+    expect(labsItems.map((item) => item.id)).toContain("heavy-queue");
   });
 
   it("opens commit and pull request writing targets from project and checkout scopes", () => {

@@ -15037,5 +15037,83 @@
   "ee904ce2d9eb12e8": "Nie udało się wczytać tego obrazu.",
   "3b4425712658dc07": "Zezwól aplikacji T3 Code na dodawanie zdjęć w Ustawieniach.",
   "9cbfb8fc9be6b579": ["Obserwowanie pull requestów ", ["references"]],
-  "8aa9ad39cfb09049": "Relay ogranicza aktualizacje aktywności agenta z tego środowiska."
+  "8aa9ad39cfb09049": "Relay ogranicza aktualizacje aktywności agenta z tego środowiska.",
+  "cea74ed15d033de9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Uruchomiono ", ["count"], " ciężkie polecenie"],
+        "few": ["Uruchomiono ", ["count"], " ciężkie polecenia"],
+        "many": ["Uruchomiono ", ["count"], " ciężkich poleceń"],
+        "other": ["Uruchomiono ", ["count"], " ciężkiego polecenia"]
+      }
+    ]
+  ],
+  "fe59759cc2b64a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano uruchomić ", ["count"], " ciężkie polecenie"],
+        "few": ["Próbowano uruchomić ", ["count"], " ciężkie polecenia"],
+        "many": ["Próbowano uruchomić ", ["count"], " ciężkich poleceń"],
+        "other": ["Próbowano uruchomić ", ["count"], " ciężkiego polecenia"]
+      }
+    ]
+  ],
+  "497c5b7a3c416f87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sprawdzono stan kolejki ciężkich zadań ", ["count"], " raz"],
+        "few": ["Sprawdzono stan kolejki ciężkich zadań ", ["count"], " razy"],
+        "many": ["Sprawdzono stan kolejki ciężkich zadań ", ["count"], " razy"],
+        "other": ["Sprawdzono stan kolejki ciężkich zadań ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "8998ecbd2c97e5f4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano sprawdzić stan kolejki ciężkich zadań ", ["count"], " raz"],
+        "few": ["Próbowano sprawdzić stan kolejki ciężkich zadań ", ["count"], " razy"],
+        "many": ["Próbowano sprawdzić stan kolejki ciężkich zadań ", ["count"], " razy"],
+        "other": ["Próbowano sprawdzić stan kolejki ciężkich zadań ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "bf42fa68d9578709": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Uruchomiono ciężkie polecenie",
+        "declined": "Odrzucono uruchomienie ciężkiego polecenia",
+        "failed": "Nie udało się uruchomić ciężkiego polecenia",
+        "inProgress": "Uruchamianie ciężkiego polecenia",
+        "other": "Uruchamianie ciężkiego polecenia",
+        "stopped": "Zatrzymano uruchamianie ciężkiego polecenia"
+      }
+    ]
+  ],
+  "84050cef3aca83e1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Sprawdzono stan kolejki ciężkich zadań",
+        "declined": "Odrzucono sprawdzanie stanu kolejki ciężkich zadań",
+        "failed": "Nie udało się sprawdzić stanu kolejki ciężkich zadań",
+        "inProgress": "Sprawdzanie stanu kolejki ciężkich zadań",
+        "other": "Sprawdzanie stanu kolejki ciężkich zadań",
+        "stopped": "Zatrzymano sprawdzanie stanu kolejki ciężkich zadań"
+      }
+    ]
+  ],
+  "bab1ed23b4d3cc76": "Uruchom ciężkie polecenie",
+  "ba44c0a7e758bad0": "Sprawdź stan kolejki ciężkich zadań"
 }

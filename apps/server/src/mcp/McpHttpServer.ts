@@ -87,6 +87,8 @@ import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { PrOutcomesToolkit } from "./toolkits/prOutcomes/tools.ts";
 import * as PrOutcomesHandlers from "./toolkits/prOutcomes/handlers.ts";
+import { HeavyQueueToolkit } from "./toolkits/heavyQueue/tools.ts";
+import * as HeavyQueueHandlers from "./toolkits/heavyQueue/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
@@ -1604,6 +1606,8 @@ export const layerProjectRegistration = toolkitRegistration(ProjectToolkit, Proj
 
 const layerPrOutcomesToolkit = toolkitRegistration(PrOutcomesToolkit, PrOutcomesHandlers.layer);
 
+const layerHeavyQueueToolkit = toolkitRegistration(HeavyQueueToolkit, HeavyQueueHandlers.layer);
+
 // Reports may name any tool this server advertises, read when a report arrives.
 const layerFeedbackToolkit = toolkitRegistration(FeedbackToolkit, FeedbackHandlers.layer).pipe(
   Layer.provide(
@@ -1683,6 +1687,7 @@ export const layerTools = Layer.mergeAll(
   layerEnvironmentToolkit,
   layerThemeToolkit,
   layerPrOutcomesToolkit,
+  layerHeavyQueueToolkit,
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,
   layerPullRequestsToolkit,

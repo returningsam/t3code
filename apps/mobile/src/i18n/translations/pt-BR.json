@@ -13934,5 +13934,75 @@
   "ee904ce2d9eb12e8": "Não foi possível carregar esta imagem.",
   "3b4425712658dc07": "Permita que o T3 Code adicione fotos nos Ajustes.",
   "9cbfb8fc9be6b579": ["Monitorando os pull requests ", ["references"]],
-  "8aa9ad39cfb09049": "O relay está limitando as atualizações de atividade do agente deste ambiente."
+  "8aa9ad39cfb09049": "O relay está limitando as atualizações de atividade do agente deste ambiente.",
+  "cea74ed15d033de9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Executou ", ["count"], " comando pesado"],
+        "other": ["Executou ", ["count"], " comandos pesados"]
+      }
+    ]
+  ],
+  "fe59759cc2b64a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou executar ", ["count"], " comando pesado"],
+        "other": ["Tentou executar ", ["count"], " comandos pesados"]
+      }
+    ]
+  ],
+  "497c5b7a3c416f87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Verificou o status da fila pesada ", ["count"], " vez"],
+        "other": ["Verificou o status da fila pesada ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "8998ecbd2c97e5f4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou verificar o status da fila pesada ", ["count"], " vez"],
+        "other": ["Tentou verificar o status da fila pesada ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "bf42fa68d9578709": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Executou um comando pesado",
+        "declined": "Recusou-se a executar um comando pesado",
+        "failed": "Falha ao executar um comando pesado",
+        "inProgress": "Executando um comando pesado",
+        "other": "Executando um comando pesado",
+        "stopped": "Parou de executar um comando pesado"
+      }
+    ]
+  ],
+  "84050cef3aca83e1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Verificou o status da fila pesada",
+        "declined": "Recusou-se a verificar o status da fila pesada",
+        "failed": "Falha ao verificar o status da fila pesada",
+        "inProgress": "Verificando o status da fila pesada",
+        "other": "Verificando o status da fila pesada",
+        "stopped": "Parou de verificar o status da fila pesada"
+      }
+    ]
+  ],
+  "bab1ed23b4d3cc76": "Executar um comando pesado",
+  "ba44c0a7e758bad0": "Verificar o status da fila pesada"
 }

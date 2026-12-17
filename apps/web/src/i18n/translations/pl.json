@@ -1873,6 +1873,54 @@
       }
     ]
   ],
+  "cea74ed15d033de9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Uruchomiono ", ["count"], " ciężkie polecenie"],
+        "few": ["Uruchomiono ", ["count"], " ciężkie polecenia"],
+        "many": ["Uruchomiono ", ["count"], " ciężkich poleceń"],
+        "other": ["Uruchomiono ", ["count"], " ciężkiego polecenia"]
+      }
+    ]
+  ],
+  "fe59759cc2b64a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano uruchomić ", ["count"], " ciężkie polecenie"],
+        "few": ["Próbowano uruchomić ", ["count"], " ciężkie polecenia"],
+        "many": ["Próbowano uruchomić ", ["count"], " ciężkich poleceń"],
+        "other": ["Próbowano uruchomić ", ["count"], " ciężkiego polecenia"]
+      }
+    ]
+  ],
+  "497c5b7a3c416f87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sprawdzono stan kolejki ciężkich zadań ", ["count"], " raz"],
+        "few": ["Sprawdzono stan kolejki ciężkich zadań ", ["count"], " razy"],
+        "many": ["Sprawdzono stan kolejki ciężkich zadań ", ["count"], " razy"],
+        "other": ["Sprawdzono stan kolejki ciężkich zadań ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "8998ecbd2c97e5f4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano sprawdzić stan kolejki ciężkich zadań ", ["count"], " raz"],
+        "few": ["Próbowano sprawdzić stan kolejki ciężkich zadań ", ["count"], " razy"],
+        "many": ["Próbowano sprawdzić stan kolejki ciężkich zadań ", ["count"], " razy"],
+        "other": ["Próbowano sprawdzić stan kolejki ciężkich zadań ", ["count"], " razy"]
+      }
+    ]
+  ],
   "7a33b77a76b6f518": [
     [
       "count",
@@ -5363,6 +5411,34 @@
       }
     ]
   ],
+  "bf42fa68d9578709": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Uruchomiono ciężkie polecenie",
+        "declined": "Odrzucono uruchomienie ciężkiego polecenia",
+        "failed": "Nie udało się uruchomić ciężkiego polecenia",
+        "inProgress": "Uruchamianie ciężkiego polecenia",
+        "other": "Uruchamianie ciężkiego polecenia",
+        "stopped": "Zatrzymano uruchamianie ciężkiego polecenia"
+      }
+    ]
+  ],
+  "84050cef3aca83e1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Sprawdzono stan kolejki ciężkich zadań",
+        "declined": "Odrzucono sprawdzanie stanu kolejki ciężkich zadań",
+        "failed": "Nie udało się sprawdzić stanu kolejki ciężkich zadań",
+        "inProgress": "Sprawdzanie stanu kolejki ciężkich zadań",
+        "other": "Sprawdzanie stanu kolejki ciężkich zadań",
+        "stopped": "Zatrzymano sprawdzanie stanu kolejki ciężkich zadań"
+      }
+    ]
+  ],
   "a259d688b1eb38fe": [
     [
       "status",
@@ -6552,6 +6628,8 @@
   "19b48fcc52328f1a": "Przerwij wątek T3",
   "c2df5bdda884d8bc": "Przekaż wątek do worktree git",
   "d27ed5407327d529": "Pobierz stan worktree wątku",
+  "bab1ed23b4d3cc76": "Uruchom ciężkie polecenie",
+  "ba44c0a7e758bad0": "Sprawdź stan kolejki ciężkich zadań",
   "fc504215ae399b8d": "Pobierz stan przeglądarki podglądu",
   "daaf231245542f3e": "Otwórz stronę w przeglądarce podglądu",
   "5776b3425f054285": "Nawiguj przeglądarką podglądu",
@@ -18847,6 +18925,42 @@
   "6a328224de0502b9": "domyślna",
   "3a6db4ed8fb7bb53": "Szukaj czcionek…",
   "ea08337bcadd35b4": "Nie znaleziono czcionek.",
+  "4778e34c4b2d7ef1": "T3 CLI",
+  "45773d75674b857e": "T3 MCP",
+  "88c9b60c5ca09981": "Zewnętrzny",
+  "afeac8d87ee5155d": [["title"], " · ", ["environmentLabel"]],
+  "2a3e38fb6f704b63": "Uruchamia pełne zestawy testów, sprawdzanie typów, budowanie i instalacje pojedynczo między sesjami z użyciem współdzielonej blokady. Trzymaj git push i inne lekkie polecenia poza kolejką ciężkich zadań, aby nie czekały za długimi zadaniami.",
+  "3c2c19262f3ca117": "Nie udało się wczytać stanu kolejki ciężkich zadań",
+  "65590391cb0c064a": "Sprawdzanie stanu kolejki…",
+  "0bd84d799e5b3900": ["PID ", ["pid"]],
+  "11fa54fea9d81885": ["Uruchomiono ", ["time"]],
+  "b413485dc9897694": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " oczekujące zadanie"],
+        "few": [["count"], " oczekujące zadania"],
+        "many": [["count"], " oczekujących zadań"],
+        "other": [["count"], " oczekującego zadania"]
+      }
+    ]
+  ],
+  "b696afc0d6c55904": ["W kolejce ", ["time"]],
+  "58da41198bd97a8e": [
+    "Plik blokady:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "647f470d338bf319": "Bieżący właściciel",
+  "1a2708d1c89a120a": "Blokada jest utrzymywana przez inny proces.",
   "7649181bd2173f19": "Automatyczne",
   "544ddd6425cac3af": [["provider"], " (niedostępny)"],
   "e99c801228d79ec2": "Implement wprowadza zmianę, zleca agentom jej recenzję i otwiera pull request. Uruchom go w edytorze poleceniem /implement lub $implement.",
@@ -19527,6 +19641,7 @@
   "ce4b1c4e4173581a": "Układ repozytorium",
   "0d2a1c0a0a70b2dd": "Nie udało się wczytać układu repozytorium",
   "9d9d9abca623792c": "Nie udało się zapisać układu repozytorium",
+  "a011285dffe69cb0": "Nie udało się przekonwertować na układ kontenera",
   "309f9fdf692bda7e": "Włącz Narzędzia przepływu pracy z worktree w tym środowisku, aby korzystać z tych ustawień.",
   "747d79b3b558402a": "Wymaga repozytorium Git.",
   "eeee20135c5b5a94": "Wymaga głównego checkoutu w folderze o nazwie main.",
@@ -19535,15 +19650,89 @@
   "85be638abaf9451a": "t3.json obok głównego checkoutu zawiera komentarze lub końcowe przecinki, więc nie można zapisać tych ustawień.",
   "387feb9ffb5b7ebf": "Nie można odczytać t3.json obok głównego checkoutu, więc nie można zapisać tych ustawień.",
   "e6f3cd3f1d1b6557": "t3.json obok głównego checkoutu jest dowiązaniem symbolicznym, więc nie można zapisać tych ustawień.",
+  "b6eba8e524d9c64e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Naprawiono ", ["count"], " powiązane worktree."],
+        "few": ["Naprawiono ", ["count"], " powiązane worktree."],
+        "many": ["Naprawiono ", ["count"], " powiązanych worktree."],
+        "other": ["Naprawiono ", ["count"], " powiązanego worktree."]
+      }
+    ]
+  ],
   "725e73b6bb8fca56": "Nowe worktree trafiają do folderu worktrees obok głównego checkoutu, na gałęzie zaczynające się od prefiksu poniżej. Główny checkout dostaje tę samą gałąź bez prefiksu, która ją śledzi.",
   "ef8b20c1da601d9f": "Zaimportowano z pliku .wt obok głównego checkoutu.",
   "02943398a1df39de": "Używaj układu kontenera",
+  "75db33dff11852e9": "Przenosi ten checkout do folderu main, tworzy sąsiedni folder worktrees i plik t3.json, naprawia powiązane worktree i aktualizuje ścieżkę projektu.",
+  "369bf503dccda0f3": "To połączenie nie może przekonwertować układu repozytorium.",
   "3bca9688718b5015": "Prefiks gałęzi worktree",
   "ef40786b478fa6fb": "Gałęzie worktree zaczynają się od tego, np. wt/add-search. Zostaw puste, aby użyć wt.",
   "05d164424920a101": "Tablica projektu GitHub",
   "129f63b919e1a00f": "Tablica dla zgłoszeń tego repozytorium w formacie owner/number, np. octo-org/5. Zostaw puste, jeśli brak.",
   "1c6ec2910cd4fc23": "Zapisywane w t3.json obok głównego checkoutu, poza repozytorium.",
+  "4264fb1ab56db651": [
+    "Przeniesiono repozytorium do ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "d8cd0ae1a2919b11": [
+    "Folder projektu Claude Code (pamięć i sesje) jest nadal przypisany do starej ścieżki ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ", więc przenieś go, jeśli chcesz zachować tę historię pod nową ścieżką."
+  ],
+  "d8bd2423afa95f11": "Konwertuj…",
   "8c6833052682e9bf": "To połączenie nie może zmieniać ustawień repozytorium.",
+  "ef9145f9d697a91d": "Przekonwertować na układ kontenera?",
+  "d7a9ade26276ed0c": [
+    "Przenosi ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " do ",
+    {
+      "t": "code",
+      "i": 3,
+      "c": {
+        "i": 4,
+        "v": "v"
+      }
+    },
+    ", tworzy sąsiednie ",
+    {
+      "t": "code",
+      "i": 5,
+      "c": "worktrees/"
+    },
+    " i ",
+    {
+      "t": "code",
+      "i": 6,
+      "c": "t3.json"
+    },
+    ", naprawia powiązane worktree i aktualizuje ścieżkę tego projektu w T3 Code. Każde worktree musi być czyste i bez działających wątków; najpierw zamknij edytory, terminale i serwery deweloperskie otwarte pod starą ścieżką."
+  ],
+  "3a87f8c40f3b8065": "Konwertuj",
   "7802c1a28d81ded4": "Ten dostawca nie jest dostępny w tym środowisku.",
   "ac497701853768ee": [["provider"], " jest wyłączony."],
   "200ff55eaf23c2f1": [["provider"], " jest niedostępny."],
@@ -22789,7 +22978,7 @@
   "625f25278bc683ba": "Wybrane środowisko (niedostępne)",
   "e69e34d4f44d4136": "Wbudowane",
   "ebc22f728cf4c02e": "Przepływ pracy z worktree",
-  "7bddfddcf1ad3dd4": "Role-based agent routing, built-in workflows including Coordinate, the container worktree layout, PR outcomes on the Usage page, and the Implement and /herd-review actions. Off keeps the standard behavior.",
+  "d029c1220d820f56": "Routing agentów według ról, wbudowane przepływy pracy w tym Coordinate, układ kontenera worktree, współdzielona kolejka ciężkich zadań, wyniki PR na stronie Użycie oraz akcje Implement i /herd-review. Wyłączenie zachowuje standardowe zachowanie.",
   "6f8581c081cc2162": "Narzędzia przepływu pracy z worktree",
   "cddc988a3dec56bf": "Używa najnowszego commita gałęzi zdalnej śledzonej przez gałąź bazową, nawet gdy jej nazwa się różni. W przeciwnym razie używa gałęzi o tej samej nazwie na origin. Jeśli takiej gałęzi zdalnej nie ma, używa Twojej gałęzi lokalnej.",
   "16c4d5f3c37666d0": "Zresetuj początek nowych worktree od zdalnego repo do domyślnego",
@@ -23007,6 +23196,8 @@
   "e97e1a4700bd2124": "playbook umiejętność pull request diff recenzja review herd-review recenzenci triage instrukcje",
   "36373905fc3b64bb": "Coordinate",
   "5cd57caba24fca61": "coordinate workflow pull requests batch concurrency fix rounds composer",
+  "8c94b1bae9a4fd5a": "Kolejka ciężkich zadań",
+  "c1e825894abee582": "kolejka ciężkie zadania blokada stan heavy queue lock wt heavy t3 run tests typecheck build",
   "cac7d70a0cd22347": "ukryj zwiń uruchomione monitorowane wątki skrzynka panel boczny półka",
   "743dda5e37bdd614": "beta foldery drzewo projektu klasyczny panel boczny",
   "43eeee8c6cc810b8": "beta nudny panel boczny foldery wiersze wielolinijkowe gałąź pull request szczegóły",
@@ -23072,6 +23263,8 @@
   "67470327cb21eb7f": "nowe worktree start zdalne origin najnowsze pobrane gałąź lokalna",
   "ceabe1a300ce8223": "Układ kontenera",
   "b17567b6bdd21348": "główny checkout worktrees folder gałąź prefiks wt t3.json tablica projektu main checkout folder branch prefix project board",
+  "cfd8d819370f3f62": "Konwertuj na układ kontenera",
+  "df91f834b3987348": "migruj konwertuj main worktrees folder układ kontenera t3.json",
   "00c6864b8b2efc98": "Nowe projekty zaczynają się w",
   "c7b97f0636ba5228": "katalog bazowy folder przeglądarka ścieżka katalog domowy",
   "3328b44c964ef58d": "ghq klon cel host właściciel repozytorium root układ",

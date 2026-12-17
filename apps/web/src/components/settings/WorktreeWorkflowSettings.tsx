@@ -2,18 +2,24 @@ import { useGT } from "gt-react";
 
 import { AgentRoutingSettings } from "./AgentRoutingSettings";
 import { CoordinateSettings } from "./CoordinateSettings";
+import { HeavyQueueSettings } from "./HeavyQueueSettings";
 import { ImplementSettings } from "./ImplementSettings";
 import { ProjectContainerLayoutSettings } from "./ProjectContainerLayoutSettings";
 import { ReviewSettings } from "./ReviewSettings";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 /** The Labs switch for the worktree workflow, with each of its features' settings nested under it. */
 export function WorktreeWorkflowSettings() {
   const searchableSetting = useSearchableSetting();
+  const { connectedEnvironments } = useSettingsScope();
   const enabled = useScopedSettings((settings) => settings.worktreeWorkflowEnabled);
+  const anyConnectedEnabled = connectedEnvironments.some(
+    (environment) => environment.serverConfig?.settings.worktreeWorkflowEnabled === true,
+  );
   const updateSettings = useUpdateScopedSettings();
   const gt = useGT();
   return (
@@ -22,7 +28,7 @@ export function WorktreeWorkflowSettings() {
         serverScoped
         {...searchableSetting("worktree-workflow-tools")}
         settingKeys={["worktreeWorkflowEnabled"]}
-        description={gt`Role-based agent routing, built-in workflows including Coordinate, the container worktree layout, PR outcomes on the Usage page, and the Implement and /herd-review actions. Off keeps the standard behavior.`}
+        description={gt`Role-based agent routing, built-in workflows including Coordinate, the container worktree layout, the shared heavy-job queue, PR outcomes on the Usage page, and the Implement and /herd-review actions. Off keeps the standard behavior.`}
         control={
           <ScopedSwitch
             settingKeys={["worktreeWorkflowEnabled"]}
@@ -33,18 +39,24 @@ export function WorktreeWorkflowSettings() {
             aria-label={gt`Worktree workflow tools`}
           />
         }
-      >
-        {enabled ? (
-          // Each feature adds its own settings group here.
-          <div className="mt-2 mb-2 space-y-6 border-l-2 border-border/60 ps-3">
-            <AgentRoutingSettings />
+      />
+      {enabled || anyConnectedEnabled ? (
+        // Sibling of the switch row so read-only scopes do not make nested groups inert.
+        <div className="px-3 py-3 sm:px-4">
+          <div className="space-y-6 border-l-2 border-border/60 ps-3">
+            {enabled ? <AgentRoutingSettings /> : null}
             <ProjectContainerLayoutSettings />
-            <ImplementSettings />
-            <ReviewSettings />
-            <CoordinateSettings />
+            <HeavyQueueSettings />
+            {enabled ? (
+              <>
+                <ImplementSettings />
+                <ReviewSettings />
+                <CoordinateSettings />
+              </>
+            ) : null}
           </div>
-        ) : null}
-      </SettingsRow>
+        </div>
+      ) : null}
     </SettingsSection>
   );
 }

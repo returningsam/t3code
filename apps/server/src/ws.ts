@@ -64,6 +64,7 @@ import {
   type OrchestrationV2Command,
   type GitActionProgressEvent,
   type GitManagerServiceError,
+  HeavyQueueError,
   type MessageId,
   type AcpRegistryDeleteSessionInput,
   type AcpRegistryDisableProviderInput,
@@ -303,6 +304,7 @@ import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as PrOutcomes from "./prOutcomes/PrOutcomes.ts";
+import * as HeavyQueueService from "./heavyQueue/HeavyQueueService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PlaybookService from "./playbooks/PlaybookService.ts";
@@ -2107,6 +2109,7 @@ export const layerWsRpc = (
             );
       const usage = yield* UsageService.UsageService;
       const prOutcomes = yield* PrOutcomes.PrOutcomes;
+      const heavyQueue = yield* HeavyQueueService.HeavyQueueService;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
       const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
@@ -4078,6 +4081,20 @@ export const layerWsRpc = (
           containerLayoutSettings.read(input.projectId),
         [WS_METHODS.workspaceUpdateContainerLayout]: (input) =>
           containerLayoutSettings.update(input),
+        [WS_METHODS.workspaceConvertToContainerLayout]: (input) =>
+          containerLayoutSettings.convert(input.projectId),
+        [WS_METHODS.workspaceHeavyQueueStatus]: () =>
+          heavyQueue.status().pipe(
+            Effect.catchTags({
+              HeavyQueueOffError: (error) =>
+                Effect.fail(
+                  new HeavyQueueError({
+                    operation: "status",
+                    detail: error.message,
+                  }),
+                ),
+            }),
+          ),
         [WS_METHODS.attachmentsCreateUploadUrl]: (input) => issueAttachmentUploadUrl(input),
         [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),
         [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,

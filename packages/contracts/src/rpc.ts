@@ -119,8 +119,11 @@ import {
   ContainerLayoutError,
   ProjectContainerLayout,
   ProjectContainerLayoutInput,
+  ProjectConvertToContainerLayoutInput,
+  ProjectConvertToContainerLayoutResult,
   ProjectUpdateContainerLayoutInput,
 } from "./containerLayout.ts";
+import { HeavyQueueError, HeavyQueueStatus, HeavyQueueStatusInput } from "./heavyQueue.ts";
 import {
   WorkspaceFoldersError,
   TaskFolder,
@@ -554,6 +557,8 @@ export const WS_METHODS = {
   workspaceApproveLayoutCommands: "workspace.approveLayoutCommands",
   workspaceContainerLayout: "workspace.containerLayout",
   workspaceUpdateContainerLayout: "workspace.updateContainerLayout",
+  workspaceConvertToContainerLayout: "workspace.convertToContainerLayout",
+  workspaceHeavyQueueStatus: "workspace.heavyQueueStatus",
   filesystemGetMetadata: "filesystem.getMetadata",
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
@@ -1931,6 +1936,21 @@ const WsWorkspaceUpdateContainerLayoutRpc = Rpc.make(WS_METHODS.workspaceUpdateC
   error: Schema.Union([ContainerLayoutError, EnvironmentAuthorizationError]),
 });
 
+const WsWorkspaceConvertToContainerLayoutRpc = Rpc.make(
+  WS_METHODS.workspaceConvertToContainerLayout,
+  {
+    payload: ProjectConvertToContainerLayoutInput,
+    success: ProjectConvertToContainerLayoutResult,
+    error: Schema.Union([ContainerLayoutError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsWorkspaceHeavyQueueStatusRpc = Rpc.make(WS_METHODS.workspaceHeavyQueueStatus, {
+  payload: HeavyQueueStatusInput,
+  success: HeavyQueueStatus,
+  error: Schema.Union([HeavyQueueError, EnvironmentAuthorizationError]),
+});
+
 const WsAgentSessionsScanRpc = Rpc.make(WS_METHODS.agentSessionsScan, {
   payload: AgentSessionScanInput,
   success: AgentSessionScanResult,
@@ -2920,6 +2940,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkspaceApproveLayoutCommandsRpc,
   WsWorkspaceContainerLayoutRpc,
   WsWorkspaceUpdateContainerLayoutRpc,
+  WsWorkspaceConvertToContainerLayoutRpc,
+  WsWorkspaceHeavyQueueStatusRpc,
   WsFilesystemGetMetadataRpc,
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,

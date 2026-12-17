@@ -252,6 +252,7 @@ import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAcco
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as PrOutcomes from "./prOutcomes/PrOutcomes.ts";
+import * as HeavyQueueService from "./heavyQueue/HeavyQueueService.ts";
 import * as PrOutcomeStore from "./prOutcomes/PrOutcomeStore.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
@@ -362,6 +363,8 @@ const layerPrOutcomes = PrOutcomes.layer.pipe(
   Layer.provide(PrOutcomeStore.layerFile()),
   Layer.provide(layerServerSettings),
 );
+
+const layerHeavyQueue = HeavyQueueService.layer.pipe(Layer.provide(layerServerSettings));
 
 const layerPlaybooks = PlaybookService.layer.pipe(Layer.provide(layerServerSettings));
 
@@ -779,6 +782,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerThreadSettlementWorker,
   layerIdleCompactionWorker,
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+  ContainerLayoutSettings.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),
     Layer.provide(layerServerRestart),
@@ -827,13 +831,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(layerOrchestrationApplication),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.
   Layer.provideMerge(MilestoneHub.layer),
-  Layer.provideMerge(
-    Layer.mergeAll(
-      layerTaskFolders,
-      LayoutCommandApprovalWrites.layer,
-      ContainerLayoutSettings.layer,
-    ),
-  ),
+  Layer.provideMerge(Layer.mergeAll(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
   Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
   // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
   Layer.provideMerge(
@@ -923,6 +921,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
 const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(layerPrOutcomes),
+  Layer.provideMerge(layerHeavyQueue),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.
   Layer.provideMerge(ThreadViewers.layer),

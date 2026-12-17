@@ -13984,5 +13984,83 @@
   "ee904ce2d9eb12e8": "Dieses Bild konnte nicht geladen werden.",
   "3b4425712658dc07": "Erlaube T3 Code in den Einstellungen, Fotos hinzuzufügen.",
   "9cbfb8fc9be6b579": ["Pull Requests ", ["references"], " werden beobachtet"],
-  "8aa9ad39cfb09049": "Das Relay begrenzt Agentenaktivitäts-Updates von dieser Umgebung."
+  "8aa9ad39cfb09049": "Das Relay begrenzt Agentenaktivitäts-Updates von dieser Umgebung.",
+  "cea74ed15d033de9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " schweren Befehl ausgeführt"],
+        "other": [["count"], " schwere Befehle ausgeführt"]
+      }
+    ]
+  ],
+  "fe59759cc2b64a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " schweren Befehl auszuführen"],
+        "other": ["Versucht, ", ["count"], " schwere Befehle auszuführen"]
+      }
+    ]
+  ],
+  "497c5b7a3c416f87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Status der Warteschlange für schwere Jobs ", ["count"], "-mal geprüft"],
+        "other": ["Status der Warteschlange für schwere Jobs ", ["count"], "-mal geprüft"]
+      }
+    ]
+  ],
+  "8998ecbd2c97e5f4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Versucht, den Status der Warteschlange für schwere Jobs ",
+          ["count"],
+          "-mal zu prüfen"
+        ],
+        "other": [
+          "Versucht, den Status der Warteschlange für schwere Jobs ",
+          ["count"],
+          "-mal zu prüfen"
+        ]
+      }
+    ]
+  ],
+  "bf42fa68d9578709": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Schweren Befehl ausgeführt",
+        "declined": "Ausführung eines schweren Befehls abgelehnt",
+        "failed": "Schwerer Befehl konnte nicht ausgeführt werden",
+        "inProgress": "Schwerer Befehl wird ausgeführt",
+        "other": "Schwerer Befehl wird ausgeführt",
+        "stopped": "Ausführung eines schweren Befehls gestoppt"
+      }
+    ]
+  ],
+  "84050cef3aca83e1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Status der Warteschlange für schwere Jobs geprüft",
+        "declined": "Prüfung der Warteschlange für schwere Jobs abgelehnt",
+        "failed": "Status der Warteschlange für schwere Jobs konnte nicht geprüft werden",
+        "inProgress": "Status der Warteschlange für schwere Jobs wird geprüft",
+        "other": "Status der Warteschlange für schwere Jobs wird geprüft",
+        "stopped": "Prüfung der Warteschlange für schwere Jobs gestoppt"
+      }
+    ]
+  ],
+  "bab1ed23b4d3cc76": "Schweren Befehl ausführen",
+  "ba44c0a7e758bad0": "Status der Warteschlange für schwere Jobs prüfen"
 }

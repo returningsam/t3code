@@ -13946,5 +13946,75 @@
   "ee904ce2d9eb12e8": "No se pudo cargar esta imagen.",
   "3b4425712658dc07": "Permite que T3 Code añada fotos en Ajustes.",
   "9cbfb8fc9be6b579": ["Siguiendo las solicitudes de incorporación ", ["references"]],
-  "8aa9ad39cfb09049": "El relay está limitando las actualizaciones de actividad del agente de este entorno."
+  "8aa9ad39cfb09049": "El relay está limitando las actualizaciones de actividad del agente de este entorno.",
+  "cea74ed15d033de9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ejecutó ", ["count"], " comando pesado"],
+        "other": ["Ejecutó ", ["count"], " comandos pesados"]
+      }
+    ]
+  ],
+  "fe59759cc2b64a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó ejecutar ", ["count"], " comando pesado"],
+        "other": ["Intentó ejecutar ", ["count"], " comandos pesados"]
+      }
+    ]
+  ],
+  "497c5b7a3c416f87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Comprobó el estado de la cola pesada ", ["count"], " vez"],
+        "other": ["Comprobó el estado de la cola pesada ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "8998ecbd2c97e5f4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó comprobar el estado de la cola pesada ", ["count"], " vez"],
+        "other": ["Intentó comprobar el estado de la cola pesada ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "bf42fa68d9578709": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Ejecutó un comando pesado",
+        "declined": "Se rechazó ejecutar un comando pesado",
+        "failed": "No se pudo ejecutar un comando pesado",
+        "inProgress": "Ejecutando un comando pesado",
+        "other": "Ejecutando un comando pesado",
+        "stopped": "Se detuvo la ejecución de un comando pesado"
+      }
+    ]
+  ],
+  "84050cef3aca83e1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Comprobó el estado de la cola pesada",
+        "declined": "Se rechazó comprobar el estado de la cola pesada",
+        "failed": "No se pudo comprobar el estado de la cola pesada",
+        "inProgress": "Comprobando el estado de la cola pesada",
+        "other": "Comprobando el estado de la cola pesada",
+        "stopped": "Se dejó de comprobar el estado de la cola pesada"
+      }
+    ]
+  ],
+  "bab1ed23b4d3cc76": "Ejecutar un comando pesado",
+  "ba44c0a7e758bad0": "Comprobar el estado de la cola pesada"
 }

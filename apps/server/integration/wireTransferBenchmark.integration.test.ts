@@ -204,6 +204,7 @@ import * as PlaybookService from "../src/playbooks/PlaybookService.ts";
 import * as UsageLimitSources from "../src/usage/UsageLimitSources.ts";
 import * as UsageService from "../src/usage/UsageService.ts";
 import * as PrOutcomes from "../src/prOutcomes/PrOutcomes.ts";
+import * as HeavyQueueService from "../src/heavyQueue/HeavyQueueService.ts";
 import * as VcsAutomaticFetchInterval from "../src/vcs/VcsAutomaticFetchInterval.ts";
 import * as VcsProcess from "../src/vcs/VcsProcess.ts";
 import * as VcsProvisioningService from "../src/vcs/VcsProvisioningService.ts";
@@ -1401,6 +1402,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(ThreadSearch.ThreadSearch)({}),
         Layer.mock(UsageService.UsageService)({}),
         Layer.mock(PrOutcomes.PrOutcomes)({}),
+        Layer.mock(HeavyQueueService.HeavyQueueService)({}),
         Layer.mock(VcsProvisioningService.VcsProvisioningService)({}),
         Layer.mock(WorkspaceEntries.WorkspaceEntries)({
           list: () =>

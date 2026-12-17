@@ -13731,5 +13731,75 @@
   "ee904ce2d9eb12e8": "This image could not be loaded.",
   "3b4425712658dc07": "Allow T3 Code to add photos in Settings.",
   "9cbfb8fc9be6b579": ["Watching pull requests ", ["references"]],
-  "8aa9ad39cfb09049": "Relay is limiting agent activity updates from this environment."
+  "8aa9ad39cfb09049": "Relay is limiting agent activity updates from this environment.",
+  "cea74ed15d033de9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ran ", ["count"], " heavy command"],
+        "other": ["Ran ", ["count"], " heavy commands"]
+      }
+    ]
+  ],
+  "fe59759cc2b64a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to run ", ["count"], " heavy command"],
+        "other": ["Tried to run ", ["count"], " heavy commands"]
+      }
+    ]
+  ],
+  "497c5b7a3c416f87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Checked heavy queue status ", ["count"], " time"],
+        "other": ["Checked heavy queue status ", ["count"], " times"]
+      }
+    ]
+  ],
+  "8998ecbd2c97e5f4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to check heavy queue status ", ["count"], " time"],
+        "other": ["Tried to check heavy queue status ", ["count"], " times"]
+      }
+    ]
+  ],
+  "bf42fa68d9578709": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Ran a heavy command",
+        "declined": "Declined to run a heavy command",
+        "failed": "Failed to run a heavy command",
+        "inProgress": "Running a heavy command",
+        "other": "Running a heavy command",
+        "stopped": "Stopped running a heavy command"
+      }
+    ]
+  ],
+  "84050cef3aca83e1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Checked heavy queue status",
+        "declined": "Declined to check heavy queue status",
+        "failed": "Failed to check heavy queue status",
+        "inProgress": "Checking heavy queue status",
+        "other": "Checking heavy queue status",
+        "stopped": "Stopped checking heavy queue status"
+      }
+    ]
+  ],
+  "bab1ed23b4d3cc76": "Run a heavy command",
+  "ba44c0a7e758bad0": "Check heavy queue status"
 }

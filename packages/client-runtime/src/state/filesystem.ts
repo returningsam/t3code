@@ -300,5 +300,14 @@ export function createFilesystemEnvironmentAtoms<R, E>(
       label: "environment-data:workspace:update-container-layout",
       tag: WS_METHODS.workspaceUpdateContainerLayout,
     }),
+    convertToContainerLayout: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:workspace:convert-to-container-layout",
+      tag: WS_METHODS.workspaceConvertToContainerLayout,
+    }),
+    heavyQueueStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:workspace:heavy-queue-status",
+      tag: WS_METHODS.workspaceHeavyQueueStatus,
+      staleTimeMs: 0,
+    }),
   };
 }

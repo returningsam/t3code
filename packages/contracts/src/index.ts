@@ -60,6 +60,7 @@ export * from "./editor.ts";
 export * from "./project.ts";
 export * from "./workspaceFolders.ts";
 export * from "./containerLayout.ts";
+export * from "./heavyQueue.ts";
 export * from "./filesystem.ts";
 export * from "./agentSessions.ts";
 export * from "./assets.ts";

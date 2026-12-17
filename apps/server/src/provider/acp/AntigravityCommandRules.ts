@@ -211,8 +211,85 @@ const ASSIGNMENT = /^[^= \t\n]+=/;
 const IGNORED_ASSIGNMENT =
   /^(?:(?:LANG|LC_[A-Z]+)=[\w.@-]*$|(?:HEAVY_JOBS_LOCKED|VITEST_MAX_WORKERS)=\d+$)/;
 
+/**
+ * Locates `run` in a `t3` invocation after optional leading global flags. Returns `index` of `"run"`
+ * plus `unknownLeading` if an unrecognized flag came before `"run"`, or undefined when not `t3 ... run`.
+ */
+function findT3RunSubcommand(
+  words: ReadonlyArray<string>,
+): { readonly index: number; readonly unknownLeading: boolean } | undefined {
+  let index = 1;
+  let unknownLeading = false;
+  while (index < words.length) {
+    const current = words[index] ?? "";
+    if (current === "--") return undefined;
+    if (current === "run") return { index, unknownLeading };
+    if (current === "--log-level") {
+      if ((words[index + 1] ?? "") === "" || words[index + 1]!.startsWith("-")) {
+        unknownLeading = true;
+        index += 1;
+      } else {
+        index += 2;
+      }
+      continue;
+    }
+    if (current.startsWith("--log-level=") && current.length > "--log-level=".length) {
+      index += 1;
+      continue;
+    }
+    if (current.startsWith("-")) {
+      unknownLeading = true;
+      index += 1;
+      continue;
+    }
+    if (unknownLeading) {
+      index += 1;
+      continue;
+    }
+    // Reached another subcommand (such as `t3 status`, `t3 worktree`, `t3 thread`).
+    return undefined;
+  }
+  return undefined;
+}
+
+/** True when `t3 ... run` is a pure `--status` inspection that executes no child command. */
+function isT3HeavyStatusCommand(words: ReadonlyArray<string>): boolean {
+  const found = findT3RunSubcommand(words);
+  if (found === undefined || found.unknownLeading) return false;
+  let index = found.index + 1;
+  let hasHeavyQueue = false;
+  let hasStatus = false;
+  while (index < words.length) {
+    const current = words[index] ?? "";
+    if (current === "--status") {
+      hasStatus = true;
+      index += 1;
+    } else if (current === "--json") {
+      index += 1;
+    } else if (current === "--queue") {
+      if (words[index + 1] !== "heavy") return false;
+      hasHeavyQueue = true;
+      index += 2;
+    } else if (current === "--queue=heavy") {
+      hasHeavyQueue = true;
+      index += 1;
+    } else if (current === "--base-dir") {
+      const next = words[index + 1] ?? "";
+      if (next === "" || next.startsWith("-")) return false;
+      index += 2;
+    } else if (current.startsWith("--base-dir=") && current.length > "--base-dir=".length) {
+      index += 1;
+    } else {
+      return false;
+    }
+  }
+  return hasHeavyQueue && hasStatus;
+}
+
 const isWrapper = (program: string, words: ReadonlyArray<string>) =>
-  WRAPPERS.has(program) || (program === "wt" && words[1] === "heavy");
+  WRAPPERS.has(program) ||
+  (program === "wt" && words[1] === "heavy") ||
+  (program === "t3" && findT3RunSubcommand(words) !== undefined && !isT3HeavyStatusCommand(words));
 
 /** The command a wrapper runs, or undefined when the wrapper's options aren't ones it knows. */
 function unwrap(
@@ -265,6 +342,40 @@ function unwrap(
       // `wt heavy` is a zsh script, and zsh builtins such as printf run a quoted `x[$(cmd)]`.
       if (words.slice(index).some((word) => /[$`]/.test(word))) return undefined;
       break;
+    case "t3": {
+      const found = findT3RunSubcommand(words);
+      if (found === undefined || found.unknownLeading) return undefined;
+      index = found.index + 1;
+      let hasHeavyQueue = false;
+      for (;;) {
+        const current = at();
+        if (current === "--") {
+          index += 1;
+          break;
+        }
+        if (current === "--fg") {
+          index += 1;
+        } else if (current === "--queue") {
+          if (at(1) !== "heavy") return undefined;
+          hasHeavyQueue = true;
+          index += 2;
+        } else if (current === "--queue=heavy") {
+          hasHeavyQueue = true;
+          index += 1;
+        } else if (current === "--base-dir") {
+          if (at(1) === "" || at(1).startsWith("-")) return undefined;
+          index += 2;
+        } else if (current.startsWith("--base-dir=") && current.length > "--base-dir=".length) {
+          index += 1;
+        } else if (current.startsWith("-")) {
+          return undefined;
+        } else {
+          break;
+        }
+      }
+      if (!hasHeavyQueue) return undefined;
+      break;
+    }
   }
   const inner = words.slice(index);
   return inner.length > 0 && !inner[0]!.startsWith("-") ? inner : undefined;
@@ -377,6 +488,10 @@ function runsOtherProgram(command: ReadonlyArray<string>): boolean {
           (index === 0 ? /^-?[A-Za-z]*[FI]/ : /^-[A-Za-z]*[FI]/).test(arg) ||
           abbreviates(arg, TAR_RUNS_PROGRAM_OPTIONS),
       );
+    case "t3": {
+      const found = findT3RunSubcommand(command);
+      return found !== undefined && !isT3HeavyStatusCommand(command);
+    }
     default:
       return false;
   }

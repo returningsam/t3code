@@ -499,17 +499,28 @@ const decodeSettingsFileJsonExit = Schema.decodeUnknownExit(fromLenientJson(Sche
 const decodePersistedServerSettingsExit = Schema.decodeUnknownExit(PersistedServerSettings);
 
 /**
+ * The settings on disk at `settingsPath` with the managed policy laid over them, read without the
+ * service: no database, no write, no legacy migration. A missing or unreadable file reads as the
+ * defaults.
+ */
+export const readServerSettingsAtPath = Effect.fn("ServerSettings.readServerSettingsAtPath")(
+  function* (settingsPath: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const { settings: managed } = yield* ManagedPolicy.ManagedPolicy;
+    const raw = yield* fs.readFileString(settingsPath).pipe(Effect.option);
+    return managed.applyLocks(
+      Option.isNone(raw) ? managed.defaults : decodeSettingsFile(raw.value, managed).settings,
+    );
+  },
+);
+
+/**
  * The settings on disk with the managed policy laid over them, read without the service: no
  * database, no write, no legacy migration. A missing or unreadable file reads as the defaults.
  */
 export const readServerSettingsFromDisk = Effect.gen(function* () {
   const { settingsPath } = yield* ServerConfig.ServerConfig;
-  const fs = yield* FileSystem.FileSystem;
-  const { settings: managed } = yield* ManagedPolicy.ManagedPolicy;
-  const raw = yield* fs.readFileString(settingsPath).pipe(Effect.option);
-  return managed.applyLocks(
-    Option.isNone(raw) ? managed.defaults : decodeSettingsFile(raw.value, managed).settings,
-  );
+  return yield* readServerSettingsAtPath(settingsPath);
 }).pipe(Effect.withSpan("ServerSettings.readServerSettingsFromDisk"));
 const LegacyProviderSettingsJson = fromLenientJson(
   Schema.Struct({

@@ -47,6 +47,8 @@ export type ProjectContainerLayoutInput = typeof ProjectContainerLayoutInput.Typ
 export const ProjectContainerLayout = Schema.Struct({
   /** Null when the settings can be saved. */
   unavailable: Schema.NullOr(ContainerLayoutUnavailableReason),
+  /** True when the project is a main checkout that can be converted into `main/` + `worktrees/`. */
+  convertible: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   containerLayout: Schema.Boolean,
   branchPrefix: Schema.String,
   projectBoard: Schema.NullOr(Schema.String),
@@ -54,6 +56,21 @@ export const ProjectContainerLayout = Schema.Struct({
   legacyWtFile: Schema.Boolean,
 });
 export type ProjectContainerLayout = typeof ProjectContainerLayout.Type;
+
+export const ProjectConvertToContainerLayoutInput = Schema.Struct({
+  projectId: ProjectId,
+});
+export type ProjectConvertToContainerLayoutInput = typeof ProjectConvertToContainerLayoutInput.Type;
+
+export const ProjectConvertToContainerLayoutResult = Schema.Struct({
+  layout: ProjectContainerLayout,
+  container: Schema.String,
+  mainCheckout: Schema.String,
+  previousWorkspaceRoot: Schema.String,
+  repairedWorktrees: Schema.Array(Schema.String),
+});
+export type ProjectConvertToContainerLayoutResult =
+  typeof ProjectConvertToContainerLayoutResult.Type;
 
 export const ProjectUpdateContainerLayoutInput = Schema.Struct({
   projectId: ProjectId,
@@ -68,7 +85,7 @@ export type ProjectUpdateContainerLayoutInput = typeof ProjectUpdateContainerLay
 export class ContainerLayoutError extends Schema.TaggedError<ContainerLayoutError>()(
   "ContainerLayoutError",
   {
-    operation: Schema.Literals(["read", "update"]),
+    operation: Schema.Literals(["read", "update", "convert"]),
     detail: Schema.String,
     cause: Schema.optional(Schema.Defect()),
   },

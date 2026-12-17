@@ -13991,5 +13991,75 @@
   "ee904ce2d9eb12e8": "Impossible de charger cette image.",
   "3b4425712658dc07": "Autorisez T3 Code à ajouter des photos dans Réglages.",
   "9cbfb8fc9be6b579": ["Suivi des demandes de fusion ", ["references"]],
-  "8aa9ad39cfb09049": "Le relais limite les mises à jour d'activité de l'agent provenant de cet environnement."
+  "8aa9ad39cfb09049": "Le relais limite les mises à jour d'activité de l'agent provenant de cet environnement.",
+  "cea74ed15d033de9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commande lourde exécutée"],
+        "other": [["count"], " commandes lourdes exécutées"]
+      }
+    ]
+  ],
+  "fe59759cc2b64a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative d’exécution de ", ["count"], " commande lourde"],
+        "other": ["Tentative d’exécution de ", ["count"], " commandes lourdes"]
+      }
+    ]
+  ],
+  "497c5b7a3c416f87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Statut de la file lourde vérifié ", ["count"], " fois"],
+        "other": ["Statut de la file lourde vérifié ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "8998ecbd2c97e5f4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de vérification du statut de la file lourde ", ["count"], " fois"],
+        "other": ["Tentative de vérification du statut de la file lourde ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "bf42fa68d9578709": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Commande lourde exécutée",
+        "declined": "Refus d’exécuter une commande lourde",
+        "failed": "Impossible d’exécuter une commande lourde",
+        "inProgress": "Exécution d’une commande lourde",
+        "other": "Exécution d’une commande lourde",
+        "stopped": "Exécution de la commande lourde arrêtée"
+      }
+    ]
+  ],
+  "84050cef3aca83e1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Statut de la file lourde vérifié",
+        "declined": "Refus de vérifier le statut de la file lourde",
+        "failed": "Impossible de vérifier le statut de la file lourde",
+        "inProgress": "Vérification du statut de la file lourde",
+        "other": "Vérification du statut de la file lourde",
+        "stopped": "Arrêt de la vérification du statut de la file lourde"
+      }
+    ]
+  ],
+  "bab1ed23b4d3cc76": "Exécuter une commande lourde",
+  "ba44c0a7e758bad0": "Vérifier le statut de la file lourde"
 }

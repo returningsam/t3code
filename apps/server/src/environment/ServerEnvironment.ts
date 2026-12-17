@@ -292,6 +292,8 @@ export const make = Effect.gen(function* () {
       ignoredFileSearch: true,
       triage: true,
       workflowsStart: true,
+      heavyQueue: true,
+      containerLayoutConvert: true,
       oneTimeSchedules: true,
       freshContext: true,
       scheduledTaskThreadModes: true,

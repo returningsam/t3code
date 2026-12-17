@@ -13,6 +13,7 @@ import {
   ProjectMutation,
   SecretRequestAnswerInput,
   AuthSettingsWriteScope,
+  AuthSourceControlWriteScope,
   AuthProvidersManageScope,
   AuthEnvironmentMaintainScope,
   AuthFilesystemReadScope,
@@ -207,6 +208,7 @@ export const RPC_REQUIRED_SCOPES = {
   // The command text comes out of a file in the project folder.
   [WS_METHODS.workspaceLayoutCommands]: AuthFilesystemReadScope,
   [WS_METHODS.workspaceContainerLayout]: AuthOrchestrationReadScope,
+  [WS_METHODS.workspaceHeavyQueueStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.workspaceScanFolders]: AuthFilesystemReadScope,
   [WS_METHODS.workspaceTaskFolder]: AuthFilesystemReadScope,
   [WS_METHODS.filesystemGetMetadata]: AuthFilesystemReadScope,
@@ -370,6 +372,9 @@ const requiredScopesForRpcCall = (
   }
   if (method === WS_METHODS.projectsMutate) {
     return requiredScopesForProjectMutation(decodeProjectMutation(payload));
+  }
+  if (method === WS_METHODS.workspaceConvertToContainerLayout) {
+    return [AuthSettingsWriteScope, AuthOrchestrationOperateScope, AuthSourceControlWriteScope];
   }
   const guarded = clientRpcRequiredScopes(method, payload);
   const scopes = guarded.length > 0 ? guarded : [requiredScopeForRpcMethod(method)];
