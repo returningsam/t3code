@@ -63,6 +63,7 @@ interface RichHolderRecord {
 // Inner script runs directly under lockf/flock so its PID ($$) has lockf/flock as its parent,
 // which matches wt heavy's `ps` parent check on /tmp/heavy-jobs.holder.
 const INNER_LOCK_SCRIPT = [
+  'printf \'%s\\n\' "$$" > "$_T3_HEAVY_PID_FILE" 2>/dev/null || true',
   ': > "$_T3_HEAVY_MARK" 2>/dev/null || true',
   'if [ -n "${_T3_HEAVY_WAITER:-}" ]; then rm -f "$_T3_HEAVY_WAITER" 2>/dev/null || true; fi',
   'if [ -n "${_T3_HEAVY_HOLDER_JSON:-}" ] && [ -n "${_T3_HEAVY_META_PREFIX:-}" ]; then',
@@ -71,22 +72,27 @@ const INNER_LOCK_SCRIPT = [
   '  printf \'%s,"pid":%s,"startedAt":"%s"}\\n\' "$_T3_HEAVY_META_PREFIX" "$$" "$_t3_started" > "$_t3_tmp" 2>/dev/null && mv -f "$_t3_tmp" "$_T3_HEAVY_HOLDER_JSON" 2>/dev/null || rm -f "$_t3_tmp" 2>/dev/null || true',
   "fi",
   'if [ -n "${_T3_HEAVY_HOLDER_PATH:-}" ] && [ ! -L "$_T3_HEAVY_HOLDER_PATH" ]; then',
-  '  printf \'%s %s\\n\' "$$" "$_T3_HEAVY_WHO" > "$_T3_HEAVY_HOLDER_PATH" 2>/dev/null || true',
+  '  _t3_htmp=$(mktemp "${_T3_HEAVY_HOLDER_PATH}.tmp.XXXXXX" 2>/dev/null || true)',
+  '  if [ -n "$_t3_htmp" ]; then',
+  '    printf \'%s %s\\n\' "$$" "$_T3_HEAVY_WHO" > "$_t3_htmp" 2>/dev/null && mv -f "$_t3_htmp" "$_T3_HEAVY_HOLDER_PATH" 2>/dev/null || rm -f "$_t3_htmp" 2>/dev/null || true',
+  "  fi",
   "fi",
   '_t3_hpath="${_T3_HEAVY_HOLDER_PATH:-}"',
   '_t3_hjson="${_T3_HEAVY_HOLDER_JSON:-}"',
   '_t3_id="${_T3_HEAVY_JOB_ID:-}"',
-  "unset _T3_HEAVY_MARK _T3_HEAVY_WAITER _T3_HEAVY_HOLDER_JSON _T3_HEAVY_META_PREFIX _T3_HEAVY_HOLDER_PATH _T3_HEAVY_WHO _T3_HEAVY_JOB_ID",
+  "unset _T3_HEAVY_PID_FILE _T3_HEAVY_MARK _T3_HEAVY_WAITER _T3_HEAVY_HOLDER_JSON _T3_HEAVY_META_PREFIX _T3_HEAVY_HOLDER_PATH _T3_HEAVY_WHO _T3_HEAVY_JOB_ID",
   "export HEAVY_JOBS_LOCKED=1",
   "_t3_cleanup() {",
   '  if [ -n "$_t3_hpath" ] && [ ! -L "$_t3_hpath" ]; then',
-  '    read -r _t3_hp _ < "$_t3_hpath" 2>/dev/null && [ "$_t3_hp" = "$$" ] && rm -f "$_t3_hpath" 2>/dev/null || true',
+  '    { read -r _t3_hp _ < "$_t3_hpath"; } 2>/dev/null && [ "$_t3_hp" = "$$" ] && rm -f "$_t3_hpath" 2>/dev/null || true',
   "  fi",
   '  if [ -n "$_t3_hjson" ] && [ -n "$_t3_id" ] && [ -f "$_t3_hjson" ]; then',
   '    grep -Fq "\\"id\\":\\"$_t3_id\\"" "$_t3_hjson" 2>/dev/null && rm -f "$_t3_hjson" 2>/dev/null || true',
   "  fi",
   "}",
   "trap : INT",
+  "trap '_t3_cleanup; exit 143' TERM",
+  "trap '_t3_cleanup; exit 129' HUP",
   '"$@"',
   "_t3_st=$?",
   "_t3_cleanup",
@@ -594,6 +600,102 @@ function killChildTree(
   timer.unref();
 }
 
+function listDescendantPids(rootPid: number): Array<number> {
+  const result = NodeChildProcess.spawnSync("ps", ["-eo", "pid=,ppid="], {
+    encoding: "utf8",
+    timeout: 2_000,
+  });
+  if (result.error || result.status !== 0) return [];
+  const childrenByParent = new Map<number, Array<number>>();
+  for (const line of result.stdout.split(/\r?\n/)) {
+    const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
+    if (!match) continue;
+    const pid = Number.parseInt(match[1]!, 10);
+    const ppid = Number.parseInt(match[2]!, 10);
+    if (!Number.isInteger(pid) || !Number.isInteger(ppid)) continue;
+    const list = childrenByParent.get(ppid);
+    if (list) list.push(pid);
+    else childrenByParent.set(ppid, [pid]);
+  }
+  const descendants: Array<number> = [];
+  const queue: Array<number> = [rootPid];
+  const visited = new Set<number>([rootPid]);
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    for (const childPid of childrenByParent.get(current) ?? []) {
+      if (visited.has(childPid)) continue;
+      visited.add(childPid);
+      descendants.push(childPid);
+      queue.push(childPid);
+    }
+  }
+  return descendants;
+}
+
+function readPositivePidFile(filePath: string): number | null {
+  try {
+    const raw = NodeFS.readFileSync(filePath, "utf8").trim();
+    const pid = Number.parseInt(raw, 10);
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+function signalPids(pids: ReadonlyArray<number>, signal: NodeJS.Signals): void {
+  for (const pid of pids) {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // Process already exited.
+    }
+  }
+}
+
+/**
+ * In inherit mode, macOS lockf holds the lock fd in its own process, so killing lockf while its
+ * child is running releases the lock early. Signal the inner shell's descendants instead and let
+ * lockf exit only after the command stops; kill lockf directly only while still waiting.
+ */
+function stopSpawnedJob(input: {
+  readonly child: NodeChildProcess.ChildProcess;
+  readonly detached: boolean;
+  readonly platform: NodeJS.Platform;
+  readonly signal: NodeJS.Signals;
+  readonly pidFile?: string | undefined;
+  readonly isHoldingLock?: (() => boolean) | undefined;
+}): void {
+  if (input.detached || input.platform === "win32" || !input.isHoldingLock?.()) {
+    killChildTree(input.child, input.detached, input.platform);
+    return;
+  }
+  const shPid = input.pidFile === undefined ? null : readPositivePidFile(input.pidFile);
+  if (shPid === null) {
+    return;
+  }
+  const descendants = listDescendantPids(shPid);
+  if (descendants.length > 0) {
+    signalPids(descendants, input.signal);
+    const timer = setTimeout(() => {
+      const remaining = listDescendantPids(shPid);
+      if (remaining.length > 0) {
+        signalPids(remaining, "SIGKILL");
+      }
+    }, 500);
+    timer.unref();
+    return;
+  }
+  // Inner shell holds the lock but has not spawned the child yet; stop it cleanly via its trap.
+  signalPids([shPid], "SIGTERM");
+  const retryTimer = setTimeout(() => {
+    const lateDescendants = listDescendantPids(shPid);
+    if (lateDescendants.length > 0) {
+      signalPids(lateDescendants, "SIGKILL");
+    }
+  }, 500);
+  retryTimer.unref();
+}
+
 function spawnCommand(input: {
   readonly executable: string;
   readonly args: ReadonlyArray<string>;
@@ -604,6 +706,8 @@ function spawnCommand(input: {
   readonly timeoutMs?: number | undefined;
   readonly maxOutputBytes: number;
   readonly signal?: AbortSignal | undefined;
+  readonly pidFile?: string | undefined;
+  readonly isHoldingLock?: (() => boolean) | undefined;
 }): Promise<SpawnCommandResult> {
   return new Promise((resolve, reject) => {
     if (input.signal?.aborted) {
@@ -641,21 +745,27 @@ function spawnCommand(input: {
     let settled = false;
     let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
 
-    const onAbort = () => {
-      killChildTree(child, detached, input.platform);
+    const stopWith = (sig: NodeJS.Signals) => {
+      stopSpawnedJob({
+        child,
+        detached,
+        platform: input.platform,
+        signal: sig,
+        pidFile: input.pidFile,
+        isHoldingLock: input.isHoldingLock,
+      });
     };
 
+    const onAbort = () => stopWith("SIGTERM");
+
     const onProcessSigInt = () => {
+      // With a controlling TTY, the kernel already sends SIGINT to the foreground process group.
       if (!process.stdin.isTTY) {
-        try {
-          child.kill("SIGINT");
-        } catch {
-          // Already exited.
-        }
+        stopWith("SIGINT");
       }
     };
-    const onProcessSigTerm = () => killChildTree(child, detached, input.platform);
-    const onProcessSigHup = () => killChildTree(child, detached, input.platform);
+    const onProcessSigTerm = () => stopWith("SIGTERM");
+    const onProcessSigHup = () => stopWith("SIGHUP");
 
     if (input.signal) {
       input.signal.addEventListener("abort", onAbort, { once: true });
@@ -669,7 +779,7 @@ function spawnCommand(input: {
     if (input.timeoutMs !== undefined) {
       timeoutHandle = setTimeout(() => {
         timedOut = true;
-        killChildTree(child, detached, input.platform);
+        stopWith("SIGTERM");
       }, input.timeoutMs);
       timeoutHandle.unref();
     }
@@ -754,6 +864,9 @@ export async function runHeavyJob(options: RunHeavyJobOptions): Promise<HeavyQue
   }
 
   const baseEnv: NodeJS.ProcessEnv = { ...(options.env ?? process.env) };
+  // Desktop backends and CLI shims run under ELECTRON_RUN_AS_NODE=1; strip it so Electron-based
+  // heavy jobs (desktop tests, packaging, editors) launch normally.
+  delete baseEnv.ELECTRON_RUN_AS_NODE;
   const platform = options.platform;
   const stdio = options.stdio ?? "pipe";
   const maxOutputBytes = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
@@ -803,8 +916,10 @@ export async function runHeavyJob(options: RunHeavyJobOptions): Promise<HeavyQue
   const jobId = NodeCrypto.randomUUID();
   const { who, repo, branch } = describeHeavyJob(options.command, options.cwd);
   const tmpDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-heavy-"));
+  const pidPath = NodePath.join(tmpDir, "sh.pid");
   const markPath = NodePath.join(tmpDir, "started");
   const waiterPath = NodePath.join(paths.waitersDir, `${jobId}.json`);
+  const isHoldingLock = () => NodeFS.existsSync(markPath);
 
   const metaPrefix = JSON.stringify({
     id: jobId,
@@ -819,6 +934,7 @@ export async function runHeavyJob(options: RunHeavyJobOptions): Promise<HeavyQue
 
   const buildInnerEnv = (includeWaiter: boolean): NodeJS.ProcessEnv => ({
     ...baseEnv,
+    _T3_HEAVY_PID_FILE: pidPath,
     _T3_HEAVY_MARK: markPath,
     _T3_HEAVY_HOLDER_JSON: paths.holderJsonPath,
     _T3_HEAVY_META_PREFIX: metaPrefix,
@@ -852,6 +968,8 @@ export async function runHeavyJob(options: RunHeavyJobOptions): Promise<HeavyQue
       timeoutMs: remainingTimeoutMs(),
       maxOutputBytes,
       signal: options.signal,
+      pidFile: pidPath,
+      isHoldingLock,
     });
 
     if (firstAttempt.exitCode !== LOCK_BUSY_EXIT_CODE || NodeFS.existsSync(markPath)) {
@@ -892,6 +1010,8 @@ export async function runHeavyJob(options: RunHeavyJobOptions): Promise<HeavyQue
       timeoutMs: remainingTimeoutMs(),
       maxOutputBytes,
       signal: options.signal,
+      pidFile: pidPath,
+      isHoldingLock,
     });
 
     let waitedMs = Math.max(0, Date.now() - waitStartedAt);

@@ -18005,6 +18005,7 @@
   "ef8b20c1da601d9f": "Imported from the .wt file beside the main checkout.",
   "02943398a1df39de": "Use the container layout",
   "75db33dff11852e9": "Moves this checkout into a main folder, creates a sibling worktrees folder and t3.json, repairs linked worktrees, and updates the project path.",
+  "369bf503dccda0f3": "This connection cannot convert the repository layout.",
   "3bca9688718b5015": "Worktree branch prefix",
   "ef40786b478fa6fb": "Worktree branches start with this, such as wt/add-search. Leave empty for wt.",
   "05d164424920a101": "GitHub project board",

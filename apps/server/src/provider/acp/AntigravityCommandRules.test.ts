@@ -101,6 +101,8 @@ describe("antigravityCommandRulesAllow", () => {
     ["wt heavy git push", true],
     ["wt heavy --fg -- nice -n 5 git push", true],
     ["t3 run --queue heavy -- git -C /repo/main push origin HEAD:topic", true],
+    ["t3 --log-level info run --queue heavy -- git push", true],
+    ["t3 --log-level=debug run --queue=heavy -- git push", true],
     ["t3 run --queue=heavy --fg --base-dir /tmp/t3 -- nice -n 5 git push", true],
     ["t3 run --fg --base-dir=/tmp/t3 --queue heavy -- git push", true],
     ["t3 run --queue heavy git push", true],
@@ -112,6 +114,8 @@ describe("antigravityCommandRulesAllow", () => {
     ["t3 run -- git push", false],
     ["t3 run --queue other -- git push", false],
     ["t3 run --queue heavy --status", false],
+    ["t3 --port 3773 run --queue heavy -- git push", false],
+    ["t3 --log-level info run --queue heavy -- rm -rf x", false],
     ["t3 run --queue heavy --bogus -- git push", false],
     ["t3 run --queue heavy --base-dir -- git push", false],
     ["t3 run --queue heavy -- rm -rf x", false],
@@ -159,6 +163,28 @@ describe("antigravityCommandRulesAllow", () => {
     expect(antigravityCommandRulesAllow(denied, "git -C . push")).toBe(false);
     expect(antigravityCommandRulesAllow(denied, "wt heavy -- git status")).toBe(false);
     expect(antigravityCommandRulesAllow(denied, "t3 run --queue heavy -- git status")).toBe(false);
+    expect(
+      antigravityCommandRulesAllow(denied, "t3 --log-level info run --queue heavy -- git status"),
+    ).toBe(false);
+
+    const t3Allowed = parseAntigravityCommandRules(settings({ allow: ["command(t3)"] }));
+    expect(antigravityCommandRulesAllow(t3Allowed, "t3 run --queue heavy --status")).toBe(true);
+    expect(antigravityCommandRulesAllow(t3Allowed, "t3 run --queue heavy --status --json")).toBe(
+      true,
+    );
+    expect(
+      antigravityCommandRulesAllow(t3Allowed, "t3 --log-level info run --queue heavy --status"),
+    ).toBe(true);
+    expect(
+      antigravityCommandRulesAllow(t3Allowed, "t3 run --queue heavy --status -- rm -rf x"),
+    ).toBe(false);
+    expect(
+      antigravityCommandRulesAllow(t3Allowed, "t3 --log-level info run --queue heavy -- rm -rf x"),
+    ).toBe(false);
+    expect(
+      antigravityCommandRulesAllow(t3Allowed, "t3 --port 3773 run --queue heavy -- rm -rf x"),
+    ).toBe(false);
+    expect(antigravityCommandRulesAllow(t3Allowed, "t3 worktree new run")).toBe(true);
     expect(
       antigravityCommandRulesAllow(
         denied,

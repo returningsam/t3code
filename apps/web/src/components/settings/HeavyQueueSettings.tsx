@@ -5,34 +5,33 @@ import {
 } from "@t3tools/contracts";
 import { part, plural, T, useGT, Var } from "gt-react";
 
+import { useClientSettings } from "../../hooks/useSettings";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
+import { formatShortTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
 
-function formatStartedTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleTimeString();
-}
-
 export function HeavyQueueSettings() {
   const { connectedEnvironments } = useSettingsScope();
   const enabledEnvironments = connectedEnvironments.filter(
-    (environment) => environment.serverConfig?.settings.worktreeWorkflowEnabled === true,
+    (environment) =>
+      environment.serverConfig?.environment.capabilities.heavyQueue === true &&
+      environment.serverConfig.settings.worktreeWorkflowEnabled === true,
   );
   if (enabledEnvironments.length === 0) return null;
 
-  return enabledEnvironments.map((environment) => (
+  return enabledEnvironments.map((environment, index) => (
     <EnvironmentHeavyQueueStatus
       key={environment.environmentId}
       environmentId={environment.environmentId}
       environmentLabel={environment.label}
       showEnvironmentLabel={enabledEnvironments.length > 1}
+      isFirst={index === 0}
     />
   ));
 }
@@ -41,19 +40,23 @@ function EnvironmentHeavyQueueStatus({
   environmentId,
   environmentLabel,
   showEnvironmentLabel,
+  isFirst,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly showEnvironmentLabel: boolean;
+  readonly isFirst: boolean;
 }) {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const query = useEnvironmentQuery(
     canRead ? filesystemEnvironment.heavyQueueStatus({ environmentId, input: {} }) : null,
   );
   const section = searchableSetting("heavy-queue");
   const status = query.data;
+  const formatQueueTime = (iso: string) => formatShortTimestamp(iso, timestampFormat) || iso;
 
   const sourceLabel: Record<HeavyQueueJobSource, string> = {
     "t3-cli": gt`T3 CLI`,
@@ -65,7 +68,7 @@ function EnvironmentHeavyQueueStatus({
 
   return (
     <SettingsSection
-      id={section.id}
+      id={isFirst ? section.id : undefined}
       title={
         showEnvironmentLabel
           ? gt`${{ title: section.title }} · ${{ environmentLabel }}`
@@ -104,6 +107,7 @@ function EnvironmentHeavyQueueStatus({
               </T>
             )
           }
+          status={query.error ?? undefined}
           control={
             <Button size="xs" variant="outline" disabled={query.isPending} onClick={query.refresh}>
               {query.isPending ? <Spinner size="sm" /> : null}
@@ -126,7 +130,7 @@ function EnvironmentHeavyQueueStatus({
                         ? [gt`PID ${{ pid: status.holder.pid }}`]
                         : []),
                       ...(status.holder.startedAt !== null
-                        ? [gt`Started ${{ time: formatStartedTime(status.holder.startedAt) }}`]
+                        ? [gt`Started ${{ time: formatQueueTime(status.holder.startedAt) }}`]
                         : []),
                     ].join(" · ")}
                   </p>
@@ -157,7 +161,7 @@ function EnvironmentHeavyQueueStatus({
                       {[
                         sourceLabel[waiter.source],
                         gt`PID ${{ pid: waiter.pid }}`,
-                        gt`Queued ${{ time: formatStartedTime(waiter.queuedAt) }}`,
+                        gt`Queued ${{ time: formatQueueTime(waiter.queuedAt) }}`,
                       ].join(" · ")}
                     </span>
                   </li>

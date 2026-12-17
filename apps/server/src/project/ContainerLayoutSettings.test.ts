@@ -308,3 +308,78 @@ it.effect("refuses conversion when a thread on the project has an active run", (
     ),
   ),
 );
+
+it.effect("refuses conversion when another project or thread worktree lives inside the root", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const parent = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "t3-convert-nested-" }),
+    );
+    const repoDir = path.join(parent, "monorepo");
+    yield* initRepo(repoDir);
+    const packageDir = path.join(repoDir, "packages", "web");
+    yield* fs.makeDirectory(packageDir, { recursive: true });
+    const nestedWorktreeDir = path.join(repoDir, ".nested-worktree");
+
+    const rootProjectId = ProjectId.make("project:convert-root");
+    const subProjectId = ProjectId.make("project:convert-sub");
+
+    // First verify another project registered inside root blocks conversion.
+    yield* Effect.gen(function* () {
+      const projects = yield* ProjectService.ProjectService;
+      const containerLayout = yield* ContainerLayoutSettings.ContainerLayoutSettings;
+      yield* projects.create({
+        commandId: CommandId.make("cmd:create:root"),
+        projectId: rootProjectId,
+        title: "Monorepo",
+        workspaceRoot: repoDir,
+      });
+      yield* projects.create({
+        commandId: CommandId.make("cmd:create:sub"),
+        projectId: subProjectId,
+        title: "Web Package",
+        workspaceRoot: packageDir,
+      });
+
+      const err = yield* containerLayout.convert(rootProjectId).pipe(Effect.flip);
+      assert.equal(err._tag, "ContainerLayoutError");
+      assert.include(err.detail, "Web Package");
+      assert.isTrue(yield* fs.exists(path.join(repoDir, ".git")));
+    }).pipe(Effect.provide(makeLayer()));
+
+    // Next verify a non-deleted thread on another project whose worktreePath sits inside root blocks conversion.
+    const otherProjectId = ProjectId.make("project:other");
+    const nestedThreadLayer = makeLayer({
+      activeThreads: [
+        makeShellThread(otherProjectId, {
+          id: ThreadId.make("thread:nested-wt"),
+          title: "Nested worktree thread",
+          worktreePath: nestedWorktreeDir,
+          activeRunId: null,
+          status: "idle",
+        }),
+      ],
+    });
+    yield* Effect.gen(function* () {
+      const projects = yield* ProjectService.ProjectService;
+      const containerLayout = yield* ContainerLayoutSettings.ContainerLayoutSettings;
+      yield* projects.create({
+        commandId: CommandId.make("cmd:create:root-2"),
+        projectId: rootProjectId,
+        title: "Monorepo",
+        workspaceRoot: repoDir,
+      });
+
+      const err = yield* containerLayout.convert(rootProjectId).pipe(Effect.flip);
+      assert.equal(err._tag, "ContainerLayoutError");
+      assert.include(err.detail, "Nested worktree thread");
+      assert.isTrue(yield* fs.exists(path.join(repoDir, ".git")));
+    }).pipe(Effect.provide(nestedThreadLayer));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.merge(NodeServices.layer, ProcessRunner.layer.pipe(Layer.provide(NodeServices.layer))),
+    ),
+  ),
+);

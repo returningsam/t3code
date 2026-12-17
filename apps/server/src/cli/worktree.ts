@@ -1,5 +1,6 @@
 import { GitCommandError } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isAbsolutePath, isExplicitRelativePath } from "@t3tools/shared/path";
 import * as Console from "effect/Console";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -15,7 +16,9 @@ import {
   branchPrefixPaths,
   CONTAINER_MAIN_FOLDER,
   CONTAINER_WORKTREES_FOLDER,
+  type GitWorktreeListEntry,
   legacyWtFileMigration,
+  parseWorktreeListPorcelain,
   readContainerLayoutState,
   updateContainerFile,
   worktreeBranchPrefixes,
@@ -63,39 +66,6 @@ const reportWorktreeErrors = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       isWorktreeKnownError(error) ? Console.error(error.message) : Effect.void,
     ),
   );
-
-interface GitWorktreeEntry {
-  readonly path: string;
-  readonly branch: string | null;
-  readonly bare: boolean;
-  readonly prunable: boolean;
-}
-
-const parseWorktreeList = (stdout: string): ReadonlyArray<GitWorktreeEntry> => {
-  const entries: Array<GitWorktreeEntry> = [];
-  for (const record of stdout.split("\0\0")) {
-    if (record.length === 0) continue;
-    let worktreePath: string | null = null;
-    let branch: string | null = null;
-    let bare = false;
-    let prunable = false;
-    for (const field of record.split("\0")) {
-      if (field.startsWith("worktree ")) {
-        worktreePath = field.slice("worktree ".length);
-      } else if (field.startsWith("branch refs/heads/")) {
-        branch = field.slice("branch refs/heads/".length);
-      } else if (field === "bare") {
-        bare = true;
-      } else if (field === "prunable" || field.startsWith("prunable ")) {
-        prunable = true;
-      }
-    }
-    if (worktreePath !== null) {
-      entries.push({ path: worktreePath, branch, bare, prunable });
-    }
-  }
-  return entries;
-};
 
 const makeGitRunner = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.ProcessRunner;
@@ -161,9 +131,9 @@ const makeGitRunner = Effect.gen(function* () {
 
   const listWorktrees = Effect.fn("cli.worktree.listWorktrees")(function* (cwd: string) {
     const nul = yield* run(cwd, ["worktree", "list", "--porcelain", "-z"]);
-    if (nul.code === 0) return parseWorktreeList(nul.stdout);
+    if (nul.code === 0) return parseWorktreeListPorcelain(nul.stdout);
     const plain = yield* requireSuccess(cwd, ["worktree", "list", "--porcelain"]);
-    return parseWorktreeList(plain.stdout.replaceAll("\n", "\0"));
+    return parseWorktreeListPorcelain(plain.stdout.replaceAll("\n", "\0"));
   });
 
   const readConfig = (cwd: string, key: string) => stdout(cwd, ["config", "--get", key]);
@@ -281,7 +251,13 @@ const linkMainTrackingBranch = Effect.fn("cli.worktree.linkMainTrackingBranch")(
   const remote = yield* git.readConfig(mainCheckout, `branch.${trackingBranch}.remote`);
   const merge = yield* git.readConfig(mainCheckout, `branch.${trackingBranch}.merge`);
   const tracksBranch = remote === "." && merge === branchRef;
-  if (!tracksBranch && (remote !== null || merge !== null)) return;
+  const defaultBranchRef = yield* git.defaultBranch(mainCheckout);
+  const defaultBranchShort = defaultBranchRef.replace(/^origin\//, "");
+  // Reopening a pushed branch (whose rm restored origin/<branch>) re-links it to <prefix>/<branch>,
+  // while leaving the default branch and unrelated upstreams untouched.
+  const tracksOwnOrigin =
+    trackingBranch !== defaultBranchShort && remote === "origin" && merge === trackingRef;
+  if (!tracksBranch && !tracksOwnOrigin && (remote !== null || merge !== null)) return;
 
   const trackingCommit = yield* git.stdout(mainCheckout, [
     "rev-parse",
@@ -385,12 +361,36 @@ export const runWorktreeNew = Effect.fn("cli.worktree.new")(function* (
     return yield* new WorktreeCliError({ detail: `Invalid branch name: ${options.branch}` });
   }
 
-  for (const blocking of branchPrefixPaths(layout.branchPrefix)) {
+  const prefixPaths = branchPrefixPaths(layout.branchPrefix);
+  if (prefixPaths.includes(branch)) {
+    return yield* new WorktreeCliError({
+      detail: `Branch "${branch}" conflicts with the container branch prefix "${layout.branchPrefix}".`,
+    });
+  }
+  for (const blocking of prefixPaths) {
     if (yield* git.refExists(layout.mainCheckout, `refs/heads/${blocking}`)) {
       return yield* new WorktreeCliError({
         detail: `Branch "${blocking}" already exists and blocks creating "${worktreeBranch}".`,
       });
     }
+  }
+  for (const ancestor of branchPrefixPaths(branch).slice(0, -1)) {
+    if (yield* git.refExists(layout.mainCheckout, `refs/heads/${ancestor}`)) {
+      return yield* new WorktreeCliError({
+        detail: `Branch "${ancestor}" already exists and blocks tracking branch "${branch}".`,
+      });
+    }
+  }
+  const nestedTrackingRefs = yield* git.stdout(layout.mainCheckout, [
+    "for-each-ref",
+    "--count=1",
+    "--format=%(refname:short)",
+    `refs/heads/${branch}/*`,
+  ]);
+  if (nestedTrackingRefs !== null && nestedTrackingRefs.length > 0) {
+    return yield* new WorktreeCliError({
+      detail: `Branch "${nestedTrackingRefs}" already exists and blocks tracking branch "${branch}".`,
+    });
   }
 
   const worktreesRoot = path.join(layout.container, CONTAINER_WORKTREES_FOLDER);
@@ -407,6 +407,7 @@ export const runWorktreeNew = Effect.fn("cli.worktree.new")(function* (
     return yield* new WorktreeCliError({ detail: `${worktreeDir} already exists.` });
   }
 
+  let createdBranch = false;
   if (yield* git.refExists(layout.mainCheckout, `refs/heads/${worktreeBranch}`)) {
     yield* git.requireSuccess(
       layout.mainCheckout,
@@ -437,9 +438,23 @@ export const runWorktreeNew = Effect.fn("cli.worktree.new")(function* (
       ["worktree", "add", "--no-track", "-b", worktreeBranch, worktreeDir, base],
       { forwardOutputToStderr: true },
     );
+    createdBranch = true;
   }
 
-  yield* linkMainTrackingBranch(git, layout.mainCheckout, worktreeBranch, branch);
+  yield* linkMainTrackingBranch(git, layout.mainCheckout, worktreeBranch, branch).pipe(
+    Effect.tapError(() =>
+      Effect.gen(function* () {
+        yield* git
+          .run(layout.mainCheckout, ["worktree", "remove", "--force", "--", worktreeDir])
+          .pipe(Effect.ignore);
+        if (createdBranch) {
+          yield* git
+            .run(layout.mainCheckout, ["branch", "-q", "-D", "--", worktreeBranch])
+            .pipe(Effect.ignore);
+        }
+      }),
+    ),
+  );
   return worktreeDir;
 });
 
@@ -469,36 +484,62 @@ export const runWorktreeRm = Effect.fn("cli.worktree.rm")(function* (options: Wo
   const realPath = (target: string) =>
     fileSystem.realPath(target).pipe(Effect.orElseSucceed(() => target));
 
+  const isExplicitPath = isAbsolutePath(options.target) || isExplicitRelativePath(options.target);
   const candidateDir = path.resolve(cwd, options.target);
   const targetIsDir = yield* fileSystem.stat(candidateDir).pipe(
     Effect.map((info) => info.type === "Directory"),
     Effect.orElseSucceed(() => false),
   );
 
-  let mainCheckout: string;
-  let worktreeDir: string;
-  let worktreeBranch: string;
-  let prefixes: ReadonlyArray<string>;
+  let mainCheckout: string | undefined;
+  let worktreeDir: string | undefined;
+  let worktreeBranch: string | undefined;
+  let prefixes: ReadonlyArray<string> | undefined;
 
   if (targetIsDir) {
     const dir = yield* realPath(candidateDir);
     const commonDir = yield* resolveGitCommonDirAt(git, dir);
-    if (commonDir === null || path.basename(commonDir) !== ".git") {
+    const toplevel = yield* git.stdout(dir, ["rev-parse", "--show-toplevel"]);
+    if (commonDir !== null && path.basename(commonDir) === ".git" && toplevel !== null) {
+      const realToplevel = yield* realPath(toplevel);
+      const checkoutMain = path.dirname(commonDir);
+      const realMain = yield* realPath(checkoutMain);
+      // A bare name like `docs` can match a folder inside `main/`; treat only explicit paths or
+      // linked worktrees as directory targets so `t3 worktree rm docs` still removes branch `docs`.
+      if (realToplevel !== realMain || isExplicitPath) {
+        if (realToplevel === realMain) {
+          return yield* new WorktreeCliError({
+            detail: `Cannot remove the main checkout: ${realToplevel}`,
+          });
+        }
+        const state = yield* readContainerLayoutState(fileSystem, path, commonDir);
+        const head = yield* git.stdout(realToplevel, [
+          "symbolic-ref",
+          "--quiet",
+          "--short",
+          "HEAD",
+        ]);
+        if (head === null || head.length === 0) {
+          return yield* new WorktreeCliError({
+            detail: `Worktree HEAD is detached: ${realToplevel}`,
+          });
+        }
+        mainCheckout = checkoutMain;
+        prefixes = worktreeBranchPrefixes(state?.layout ?? null);
+        worktreeDir = realToplevel;
+        worktreeBranch = head;
+      }
+    } else if (isExplicitPath) {
       return yield* new WorktreeCliError({ detail: `Not a Git worktree: ${options.target}` });
     }
-    mainCheckout = path.dirname(commonDir);
-    if ((yield* realPath(mainCheckout)) === dir) {
-      return yield* new WorktreeCliError({ detail: `Cannot remove the main checkout: ${dir}` });
-    }
-    const state = yield* readContainerLayoutState(fileSystem, path, commonDir);
-    prefixes = worktreeBranchPrefixes(state?.layout ?? null);
-    const head = yield* git.stdout(dir, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
-    if (head === null || head.length === 0) {
-      return yield* new WorktreeCliError({ detail: `Worktree HEAD is detached: ${dir}` });
-    }
-    worktreeDir = dir;
-    worktreeBranch = head;
-  } else {
+  }
+
+  if (
+    mainCheckout === undefined ||
+    worktreeDir === undefined ||
+    worktreeBranch === undefined ||
+    prefixes === undefined
+  ) {
     const commonDir = yield* discoverCommonDir(git, cwd);
     mainCheckout = path.dirname(commonDir);
     const state = yield* readContainerLayoutState(fileSystem, path, commonDir);
@@ -507,7 +548,7 @@ export const runWorktreeRm = Effect.fn("cli.worktree.rm")(function* (options: Wo
     const candidates = prefixes.some((prefix) => options.target.startsWith(`${prefix}/`))
       ? [options.target]
       : prefixes.map((prefix) => `${prefix}/${options.target}`);
-    let matched: GitWorktreeEntry | undefined;
+    let matched: GitWorktreeListEntry | undefined;
     for (const candidate of candidates) {
       matched = worktrees.find((entry) => !entry.prunable && entry.branch === candidate);
       if (matched !== undefined) break;

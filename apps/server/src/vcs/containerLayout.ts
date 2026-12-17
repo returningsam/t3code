@@ -23,6 +23,40 @@ export const CONTAINER_MAIN_FOLDER = "main";
 export const CONTAINER_WORKTREES_FOLDER = "worktrees";
 export const DEFAULT_CONTAINER_BRANCH_PREFIX = WORKTREE_BRANCH_PREFIX;
 
+export interface GitWorktreeListEntry {
+  readonly path: string;
+  readonly branch: string | null;
+  readonly bare: boolean;
+  readonly prunable: boolean;
+}
+
+/** Parses NUL-delimited `git worktree list --porcelain -z` output (or newline-normalized fallback). */
+export function parseWorktreeListPorcelain(stdout: string): ReadonlyArray<GitWorktreeListEntry> {
+  const entries: Array<GitWorktreeListEntry> = [];
+  for (const record of stdout.split("\0\0")) {
+    if (record.length === 0) continue;
+    let worktreePath: string | null = null;
+    let branch: string | null = null;
+    let bare = false;
+    let prunable = false;
+    for (const field of record.split("\0")) {
+      if (field.startsWith("worktree ")) {
+        worktreePath = field.slice("worktree ".length);
+      } else if (field.startsWith("branch refs/heads/")) {
+        branch = field.slice("branch refs/heads/".length);
+      } else if (field === "bare") {
+        bare = true;
+      } else if (field === "prunable" || field.startsWith("prunable ")) {
+        prunable = true;
+      }
+    }
+    if (worktreePath !== null) {
+      entries.push({ path: worktreePath, branch, bare, prunable });
+    }
+  }
+  return entries;
+}
+
 /** Written by the wt plugin's `/wt:setup` in git-config format. Read, never written. */
 const LEGACY_WT_FILE_NAME = ".wt";
 

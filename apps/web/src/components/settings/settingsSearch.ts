@@ -67,6 +67,8 @@ export interface SettingsSearchItem {
   readonly mcpGatewayOnly?: boolean;
   readonly playbooksOnly?: boolean;
   readonly coordinateOnly?: boolean;
+  readonly heavyQueueOnly?: boolean;
+  readonly containerLayoutConvertOnly?: boolean;
   readonly worktreeWorkflowOnly?: boolean;
   readonly cloudOnly?: boolean;
   readonly environmentOnly?: boolean;
@@ -103,6 +105,8 @@ export interface SettingsSearchAvailability {
   readonly hasMcpGatewayEnvironment?: boolean;
   readonly hasPlaybooksEnvironment?: boolean;
   readonly hasCoordinateEnvironment?: boolean;
+  readonly hasHeavyQueueEnvironment?: boolean;
+  readonly hasContainerLayoutConvertEnvironment?: boolean;
   readonly hasWorktreeWorkflowEnvironment?: boolean;
 }
 
@@ -602,6 +606,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/labs",
     searchTerms: [msg("heavy jobs queue lock status wt heavy t3 run tests typecheck build")],
     environmentOnly: true,
+    heavyQueueOnly: true,
     worktreeWorkflowOnly: true,
     scope: "environment-defaults",
   },
@@ -1061,6 +1066,7 @@ const SETTINGS_SEARCH_ITEMS = [
     targetId: "project-container-layout",
     title: msg("Convert to container layout"),
     to: "/settings/labs",
+    containerLayoutConvertOnly: true,
     worktreeWorkflowOnly: true,
     scope: "project",
     searchTerms: [msg("migrate main worktrees folder container layout t3.json")],
@@ -1889,6 +1895,9 @@ export function filterAvailableSettingsSearchItems(
       (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true) &&
       (!item.playbooksOnly || availability.hasPlaybooksEnvironment === true) &&
       (!item.coordinateOnly || availability.hasCoordinateEnvironment === true) &&
+      (!item.heavyQueueOnly || availability.hasHeavyQueueEnvironment === true) &&
+      (!item.containerLayoutConvertOnly ||
+        availability.hasContainerLayoutConvertEnvironment === true) &&
       (!item.worktreeWorkflowOnly || availability.hasWorktreeWorkflowEnvironment === true),
   );
 }

@@ -229,4 +229,119 @@ it.layer(layerTest)("t3 worktree CLI", (it) => {
       assert.isFalse(yield* fs.exists(legacyDir));
     }),
   );
+
+  it.effect("re-links a pushed branch to the worktree branch when reopened", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* writeBaseSettings(true);
+      const root = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-wt-reopen-" }),
+      );
+      const originDir = path.join(root, "origin.git");
+      const container = path.join(root, "repo");
+      const mainDir = path.join(container, "main");
+      yield* fs.makeDirectory(originDir, { recursive: true });
+      yield* runGit(originDir, ["init", "--bare", "-b", "main"]);
+      yield* initRepo(mainDir);
+      yield* runGit(mainDir, ["remote", "add", "origin", originDir]);
+      yield* runGit(mainDir, ["push", "-u", "origin", "main"]);
+      yield* fs.writeFileString(path.join(container, "t3.json"), '{"containerLayout":true}\n');
+
+      const wtDir = yield* runWorktreeNew({ branch: "feat/reopen", baseDir, cwd: mainDir });
+      yield* fs.writeFileString(path.join(wtDir, "feature.txt"), "v1\n");
+      yield* runGit(wtDir, ["add", "feature.txt"]);
+      yield* runGit(wtDir, ["commit", "-m", "v1"]);
+      yield* runGit(wtDir, ["push", "origin", "HEAD:feat/reopen"]);
+      yield* runGit(mainDir, ["branch", "-f", "feat/reopen", "wt/feat/reopen"]);
+
+      // Removing restores feat/reopen's upstream to origin/feat/reopen because it is ahead of main.
+      yield* runWorktreeRm({ target: "feat/reopen", baseDir, cwd: mainDir });
+      assert.equal(
+        yield* runGit(mainDir, ["config", "--get", "branch.feat/reopen.remote"]),
+        "origin",
+      );
+      assert.equal(
+        yield* runGit(mainDir, ["config", "--get", "branch.feat/reopen.merge"]),
+        "refs/heads/feat/reopen",
+      );
+
+      // Reopening re-links feat/reopen back to the local worktree branch so git pull works in main/.
+      const reopenedDir = yield* runWorktreeNew({ branch: "feat/reopen", baseDir, cwd: mainDir });
+      assert.equal(reopenedDir, wtDir);
+      assert.equal(yield* runGit(mainDir, ["config", "--get", "branch.feat/reopen.remote"]), ".");
+      assert.equal(
+        yield* runGit(mainDir, ["config", "--get", "branch.feat/reopen.merge"]),
+        "refs/heads/wt/feat/reopen",
+      );
+    }),
+  );
+
+  it.effect(
+    "removes a branch whose name matches a subdirectory and handles '.' from a worktree subdirectory",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* writeBaseSettings(true);
+        const container = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-wt-subdir-" }),
+        );
+        const mainDir = path.join(container, "main");
+        yield* initRepo(mainDir);
+        yield* fs.makeDirectory(path.join(mainDir, "docs"), { recursive: true });
+        yield* fs.writeFileString(path.join(mainDir, "docs", "guide.md"), "hi\n");
+        yield* runGit(mainDir, ["add", "docs/guide.md"]);
+        yield* runGit(mainDir, ["commit", "-m", "add docs"]);
+        yield* fs.writeFileString(path.join(container, "t3.json"), '{"containerLayout":true}\n');
+
+        const docsWt = yield* runWorktreeNew({ branch: "docs", baseDir, cwd: mainDir });
+        assert.isTrue(yield* fs.exists(docsWt));
+        const removedDocs = yield* runWorktreeRm({ target: "docs", baseDir, cwd: mainDir });
+        assert.equal(removedDocs.worktreeBranch, "wt/docs");
+        assert.isFalse(yield* fs.exists(docsWt));
+
+        const subWt = yield* runWorktreeNew({ branch: "feat/sub", baseDir, cwd: mainDir });
+        const removedDot = yield* runWorktreeRm({
+          target: ".",
+          baseDir,
+          cwd: path.join(subWt, "docs"),
+        });
+        assert.equal(removedDot.worktreeBranch, "wt/feat/sub");
+        assert.isFalse(yield* fs.exists(subWt));
+      }),
+  );
+
+  it.effect(
+    "rejects branch names colliding with the branch prefix or an existing ref namespace without leaving orphans",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* writeBaseSettings(true);
+        const container = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-wt-collision-" }),
+        );
+        const mainDir = path.join(container, "main");
+        yield* initRepo(mainDir);
+        yield* fs.writeFileString(path.join(container, "t3.json"), '{"containerLayout":true}\n');
+
+        const prefixErr = yield* runWorktreeNew({
+          branch: "wt",
+          baseDir,
+          cwd: mainDir,
+        }).pipe(Effect.flip);
+        assert.equal(prefixErr._tag, "WorktreeCliError");
+        assert.isFalse(yield* fs.exists(path.join(container, "worktrees", "wt-wt")));
+
+        yield* runGit(mainDir, ["branch", "feat/sub"]);
+        const nsErr = yield* runWorktreeNew({
+          branch: "feat",
+          baseDir,
+          cwd: mainDir,
+        }).pipe(Effect.flip);
+        assert.equal(nsErr._tag, "WorktreeCliError");
+        assert.isFalse(yield* fs.exists(path.join(container, "worktrees", "wt-feat")));
+      }),
+  );
 });

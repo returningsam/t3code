@@ -7,6 +7,7 @@ import {
   type ProjectConvertToContainerLayoutResult,
   type ProjectId,
   type ProjectUpdateContainerLayoutInput,
+  T3_PROJECT_FILE_NAME,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -15,6 +16,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Semaphore from "effect/Semaphore";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -31,6 +33,7 @@ import {
   legacyWtFileMigration,
   mergeContainerFile,
   normalizeContainerBranchPrefix,
+  parseWorktreeListPorcelain,
   readContainerLayoutState,
   updateContainerFile,
 } from "../vcs/containerLayout.ts";
@@ -103,35 +106,6 @@ const DISABLED_SETTINGS: ProjectContainerLayout = {
   unavailable: "worktree-workflow-off",
 };
 
-interface WorktreeEntry {
-  readonly path: string;
-  readonly prunable: boolean;
-  readonly bare: boolean;
-}
-
-const parseWorktreeEntries = (stdout: string): ReadonlyArray<WorktreeEntry> => {
-  const entries: Array<WorktreeEntry> = [];
-  for (const record of stdout.split("\0\0")) {
-    if (record.length === 0) continue;
-    let worktreePath: string | null = null;
-    let prunable = false;
-    let bare = false;
-    for (const field of record.split("\0")) {
-      if (field.startsWith("worktree ")) {
-        worktreePath = field.slice("worktree ".length);
-      } else if (field === "prunable" || field.startsWith("prunable ")) {
-        prunable = true;
-      } else if (field === "bare") {
-        bare = true;
-      }
-    }
-    if (worktreePath !== null) {
-      entries.push({ path: worktreePath, prunable, bare });
-    }
-  }
-  return entries;
-};
-
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -141,6 +115,15 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const containerLayoutEnabled = yield* ContainerLayoutEnabled;
+  const convertLock = Semaphore.makeUnsafe(1);
+
+  const isInsideOrEqual = (parent: string, candidate: string) => {
+    const relative = path.relative(parent, candidate);
+    return (
+      relative === "" ||
+      (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+    );
+  };
 
   const gitStdout = (operation: string, cwd: string, args: ReadonlyArray<string>) =>
     git.execute({ operation, cwd, args, allowNonZeroExit: true, timeoutMs: 5_000 }).pipe(
@@ -333,7 +316,7 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
-    if (nul.exitCode === 0) return parseWorktreeEntries(nul.stdout);
+    if (nul.exitCode === 0) return parseWorktreeListPorcelain(nul.stdout);
     const plain = yield* git
       .execute({
         operation: "ContainerLayoutSettings.convert.worktreeListPlain",
@@ -358,7 +341,7 @@ const make = Effect.gen(function* () {
         detail: "Could not list Git worktrees.",
       });
     }
-    return parseWorktreeEntries(plain.stdout.replaceAll("\n", "\0"));
+    return parseWorktreeListPorcelain(plain.stdout.replaceAll("\n", "\0"));
   });
 
   const read: ContainerLayoutSettings["Service"]["read"] = Effect.fn(
@@ -421,201 +404,295 @@ const make = Effect.gen(function* () {
   const convert: ContainerLayoutSettings["Service"]["convert"] = Effect.fn(
     "ContainerLayoutSettings.convert",
   )(function* (projectId) {
-    const refuse = (detail: string, cause?: unknown) =>
-      new ContainerLayoutError({
-        operation: "convert",
-        detail,
-        ...(cause === undefined ? {} : { cause }),
-      });
+    return yield* convertLock.withPermit(
+      Effect.gen(function* () {
+        const refuse = (detail: string, cause?: unknown) =>
+          new ContainerLayoutError({
+            operation: "convert",
+            detail,
+            ...(cause === undefined ? {} : { cause }),
+          });
 
-    if (!(yield* containerLayoutEnabled)) {
-      return yield* refuse(
-        "Worktree workflow tools are off. Turn on Settings > Labs > Worktree workflow tools first.",
-      );
-    }
-
-    const project = yield* getProjectRow("convert", projectId);
-    const root = path.resolve(project.workspaceRoot);
-    const blocker = yield* conversionBlocker(root);
-    if (blocker !== null) {
-      return yield* refuse(blocker);
-    }
-
-    const mainCheckout = path.join(root, CONTAINER_MAIN_FOLDER);
-    const worktreesDir = path.join(root, CONTAINER_WORKTREES_FOLDER);
-
-    const existingMainOwner = yield* projects
-      .findActiveByWorkspaceRoot(mainCheckout)
-      .pipe(Effect.mapError((cause) => refuse("Could not check existing projects.", cause)));
-    if (Option.isSome(existingMainOwner) && existingMainOwner.value.projectId !== projectId) {
-      return yield* refuse(
-        `Another project (${existingMainOwner.value.title}) already uses ${mainCheckout}.`,
-      );
-    }
-
-    const snapshot = yield* projections
-      .getShellSnapshot({ projectId })
-      .pipe(Effect.mapError((cause) => refuse("Could not inspect active project threads.", cause)));
-    const activeThread = [...snapshot.threads, ...snapshot.archivedThreads].find(
-      isActiveProjectThread,
-    );
-    if (activeThread !== undefined) {
-      return yield* refuse(
-        `Stop or wait for active work on thread "${activeThread.title}" before converting this repository.`,
-      );
-    }
-
-    const physicalRoot = yield* realPath(root);
-    const worktreeEntries = yield* listWorktrees(root);
-    const linkedEntries: Array<{ readonly path: string; readonly physicalPath: string }> = [];
-    for (const entry of worktreeEntries) {
-      if (entry.prunable || entry.bare) continue;
-      const entryPhysical = yield* realPath(entry.path);
-      if (entryPhysical === physicalRoot) continue;
-      linkedEntries.push({ path: entry.path, physicalPath: entryPhysical });
-    }
-
-    const checkClean = Effect.fn("ContainerLayoutSettings.convert.checkClean")(function* (
-      checkoutPath: string,
-      isMain: boolean,
-    ) {
-      const status = yield* git
-        .execute({
-          operation: "ContainerLayoutSettings.convert.status",
-          cwd: checkoutPath,
-          args: ["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"],
-          allowNonZeroExit: true,
-          timeoutMs: 30_000,
-        })
-        .pipe(
-          Effect.mapError((cause) =>
-            refuse(`Could not check Git status in ${checkoutPath}.`, cause),
-          ),
-        );
-      if (status.exitCode !== 0) {
-        return yield* refuse(`Could not check Git status in ${checkoutPath}.`);
-      }
-      if (status.stdout.length > 0) {
-        return yield* refuse(
-          isMain
-            ? "Commit, stash, or remove uncommitted changes in the main checkout before converting."
-            : `Commit, stash, or remove uncommitted changes in linked worktree ${checkoutPath} before converting.`,
-        );
-      }
-    });
-
-    yield* checkClean(root, true);
-    for (const linked of linkedEntries) {
-      yield* checkClean(linked.path, false);
-    }
-
-    const token = (yield* random.uuidV4().pipe(Effect.orDie)).slice(0, 8);
-    const tempDir = `${root}.t3-container-convert-${token}`;
-    if (yield* fileSystem.exists(tempDir).pipe(Effect.orElseSucceed(() => true))) {
-      return yield* refuse(`Temporary path ${tempDir} already exists.`);
-    }
-
-    yield* fileSystem
-      .rename(root, tempDir)
-      .pipe(
-        Effect.mapError((cause) =>
-          refuse(
-            "Could not move the repository folder. Close editors, terminals, or dev servers using it and retry.",
-            cause,
-          ),
-        ),
-      );
-
-    const rollbackFromTemp = fileSystem.rename(tempDir, root).pipe(Effect.ignore);
-
-    yield* fileSystem.makeDirectory(root).pipe(
-      Effect.tapError(() => rollbackFromTemp),
-      Effect.mapError((cause) => refuse(`Could not recreate ${root}.`, cause)),
-    );
-
-    yield* fileSystem.rename(tempDir, mainCheckout).pipe(
-      Effect.tapError(() =>
-        fileSystem.remove(root).pipe(Effect.ignore, Effect.andThen(rollbackFromTemp)),
-      ),
-      Effect.mapError((cause) => refuse(`Could not move repository into ${mainCheckout}.`, cause)),
-    );
-
-    yield* fileSystem.makeDirectory(worktreesDir, { recursive: true }).pipe(
-      Effect.tapError(() =>
-        fileSystem
-          .rename(mainCheckout, tempDir)
-          .pipe(
-            Effect.andThen(fileSystem.remove(root)),
-            Effect.andThen(fileSystem.rename(tempDir, root)),
-            Effect.ignore,
-          ),
-      ),
-      Effect.mapError((cause) => refuse(`Could not create ${worktreesDir}.`, cause)),
-    );
-
-    const repairedWorktrees: Array<string> = [];
-    if (linkedEntries.length > 0) {
-      const physicalMainCheckout = yield* realPath(mainCheckout);
-      const movedPaths = linkedEntries.map((entry) => {
-        const prefix = `${physicalRoot}${path.sep}`;
-        if (entry.physicalPath.startsWith(prefix)) {
-          return path.join(physicalMainCheckout, entry.physicalPath.slice(prefix.length));
+        if (!(yield* containerLayoutEnabled)) {
+          return yield* refuse(
+            "Worktree workflow tools are off. Turn on Settings > Labs > Worktree workflow tools first.",
+          );
         }
-        return entry.path;
-      });
-      const repair = yield* git
-        .execute({
-          operation: "ContainerLayoutSettings.convert.repair",
-          cwd: mainCheckout,
-          args: ["worktree", "repair", ...movedPaths],
-          allowNonZeroExit: true,
-          timeoutMs: 30_000,
-        })
-        .pipe(
-          Effect.mapError((cause) =>
-            refuse("Moved the repository, but failed to repair linked worktrees.", cause),
-          ),
+
+        const project = yield* getProjectRow("convert", projectId);
+        const root = path.resolve(project.workspaceRoot);
+        const blocker = yield* conversionBlocker(root);
+        if (blocker !== null) {
+          return yield* refuse(blocker);
+        }
+
+        const physicalRoot = yield* realPath(root);
+        const mainCheckout = path.join(root, CONTAINER_MAIN_FOLDER);
+        const worktreesDir = path.join(root, CONTAINER_WORKTREES_FOLDER);
+
+        const activeProjects = yield* projects
+          .list()
+          .pipe(Effect.mapError((cause) => refuse("Could not check existing projects.", cause)));
+        for (const other of activeProjects) {
+          if (other.projectId === projectId) continue;
+          const otherPhysical = yield* realPath(path.resolve(other.workspaceRoot));
+          if (isInsideOrEqual(physicalRoot, otherPhysical)) {
+            return yield* refuse(
+              `Another project (${other.title}) uses a folder inside ${root} (${other.workspaceRoot}). Remove or move it before converting.`,
+            );
+          }
+        }
+
+        const snapshot = yield* projections
+          .getShellSnapshot()
+          .pipe(
+            Effect.mapError((cause) => refuse("Could not inspect active project threads.", cause)),
+          );
+        const allThreads = [...snapshot.threads, ...snapshot.archivedThreads];
+        const activeThread = allThreads.find(
+          (thread) => thread.projectId === projectId && isActiveProjectThread(thread),
         );
-      if (repair.exitCode !== 0) {
-        return yield* refuse(
-          repair.stderr.trim() || "Moved the repository, but failed to repair linked worktrees.",
+        if (activeThread !== undefined) {
+          return yield* refuse(
+            `Stop or wait for active work on thread "${activeThread.title}" before converting this repository.`,
+          );
+        }
+        for (const thread of allThreads) {
+          if (thread.deletedAt !== null || thread.worktreePath === null) continue;
+          const threadWorktreePhysical = yield* realPath(path.resolve(thread.worktreePath));
+          if (isInsideOrEqual(physicalRoot, threadWorktreePhysical)) {
+            return yield* refuse(
+              `Thread "${thread.title}" uses a worktree inside ${root} (${thread.worktreePath}). Remove or move it before converting.`,
+            );
+          }
+        }
+
+        const worktreeEntries = yield* listWorktrees(root);
+        const linkedEntries: Array<{ readonly path: string; readonly physicalPath: string }> = [];
+        for (const entry of worktreeEntries) {
+          if (entry.prunable || entry.bare) continue;
+          const entryPhysical = yield* realPath(entry.path);
+          if (entryPhysical === physicalRoot) continue;
+          linkedEntries.push({ path: entry.path, physicalPath: entryPhysical });
+        }
+
+        if (linkedEntries.length > 0) {
+          const repairProbe = yield* git
+            .execute({
+              operation: "ContainerLayoutSettings.convert.probeRepair",
+              cwd: root,
+              args: ["worktree", "repair", "-h"],
+              allowNonZeroExit: true,
+              timeoutMs: 5_000,
+            })
+            .pipe(
+              Effect.mapError((cause) =>
+                refuse("Could not verify Git worktree repair support.", cause),
+              ),
+            );
+          const probeText = `${repairProbe.stdout}\n${repairProbe.stderr}`.toLowerCase();
+          if (
+            !probeText.includes("worktree repair") ||
+            probeText.includes("unknown subcommand") ||
+            probeText.includes("not a git command")
+          ) {
+            return yield* refuse(
+              "Git 2.29 or newer is required to convert a repository that has linked worktrees.",
+            );
+          }
+        }
+
+        const checkClean = Effect.fn("ContainerLayoutSettings.convert.checkClean")(function* (
+          checkoutPath: string,
+          isMain: boolean,
+        ) {
+          const status = yield* git
+            .execute({
+              operation: "ContainerLayoutSettings.convert.status",
+              cwd: checkoutPath,
+              args: [
+                "status",
+                "--porcelain",
+                "--untracked-files=normal",
+                "--ignore-submodules=none",
+              ],
+              allowNonZeroExit: true,
+              timeoutMs: 30_000,
+            })
+            .pipe(
+              Effect.mapError((cause) =>
+                refuse(`Could not check Git status in ${checkoutPath}.`, cause),
+              ),
+            );
+          if (status.exitCode !== 0) {
+            return yield* refuse(`Could not check Git status in ${checkoutPath}.`);
+          }
+          if (status.stdout.length > 0) {
+            return yield* refuse(
+              isMain
+                ? "Commit, stash, or remove uncommitted changes in the main checkout before converting."
+                : `Commit, stash, or remove uncommitted changes in linked worktree ${checkoutPath} before converting.`,
+            );
+          }
+        });
+
+        yield* checkClean(root, true);
+        for (const linked of linkedEntries) {
+          yield* checkClean(linked.path, false);
+        }
+
+        const token = (yield* random.uuidV4().pipe(Effect.orDie)).slice(0, 8);
+        const tempDir = `${root}.t3-container-convert-${token}`;
+        if (yield* fileSystem.exists(tempDir).pipe(Effect.orElseSucceed(() => true))) {
+          return yield* refuse(`Temporary path ${tempDir} already exists.`);
+        }
+
+        // Final re-check immediately before moving files on disk.
+        const finalBlocker = yield* conversionBlocker(root);
+        if (finalBlocker !== null) {
+          return yield* refuse(finalBlocker);
+        }
+
+        yield* fileSystem
+          .rename(root, tempDir)
+          .pipe(
+            Effect.mapError((cause) =>
+              refuse(
+                "Could not move the repository folder. Close editors, terminals, or dev servers using it and retry.",
+                cause,
+              ),
+            ),
+          );
+
+        let movedIntoMain = false;
+        let repairedLinked = false;
+        let wroteContainerFile = false;
+
+        const rollbackMove = Effect.fn("ContainerLayoutSettings.convert.rollback")(function* () {
+          if (wroteContainerFile) {
+            yield* fileSystem.remove(path.join(root, T3_PROJECT_FILE_NAME)).pipe(Effect.ignore);
+          }
+          yield* fileSystem.remove(worktreesDir, { recursive: true }).pipe(Effect.ignore);
+          if (movedIntoMain) {
+            yield* fileSystem.rename(mainCheckout, tempDir).pipe(Effect.ignore);
+          }
+          yield* fileSystem.remove(root, { recursive: true }).pipe(Effect.ignore);
+          yield* fileSystem.rename(tempDir, root).pipe(Effect.ignore);
+          if (repairedLinked && linkedEntries.length > 0) {
+            yield* git
+              .execute({
+                operation: "ContainerLayoutSettings.convert.rollbackRepair",
+                cwd: root,
+                args: ["worktree", "repair", ...linkedEntries.map((entry) => entry.path)],
+                allowNonZeroExit: true,
+                timeoutMs: 30_000,
+              })
+              .pipe(Effect.ignore);
+          }
+          const tempStillExists = yield* fileSystem
+            .exists(tempDir)
+            .pipe(Effect.orElseSucceed(() => false));
+          return !tempStillExists;
+        });
+
+        const failWithRollback = (detail: string, cause?: unknown) =>
+          rollbackMove().pipe(
+            Effect.flatMap((restored) =>
+              Effect.fail(
+                refuse(
+                  restored
+                    ? detail
+                    : `${detail} Automatic rollback did not complete; the repository may still be at ${tempDir}.`,
+                  cause,
+                ),
+              ),
+            ),
+          );
+
+        yield* fileSystem
+          .makeDirectory(root)
+          .pipe(Effect.catch((cause) => failWithRollback(`Could not recreate ${root}.`, cause)));
+
+        yield* fileSystem
+          .rename(tempDir, mainCheckout)
+          .pipe(
+            Effect.catch((cause) =>
+              failWithRollback(`Could not move repository into ${mainCheckout}.`, cause),
+            ),
+          );
+        movedIntoMain = true;
+
+        yield* fileSystem
+          .makeDirectory(worktreesDir, { recursive: true })
+          .pipe(
+            Effect.catch((cause) => failWithRollback(`Could not create ${worktreesDir}.`, cause)),
+          );
+
+        const repairedWorktrees: Array<string> = [];
+        if (linkedEntries.length > 0) {
+          const physicalMainCheckout = yield* realPath(mainCheckout);
+          const movedPaths = linkedEntries.map((entry) => {
+            const prefix = `${physicalRoot}${path.sep}`;
+            if (entry.physicalPath.startsWith(prefix)) {
+              return path.join(physicalMainCheckout, entry.physicalPath.slice(prefix.length));
+            }
+            return entry.path;
+          });
+          const repair = yield* git
+            .execute({
+              operation: "ContainerLayoutSettings.convert.repair",
+              cwd: mainCheckout,
+              args: ["worktree", "repair", ...movedPaths],
+              allowNonZeroExit: true,
+              timeoutMs: 30_000,
+            })
+            .pipe(
+              Effect.catch((cause) =>
+                failWithRollback("Failed to repair linked worktrees after moving.", cause),
+              ),
+            );
+          if (repair.exitCode !== 0) {
+            return yield* failWithRollback(
+              repair.stderr.trim() || "Failed to repair linked worktrees after moving.",
+            );
+          }
+          repairedLinked = true;
+          repairedWorktrees.push(...movedPaths);
+        }
+
+        const wrote = yield* updateContainerFile(fileSystem, path, root, (file) =>
+          mergeContainerFile(file.json, { containerLayout: true }),
+        ).pipe(
+          Effect.catch((cause) => failWithRollback("Could not write t3.json beside main/.", cause)),
         );
-      }
-      repairedWorktrees.push(...movedPaths);
-    }
+        wroteContainerFile = wrote;
 
-    yield* updateContainerFile(fileSystem, path, root, (file) =>
-      mergeContainerFile(file.json, { containerLayout: true }),
-    ).pipe(
-      Effect.mapError((cause) =>
-        refuse("Moved the repository, but could not write t3.json beside main/.", cause),
-      ),
+        const updateCommandId = CommandId.make(
+          `container-layout-convert:${yield* random.uuidV4().pipe(Effect.orDie)}`,
+        );
+        yield* projectService
+          .update({
+            commandId: updateCommandId,
+            projectId,
+            workspaceRoot: mainCheckout,
+            title: project.title,
+          })
+          .pipe(
+            Effect.catch((cause) =>
+              failWithRollback("Could not update the project path in T3 Code.", cause),
+            ),
+          );
+
+        const updated = yield* readState("convert", projectId);
+        return {
+          layout: yield* toProjectLayout(updated.workspaceRoot, updated.state),
+          container: root,
+          mainCheckout,
+          previousWorkspaceRoot: root,
+          repairedWorktrees,
+        };
+      }),
     );
-
-    const updateCommandId = CommandId.make(
-      `container-layout-convert:${yield* random.uuidV4().pipe(Effect.orDie)}`,
-    );
-    yield* projectService
-      .update({
-        commandId: updateCommandId,
-        projectId,
-        workspaceRoot: mainCheckout,
-        title: project.title,
-      })
-      .pipe(
-        Effect.mapError((cause) =>
-          refuse("Moved the repository, but could not update the project path in T3 Code.", cause),
-        ),
-      );
-
-    const updated = yield* readState("convert", projectId);
-    return {
-      layout: yield* toProjectLayout(updated.workspaceRoot, updated.state),
-      container: root,
-      mainCheckout,
-      previousWorkspaceRoot: root,
-      repairedWorktrees,
-    };
   });
 
   return ContainerLayoutSettings.of({ read, update, convert });

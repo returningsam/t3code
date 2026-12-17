@@ -427,6 +427,100 @@ describe("heavy queue core", () => {
       fixture.cleanup();
     }
   });
+
+  it.skipIf(!hasLockTool)(
+    "stops the child command before releasing the lock on abort in inherit mode",
+    async () => {
+      const fixture = makeTempFixture("t3-heavy-inherit-abort-");
+      try {
+        const pidFile = NodePath.join(fixture.root, "child.pid");
+        const controller = new AbortController();
+        const env = cleanEnv();
+
+        const jobPromise = runHeavyJob({
+          stateDir: fixture.stateDir,
+          lockPath: fixture.lockPath,
+          holderPath: fixture.holderPath,
+          platform: hostPlatform,
+          env,
+          cwd: fixture.root,
+          source: "t3-cli",
+          stdio: "inherit",
+          signal: controller.signal,
+          command: [
+            process.execPath,
+            "-e",
+            `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 10000);`,
+          ],
+        });
+
+        await expect
+          .poll(() => NodeFS.existsSync(pidFile), { timeout: 5_000, interval: 25 })
+          .toBe(true);
+        const childPid = Number(NodeFS.readFileSync(pidFile, "utf8").trim());
+        expect(childPid).toBeGreaterThan(0);
+
+        controller.abort();
+        const result = await jobPromise;
+        expect(result.exitCode).not.toBe(0);
+
+        // Child process must already be gone before the lock was released.
+        let childAlive = false;
+        try {
+          process.kill(childPid, 0);
+          childAlive = true;
+        } catch {
+          childAlive = false;
+        }
+        expect(childAlive).toBe(false);
+
+        const afterStatus = readHeavyQueueStatus({
+          stateDir: fixture.stateDir,
+          lockPath: fixture.lockPath,
+          holderPath: fixture.holderPath,
+          platform: hostPlatform,
+          env,
+        });
+        expect(afterStatus.locked).toBe(false);
+        expect(afterStatus.holder).toBeNull();
+        expect(afterStatus.waiters).toEqual([]);
+      } finally {
+        fixture.cleanup();
+      }
+    },
+  );
+
+  it.skipIf(!hasLockTool)(
+    "strips ELECTRON_RUN_AS_NODE and stays silent when holder file disappears mid-run",
+    async () => {
+      const fixture = makeTempFixture("t3-heavy-env-strip-");
+      try {
+        const result = await runHeavyJob({
+          stateDir: fixture.stateDir,
+          lockPath: fixture.lockPath,
+          holderPath: fixture.holderPath,
+          platform: hostPlatform,
+          env: cleanEnv({ ELECTRON_RUN_AS_NODE: "1" }),
+          cwd: fixture.root,
+          source: "t3-mcp",
+          command: [
+            process.execPath,
+            "-e",
+            `
+              const fs = require("node:fs");
+              try { fs.unlinkSync(${JSON.stringify(fixture.holderPath)}); } catch {}
+              process.stdout.write(process.env.ELECTRON_RUN_AS_NODE ?? "unset");
+            `,
+          ],
+        });
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toBe("unset");
+        expect(result.stderr).toBe("");
+      } finally {
+        fixture.cleanup();
+      }
+    },
+  );
 });
 
 describe("HeavyQueueService", () => {

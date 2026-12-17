@@ -1431,8 +1431,7 @@
       "count",
       "plural",
       {
-        "one": ["Ran ", ["count"], " heavy command"],
-        "other": ["Ran ", ["count"], " heavy commands"]
+        "other": ["已运行 ", ["count"], " 条重型命令"]
       }
     ]
   ],
@@ -1441,8 +1440,7 @@
       "count",
       "plural",
       {
-        "one": ["Tried to run ", ["count"], " heavy command"],
-        "other": ["Tried to run ", ["count"], " heavy commands"]
+        "other": ["已尝试运行 ", ["count"], " 条重型命令"]
       }
     ]
   ],
@@ -1451,8 +1449,7 @@
       "count",
       "plural",
       {
-        "one": ["Checked heavy queue status ", ["count"], " time"],
-        "other": ["Checked heavy queue status ", ["count"], " times"]
+        "other": ["已检查重型队列状态 ", ["count"], " 次"]
       }
     ]
   ],
@@ -1461,8 +1458,7 @@
       "count",
       "plural",
       {
-        "one": ["Tried to check heavy queue status ", ["count"], " time"],
-        "other": ["Tried to check heavy queue status ", ["count"], " times"]
+        "other": ["已尝试检查重型队列状态 ", ["count"], " 次"]
       }
     ]
   ],
@@ -4150,12 +4146,12 @@
       "status",
       "select",
       {
-        "completed": "Ran a heavy command",
-        "declined": "Declined to run a heavy command",
-        "failed": "Failed to run a heavy command",
-        "inProgress": "Running a heavy command",
-        "other": "Running a heavy command",
-        "stopped": "Stopped running a heavy command"
+        "completed": "已运行重型命令",
+        "declined": "已拒绝运行重型命令",
+        "failed": "运行重型命令失败",
+        "inProgress": "正在运行重型命令",
+        "other": "正在运行重型命令",
+        "stopped": "已停止运行重型命令"
       }
     ]
   ],
@@ -4164,12 +4160,12 @@
       "status",
       "select",
       {
-        "completed": "Checked heavy queue status",
-        "declined": "Declined to check heavy queue status",
-        "failed": "Failed to check heavy queue status",
-        "inProgress": "Checking heavy queue status",
-        "other": "Checking heavy queue status",
-        "stopped": "Stopped checking heavy queue status"
+        "completed": "已检查重型队列状态",
+        "declined": "已拒绝检查重型队列状态",
+        "failed": "检查重型队列状态失败",
+        "inProgress": "正在检查重型队列状态",
+        "other": "正在检查重型队列状态",
+        "stopped": "已停止检查重型队列状态"
       }
     ]
   ],
@@ -5355,8 +5351,8 @@
   "19b48fcc52328f1a": "中断 T3 会话",
   "c2df5bdda884d8bc": "将会话移交给 Git 工作树",
   "d27ed5407327d529": "获取会话工作树状态",
-  "bab1ed23b4d3cc76": "Run a heavy command",
-  "ba44c0a7e758bad0": "Check heavy queue status",
+  "bab1ed23b4d3cc76": "运行重型命令",
+  "ba44c0a7e758bad0": "检查重型队列状态",
   "fc504215ae399b8d": "获取预览浏览器状态",
   "daaf231245542f3e": "在预览浏览器中打开页面",
   "5776b3425f054285": "在预览浏览器中导航",
@@ -16239,26 +16235,25 @@
   "ea08337bcadd35b4": "未找到字体。",
   "4778e34c4b2d7ef1": "T3 CLI",
   "45773d75674b857e": "T3 MCP",
-  "88c9b60c5ca09981": "External",
+  "88c9b60c5ca09981": "外部",
   "afeac8d87ee5155d": [["title"], " · ", ["environmentLabel"]],
-  "2a3e38fb6f704b63": "Runs full test suites, typechecks, builds, and installs one at a time across sessions using the shared lock. Keep git push and other light commands outside the heavy queue so they do not wait behind long jobs.",
-  "3c2c19262f3ca117": "Could not load heavy queue status",
-  "65590391cb0c064a": "Checking queue status…",
+  "2a3e38fb6f704b63": "通过共享锁在多个会话之间依次运行完整测试套件、类型检查、构建和安装。请勿将 git push 及其他轻量命令放入重型队列，以免排在耗时任务后面。",
+  "3c2c19262f3ca117": "无法加载重型队列状态",
+  "65590391cb0c064a": "正在检查队列状态…",
   "0bd84d799e5b3900": ["PID ", ["pid"]],
-  "11fa54fea9d81885": ["Started ", ["time"]],
+  "11fa54fea9d81885": ["开始于 ", ["time"]],
   "b413485dc9897694": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " waiting job"],
-        "other": [["count"], " waiting jobs"]
+        "other": [["count"], " 个等待中的任务"]
       }
     ]
   ],
-  "b696afc0d6c55904": ["Queued ", ["time"]],
+  "b696afc0d6c55904": ["入队于 ", ["time"]],
   "58da41198bd97a8e": [
-    "Lock file:",
+    "锁文件：",
     " ",
     {
       "t": "code",
@@ -16269,8 +16264,8 @@
       }
     }
   ],
-  "647f470d338bf319": "Current holder",
-  "1a2708d1c89a120a": "Lock is held by another process.",
+  "647f470d338bf319": "当前持有者",
+  "1a2708d1c89a120a": "锁正由其他进程持有。",
   "7649181bd2173f19": "自动",
   "544ddd6425cac3af": [["provider"], "（不可用）"],
   "e99c801228d79ec2": "Implement 会进行更改、让智能体评审，然后创建 PR。在输入框中输入 /implement 或 $implement 即可开始。",
@@ -16924,7 +16919,7 @@
   "ce4b1c4e4173581a": "仓库布局",
   "0d2a1c0a0a70b2dd": "无法加载仓库布局",
   "9d9d9abca623792c": "无法保存仓库布局",
-  "a011285dffe69cb0": "Could not convert to container layout",
+  "a011285dffe69cb0": "无法转换为容器布局",
   "309f9fdf692bda7e": "请在此环境中开启工作树工作流工具以使用这些设置。",
   "747d79b3b558402a": "需要一个 Git 仓库。",
   "eeee20135c5b5a94": "需要主工作副本位于名为 main 的文件夹中。",
@@ -16938,23 +16933,22 @@
       "count",
       "plural",
       {
-        "one": ["Repaired ", ["count"], " linked worktree."],
-        "other": ["Repaired ", ["count"], " linked worktrees."]
+        "other": ["已修复 ", ["count"], " 个关联工作树。"]
       }
     ]
   ],
   "725e73b6bb8fca56": "新的工作树放在主工作副本旁边的 worktrees 文件夹中，其分支以下方的前缀开头。主工作副本会得到一个不带前缀的同名分支来跟踪它。",
   "ef8b20c1da601d9f": "从主工作副本旁边的 .wt 文件导入。",
   "02943398a1df39de": "使用容器布局",
-  "75db33dff11852e9": "Moves this checkout into a main folder, creates a sibling worktrees folder and t3.json, repairs linked worktrees, and updates the project path.",
+  "75db33dff11852e9": "将此检出目录移入 main 文件夹，创建同级的 worktrees 文件夹与 t3.json，修复关联工作树并更新项目路径。",
+  "369bf503dccda0f3": "此连接无法转换仓库布局。",
   "3bca9688718b5015": "工作树分支前缀",
   "ef40786b478fa6fb": "工作树分支以此开头，例如 wt/add-search。留空则使用 wt。",
   "05d164424920a101": "GitHub 项目看板",
   "129f63b919e1a00f": "此仓库 issue 所在的看板，格式为 owner/number，例如 octo-org/5。留空表示没有。",
   "1c6ec2910cd4fc23": "保存在主工作副本旁边的 t3.json 中，位于仓库之外。",
   "4264fb1ab56db651": [
-    "Moved repository to",
-    " ",
+    "已将仓库移动到 ",
     {
       "t": "code",
       "i": 1,
@@ -16963,11 +16957,10 @@
         "v": "v"
       }
     },
-    "."
+    "。"
   ],
   "d8cd0ae1a2919b11": [
-    "Claude Code's per-project folder (memory and sessions) is still keyed to the old path",
-    " ",
+    "Claude Code 的按项目文件夹（记忆和会话）仍与旧路径 ",
     {
       "t": "code",
       "i": 1,
@@ -16976,14 +16969,13 @@
         "v": "v"
       }
     },
-    ", so move it if you want to keep that history under the new path."
+    " 关联；如需在新路径下保留历史记录，请手动移动该文件夹。"
   ],
-  "d8bd2423afa95f11": "Convert…",
+  "d8bd2423afa95f11": "转换…",
   "8c6833052682e9bf": "此连接无法更改仓库设置。",
-  "ef9145f9d697a91d": "Convert to container layout?",
+  "ef9145f9d697a91d": "转换为容器布局？",
   "d7a9ade26276ed0c": [
-    "This moves",
-    " ",
+    "这会将 ",
     {
       "t": "code",
       "i": 1,
@@ -16992,9 +16984,7 @@
         "v": "v"
       }
     },
-    " ",
-    "into",
-    " ",
+    " 移入 ",
     {
       "t": "code",
       "i": 3,
@@ -17003,22 +16993,21 @@
         "v": "v"
       }
     },
-    ", creates sibling ",
+    "，创建同级 ",
     {
       "t": "code",
       "i": 5,
       "c": "worktrees/"
     },
-    " and",
-    " ",
+    " 和 ",
     {
       "t": "code",
       "i": 6,
       "c": "t3.json"
     },
-    ", repairs linked worktrees, and updates this project's path in T3 Code. Every worktree must be clean with no running threads, and you should close editors, terminals, and dev servers open on the old path first."
+    "，修复关联工作树，并更新 T3 Code 中的项目路径。所有工作树都必须干净且没有运行中的会话，并请先关闭在旧路径上打开的编辑器、终端和开发服务器。"
   ],
-  "3a87f8c40f3b8065": "Convert",
+  "3a87f8c40f3b8065": "转换",
   "7802c1a28d81ded4": "此环境上没有这个提供方。",
   "ac497701853768ee": [["provider"], " 已关闭。"],
   "200ff55eaf23c2f1": [["provider"], " 不可用。"],
@@ -20075,7 +20064,7 @@
   "625f25278bc683ba": "已选择的环境（不可用）",
   "e69e34d4f44d4136": "内置",
   "ebc22f728cf4c02e": "工作树工作流",
-  "d029c1220d820f56": "Role-based agent routing, built-in workflows including Coordinate, the container worktree layout, the shared heavy-job queue, PR outcomes on the Usage page, and the Implement and /herd-review actions. Off keeps the standard behavior.",
+  "d029c1220d820f56": "基于角色的智能体路由、包含 Coordinate 的内置工作流、容器工作树布局、共享重型任务队列、使用量页面上的 PR 结果以及 Implement 和 /herd-review 操作。关闭后保持标准行为。",
   "6f8581c081cc2162": "工作树工作流工具",
   "cddc988a3dec56bf": "使用基准分支所跟踪的远程分支的最新提交，即使名称不同。未跟踪远程分支时，使用 origin 上的同名分支。远程分支不存在时，使用本地分支。",
   "16c4d5f3c37666d0": "重置新工作树从远程开始为默认值",
@@ -20275,8 +20264,8 @@
   "e97e1a4700bd2124": "操作手册 技能 PR diff 评审 审查 review herd-review 评审者 分诊 指令",
   "36373905fc3b64bb": "Coordinate",
   "5cd57caba24fca61": "coordinate workflow pull requests batch concurrency fix rounds composer",
-  "8c94b1bae9a4fd5a": "Heavy queue",
-  "c1e825894abee582": "heavy jobs queue lock status wt heavy t3 run tests typecheck build",
+  "8c94b1bae9a4fd5a": "重型队列",
+  "c1e825894abee582": "重型队列 任务 锁 状态 heavy queue lock wt heavy t3 run tests typecheck build",
   "cac7d70a0cd22347": "隐藏 收起 运行中 监控中 会话 收件箱 侧边栏 分组",
   "743dda5e37bdd614": "测试版 文件夹 项目 树 经典 侧边栏",
   "43eeee8c6cc810b8": "测试版 简洁侧边栏 文件夹 行 多行 分支 PR 详情",
@@ -20342,8 +20331,8 @@
   "67470327cb21eb7f": "新工作树 从远程开始 origin 最新 已获取 分支 本地",
   "ceabe1a300ce8223": "容器布局",
   "b17567b6bdd21348": "主工作副本 worktrees 文件夹 分支 前缀 wt t3.json 项目看板 main checkout folder branch prefix project board",
-  "cfd8d819370f3f62": "Convert to container layout",
-  "df91f834b3987348": "migrate main worktrees folder container layout t3.json",
+  "cfd8d819370f3f62": "转换为容器布局",
+  "df91f834b3987348": "迁移 转换 main worktrees 文件夹 容器布局 t3.json",
   "00c6864b8b2efc98": "添加项目的起始目录",
   "c7b97f0636ba5228": "基础目录 文件夹 浏览器 路径 主目录",
   "3328b44c964ef58d": "ghq 克隆 目标 托管平台 所有者 仓库 根目录 布局",

@@ -1,4 +1,5 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
+import { derivePhysicalProjectKeyFromPath } from "@t3tools/client-runtime/state/project-grouping";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationReadScope,
@@ -6,14 +7,18 @@ import {
   type ProjectConvertToContainerLayoutResult,
   type ProjectUpdateContainerLayoutInput,
 } from "@t3tools/contracts";
+import { resolveWorkspaceFilePath } from "@t3tools/shared/path";
+import { Atom } from "effect/reactivity";
 import { part, plural, T, useGT, Var } from "gt-react";
 import { useRef, useState } from "react";
 
+import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import type { SidebarProjectGroupMember } from "../../sidebarProjectGrouping";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useUiStateStore } from "../../uiStateStore";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -32,6 +37,10 @@ import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
 
+const convertedContainerLayoutAtom = Atom.family((_key: string) =>
+  Atom.make<ProjectConvertToContainerLayoutResult | null>(null).pipe(Atom.keepAlive),
+);
+
 /**
  * The container layout settings in t3.json beside each checkout's main checkout. They are per
  * repository, so they show only when the settings scope is a project.
@@ -40,11 +49,12 @@ export function ProjectContainerLayoutSettings() {
   const { scope } = useSettingsScope();
   if (scope.kind !== "project" && scope.kind !== "checkout") return null;
   const checkouts = scope.members.filter((member) => !member.isScratch);
-  return checkouts.map((member) => (
+  return checkouts.map((member, index) => (
     <CheckoutContainerLayout
-      key={member.physicalProjectKey}
+      key={`${member.environmentId}:${member.id}`}
       member={member}
       showCheckout={checkouts.length > 1}
+      isFirst={index === 0}
     />
   ));
 }
@@ -52,12 +62,19 @@ export function ProjectContainerLayoutSettings() {
 function CheckoutContainerLayout({
   member,
   showCheckout,
+  isFirst,
 }: {
   member: SidebarProjectGroupMember;
   showCheckout: boolean;
+  isFirst: boolean;
 }) {
   const gt = useGT();
+  const { connectedEnvironments, search, selectScope } = useSettingsScope();
   const searchableSetting = useSearchableSetting();
+  const groupingOverrides = useClientSettings(
+    (settings) => settings.sidebarProjectGroupingOverrides,
+  );
+  const renameProjectOrderKey = useUiStateStore((state) => state.renameProjectOrderKey);
   const environmentId = member.environmentId;
   const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const canWrite = useAtomValue(
@@ -80,8 +97,9 @@ function CheckoutContainerLayout({
   const [saving, setSaving] = useState(false);
   const [converting, setConverting] = useState(false);
   const [confirmConvertOpen, setConfirmConvertOpen] = useState(false);
-  const [convertedResult, setConvertedResult] =
-    useState<ProjectConvertToContainerLayoutResult | null>(null);
+  const [convertedResult, setConvertedResult] = useAtom(
+    convertedContainerLayoutAtom(`${environmentId}:${member.id}`),
+  );
   // Remounts the inputs once a save settles, so they show what was saved, not what was typed.
   const [saves, setSaves] = useState(0);
   const prefixEdited = useRef(false);
@@ -90,7 +108,10 @@ function CheckoutContainerLayout({
 
   if (settings === null) {
     return query.error === null ? null : (
-      <SettingsSection id="project-container-layout" title={gt`Repository layout`}>
+      <SettingsSection
+        id={isFirst ? "project-container-layout" : undefined}
+        title={gt`Repository layout`}
+      >
         <SettingsRow
           title={gt`Could not load the repository layout`}
           description={query.error}
@@ -131,10 +152,32 @@ function CheckoutContainerLayout({
         title: gt`Could not convert to container layout`,
         ...(error instanceof Error ? { description: error.message } : {}),
       });
+      query.refresh();
       return;
     }
     setConfirmConvertOpen(false);
     setConvertedResult(result.value);
+    const previousKey = member.physicalProjectKey;
+    const nextKey = derivePhysicalProjectKeyFromPath(environmentId, result.value.mainCheckout);
+    if (nextKey !== previousKey) {
+      renameProjectOrderKey(previousKey, nextKey);
+      const groupingOverride = groupingOverrides[previousKey];
+      if (groupingOverride !== undefined) {
+        const otherOverrides = Object.fromEntries(
+          Object.entries(groupingOverrides).filter(([key]) => key !== previousKey),
+        );
+        void updateClientSettings({
+          sidebarProjectGroupingOverrides: { ...otherOverrides, [nextKey]: groupingOverride },
+        });
+      }
+      if (search.checkout === previousKey || search.project === previousKey) {
+        selectScope({
+          ...search,
+          ...(search.checkout === previousKey ? { checkout: nextKey } : {}),
+          ...(search.project === previousKey ? { project: nextKey } : {}),
+        });
+      }
+    }
     query.refresh();
   };
 
@@ -151,11 +194,20 @@ function CheckoutContainerLayout({
     "symlink-file": gt`t3.json beside the main checkout is a symbolic link, so these settings can't be saved.`,
   };
 
-  const showConvertRow = settings.unavailable === "no-main-folder" && settings.convertible;
-  const targetMainPath = `${member.workspaceRoot}/main`;
+  const supportsConvert =
+    connectedEnvironments.find((candidate) => candidate.environmentId === environmentId)
+      ?.serverConfig?.environment.capabilities.containerLayoutConvert === true;
+  const showConvertRow =
+    supportsConvert && settings.unavailable === "no-main-folder" && settings.convertible;
+  const targetMainPath = resolveWorkspaceFilePath("main", member.workspaceRoot);
+  const containerLayoutRow = searchableSetting("container-layout");
+  const convertContainerLayoutRow = searchableSetting("convert-container-layout");
 
   return (
-    <SettingsSection id="project-container-layout" title={gt`Repository layout`}>
+    <SettingsSection
+      id={isFirst ? "project-container-layout" : undefined}
+      title={gt`Repository layout`}
+    >
       <p className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
         <T>Saved in t3.json beside the main checkout, outside the repository.</T>
         {showCheckout ? (
@@ -198,7 +250,7 @@ function CheckoutContainerLayout({
         </div>
       ) : null}
       <SettingsRow
-        {...searchableSetting("container-layout")}
+        {...(isFirst ? containerLayoutRow : { title: containerLayoutRow.title })}
         description={gt`New worktrees go in a worktrees folder beside the main checkout, on branches that start with the prefix below. The main checkout gets the same branch without the prefix, tracking it.`}
         status={
           settings.unavailable !== null
@@ -218,8 +270,11 @@ function CheckoutContainerLayout({
       />
       {showConvertRow ? (
         <SettingsRow
-          {...searchableSetting("convert-container-layout")}
+          {...(isFirst ? convertContainerLayoutRow : { title: convertContainerLayoutRow.title })}
           description={gt`Moves this checkout into a main folder, creates a sibling worktrees folder and t3.json, repairs linked worktrees, and updates the project path.`}
+          status={
+            !canConvert ? gt`This connection cannot convert the repository layout.` : undefined
+          }
           control={
             <Button
               size="xs"

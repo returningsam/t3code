@@ -1510,8 +1510,7 @@
       "count",
       "plural",
       {
-        "one": ["Ran ", ["count"], " heavy command"],
-        "other": ["Ran ", ["count"], " heavy commands"]
+        "other": ["重いコマンドを ", ["count"], " 件実行しました"]
       }
     ]
   ],
@@ -1520,8 +1519,7 @@
       "count",
       "plural",
       {
-        "one": ["Tried to run ", ["count"], " heavy command"],
-        "other": ["Tried to run ", ["count"], " heavy commands"]
+        "other": ["重いコマンドを ", ["count"], " 件実行しようとしました"]
       }
     ]
   ],
@@ -1530,8 +1528,7 @@
       "count",
       "plural",
       {
-        "one": ["Checked heavy queue status ", ["count"], " time"],
-        "other": ["Checked heavy queue status ", ["count"], " times"]
+        "other": ["重いキューの状態を ", ["count"], " 回確認しました"]
       }
     ]
   ],
@@ -1540,8 +1537,7 @@
       "count",
       "plural",
       {
-        "one": ["Tried to check heavy queue status ", ["count"], " time"],
-        "other": ["Tried to check heavy queue status ", ["count"], " times"]
+        "other": ["重いキューの状態を ", ["count"], " 回確認しようとしました"]
       }
     ]
   ],
@@ -4381,12 +4377,12 @@
       "status",
       "select",
       {
-        "completed": "Ran a heavy command",
-        "declined": "Declined to run a heavy command",
-        "failed": "Failed to run a heavy command",
-        "inProgress": "Running a heavy command",
-        "other": "Running a heavy command",
-        "stopped": "Stopped running a heavy command"
+        "completed": "重いコマンドを実行しました",
+        "declined": "重いコマンドの実行は拒否されました",
+        "failed": "重いコマンドを実行できませんでした",
+        "inProgress": "重いコマンドを実行しています",
+        "other": "重いコマンドを実行しています",
+        "stopped": "重いコマンドの実行を中止しました"
       }
     ]
   ],
@@ -4395,12 +4391,12 @@
       "status",
       "select",
       {
-        "completed": "Checked heavy queue status",
-        "declined": "Declined to check heavy queue status",
-        "failed": "Failed to check heavy queue status",
-        "inProgress": "Checking heavy queue status",
-        "other": "Checking heavy queue status",
-        "stopped": "Stopped checking heavy queue status"
+        "completed": "重いキューの状態を確認しました",
+        "declined": "重いキューの状態確認は拒否されました",
+        "failed": "重いキューの状態を確認できませんでした",
+        "inProgress": "重いキューの状態を確認しています",
+        "other": "重いキューの状態を確認しています",
+        "stopped": "重いキューの状態確認を中止しました"
       }
     ]
   ],
@@ -5590,8 +5586,8 @@
   "19b48fcc52328f1a": "T3 スレッドを中断",
   "c2df5bdda884d8bc": "スレッドを Git ワークツリーに引き継ぐ",
   "d27ed5407327d529": "スレッドのワークツリーの状態を取得",
-  "bab1ed23b4d3cc76": "Run a heavy command",
-  "ba44c0a7e758bad0": "Check heavy queue status",
+  "bab1ed23b4d3cc76": "重いコマンドを実行",
+  "ba44c0a7e758bad0": "重いキューの状態を確認",
   "fc504215ae399b8d": "プレビューブラウザーの状態を取得",
   "daaf231245542f3e": "プレビューブラウザーでページを開く",
   "5776b3425f054285": "プレビューブラウザーでページを移動",
@@ -16639,26 +16635,25 @@
   "ea08337bcadd35b4": "フォントが見つかりません。",
   "4778e34c4b2d7ef1": "T3 CLI",
   "45773d75674b857e": "T3 MCP",
-  "88c9b60c5ca09981": "External",
+  "88c9b60c5ca09981": "外部",
   "afeac8d87ee5155d": [["title"], " · ", ["environmentLabel"]],
-  "2a3e38fb6f704b63": "Runs full test suites, typechecks, builds, and installs one at a time across sessions using the shared lock. Keep git push and other light commands outside the heavy queue so they do not wait behind long jobs.",
-  "3c2c19262f3ca117": "Could not load heavy queue status",
-  "65590391cb0c064a": "Checking queue status…",
+  "2a3e38fb6f704b63": "共有ロックを使って、セッション間で完全なテストスイート、型チェック、ビルド、インストールを 1 つずつ実行します。長いジョブの後ろで待たないよう、git push やその他の軽いコマンドは重いキューに入れずに実行してください。",
+  "3c2c19262f3ca117": "重いキューの状態を読み込めませんでした",
+  "65590391cb0c064a": "キューの状態を確認しています…",
   "0bd84d799e5b3900": ["PID ", ["pid"]],
-  "11fa54fea9d81885": ["Started ", ["time"]],
+  "11fa54fea9d81885": ["開始 ", ["time"]],
   "b413485dc9897694": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " waiting job"],
-        "other": [["count"], " waiting jobs"]
+        "other": ["待機中のジョブ ", ["count"], " 件"]
       }
     ]
   ],
-  "b696afc0d6c55904": ["Queued ", ["time"]],
+  "b696afc0d6c55904": ["待機開始 ", ["time"]],
   "58da41198bd97a8e": [
-    "Lock file:",
+    "ロックファイル:",
     " ",
     {
       "t": "code",
@@ -16669,8 +16664,8 @@
       }
     }
   ],
-  "647f470d338bf319": "Current holder",
-  "1a2708d1c89a120a": "Lock is held by another process.",
+  "647f470d338bf319": "現在の保持者",
+  "1a2708d1c89a120a": "別のプロセスがロックを保持しています。",
   "7649181bd2173f19": "自動",
   "544ddd6425cac3af": [["provider"], " (利用不可)"],
   "e99c801228d79ec2": "Implement は変更を加え、エージェントにレビューさせ、プルリクエストを作成します。入力欄で /implement または $implement と入力して開始します。",
@@ -17337,7 +17332,7 @@
   "ce4b1c4e4173581a": "リポジトリのレイアウト",
   "0d2a1c0a0a70b2dd": "リポジトリのレイアウトを読み込めませんでした",
   "9d9d9abca623792c": "リポジトリのレイアウトを保存できませんでした",
-  "a011285dffe69cb0": "Could not convert to container layout",
+  "a011285dffe69cb0": "コンテナーレイアウトに変換できませんでした",
   "309f9fdf692bda7e": "これらの設定を使うには、この環境でワークツリーワークフローツールをオンにしてください。",
   "747d79b3b558402a": "Git リポジトリが必要です。",
   "eeee20135c5b5a94": "メインのチェックアウトが main という名前のフォルダーにある必要があります。",
@@ -17351,23 +17346,22 @@
       "count",
       "plural",
       {
-        "one": ["Repaired ", ["count"], " linked worktree."],
-        "other": ["Repaired ", ["count"], " linked worktrees."]
+        "other": ["リンクされたワークツリーを ", ["count"], " 件修復しました。"]
       }
     ]
   ],
   "725e73b6bb8fca56": "新しいワークツリーはメインのチェックアウトの隣の worktrees フォルダーに置かれ、下のプレフィックスで始まるブランチを使います。メインのチェックアウトには、プレフィックスのない同名のブランチが作られ、そのブランチを追跡します。",
   "ef8b20c1da601d9f": "メインのチェックアウトの隣にある .wt ファイルから取り込みました。",
   "02943398a1df39de": "コンテナーレイアウトを使用",
-  "75db33dff11852e9": "Moves this checkout into a main folder, creates a sibling worktrees folder and t3.json, repairs linked worktrees, and updates the project path.",
+  "75db33dff11852e9": "このチェックアウトを main フォルダーへ移動し、兄弟フォルダー worktrees と t3.json を作成して、リンクされたワークツリーを修復し、プロジェクトパスを更新します。",
+  "369bf503dccda0f3": "この接続ではリポジトリのレイアウトを変換できません。",
   "3bca9688718b5015": "ワークツリーのブランチのプレフィックス",
   "ef40786b478fa6fb": "ワークツリーのブランチはこれで始まります（例: wt/add-search）。空欄にすると wt になります。",
   "05d164424920a101": "GitHub のプロジェクトボード",
   "129f63b919e1a00f": "このリポジトリの Issue 用のボードです。owner/number の形式で指定します（例: octo-org/5）。空欄にするとなしになります。",
   "1c6ec2910cd4fc23": "メイン チェックアウトの横にある t3.json に保存され、リポジトリの外に置かれます。",
   "4264fb1ab56db651": [
-    "Moved repository to",
-    " ",
+    "リポジトリを ",
     {
       "t": "code",
       "i": 1,
@@ -17376,11 +17370,10 @@
         "v": "v"
       }
     },
-    "."
+    " に移動しました。"
   ],
   "d8cd0ae1a2919b11": [
-    "Claude Code's per-project folder (memory and sessions) is still keyed to the old path",
-    " ",
+    "Claude Code のプロジェクトごとのフォルダー（メモリとセッション）は引き続き旧パス ",
     {
       "t": "code",
       "i": 1,
@@ -17389,14 +17382,12 @@
         "v": "v"
       }
     },
-    ", so move it if you want to keep that history under the new path."
+    " に紐づいています。新しいパスで履歴を引き継ぎたい場合は移動してください。"
   ],
-  "d8bd2423afa95f11": "Convert…",
+  "d8bd2423afa95f11": "変換…",
   "8c6833052682e9bf": "この接続ではリポジトリの設定を変更できません。",
-  "ef9145f9d697a91d": "Convert to container layout?",
+  "ef9145f9d697a91d": "コンテナーレイアウトに変換しますか？",
   "d7a9ade26276ed0c": [
-    "This moves",
-    " ",
     {
       "t": "code",
       "i": 1,
@@ -17405,9 +17396,7 @@
         "v": "v"
       }
     },
-    " ",
-    "into",
-    " ",
+    " を ",
     {
       "t": "code",
       "i": 3,
@@ -17416,22 +17405,21 @@
         "v": "v"
       }
     },
-    ", creates sibling ",
+    " に移動し、同じ階層に ",
     {
       "t": "code",
       "i": 5,
       "c": "worktrees/"
     },
-    " and",
-    " ",
+    " と ",
     {
       "t": "code",
       "i": 6,
       "c": "t3.json"
     },
-    ", repairs linked worktrees, and updates this project's path in T3 Code. Every worktree must be clean with no running threads, and you should close editors, terminals, and dev servers open on the old path first."
+    " を作成して、リンクされたワークツリーを修復し、T3 Code 上のプロジェクトパスを更新します。すべてのワークツリーがクリーンで実行中のスレッドがない状態にし、旧パスを開いているエディター、ターミナル、開発サーバーは先に閉じてください。"
   ],
-  "3a87f8c40f3b8065": "Convert",
+  "3a87f8c40f3b8065": "変換",
   "7802c1a28d81ded4": "このプロバイダーはこの環境では利用できません。",
   "ac497701853768ee": [["provider"], " はオフになっています。"],
   "200ff55eaf23c2f1": [["provider"], " は利用できません。"],
@@ -20560,7 +20548,7 @@
   "625f25278bc683ba": "選択した環境 (利用不可)",
   "e69e34d4f44d4136": "組み込み",
   "ebc22f728cf4c02e": "ワークツリーワークフロー",
-  "d029c1220d820f56": "Role-based agent routing, built-in workflows including Coordinate, the container worktree layout, the shared heavy-job queue, PR outcomes on the Usage page, and the Implement and /herd-review actions. Off keeps the standard behavior.",
+  "d029c1220d820f56": "ロールベースのエージェントルーティング、Coordinate を含む組み込みワークフロー、コンテナーワークツリーレイアウト、共有の重いジョブキュー、使用量ページの PR 結果、および Implement と /herd-review アクション。オフでは標準動作になります。",
   "6f8581c081cc2162": "ワークツリーワークフローツール",
   "cddc988a3dec56bf": "ベースブランチが追跡しているリモートブランチの最新コミットを使用します (名前が異なる場合も含む)。それ以外の場合は origin 上の同名ブランチを使用します。そのリモートブランチがない場合はローカルブランチを使用します。",
   "16c4d5f3c37666d0": "「新しいワークツリーをリモートから開始」をデフォルトにリセット",
@@ -20772,8 +20760,8 @@
   "e97e1a4700bd2124": "プレイブック スキル プルリクエスト 差分 diff レビュー herd-review レビュアー トリアージ 指示 review",
   "36373905fc3b64bb": "Coordinate",
   "5cd57caba24fca61": "coordinate workflow pull requests batch concurrency fix rounds composer",
-  "8c94b1bae9a4fd5a": "Heavy queue",
-  "c1e825894abee582": "heavy jobs queue lock status wt heavy t3 run tests typecheck build",
+  "8c94b1bae9a4fd5a": "重いキュー",
+  "c1e825894abee582": "重いキュー ジョブ ロック 状態 heavy queue lock wt heavy t3 run tests typecheck build",
   "cac7d70a0cd22347": "非表示 折りたたみ 実行中 監視中 スレッド 受信トレイ サイドバー 棚 作業中 working",
   "743dda5e37bdd614": "ベータ フォルダー プロジェクト ツリー クラシック サイドバー beta folders",
   "43eeee8c6cc810b8": "ベータ シンプルなサイドバー フォルダー 行 複数行 ブランチ プルリクエスト 詳細 beta boring sidebar",
@@ -20839,8 +20827,8 @@
   "67470327cb21eb7f": "新しいワークツリー 開始 リモート origin 最新 フェッチ済み ブランチ ローカル worktree remote",
   "ceabe1a300ce8223": "コンテナーレイアウト",
   "b17567b6bdd21348": "メイン チェックアウト worktrees フォルダー ブランチ プレフィックス wt t3.json プロジェクト ボード main checkout folder branch prefix project board",
-  "cfd8d819370f3f62": "Convert to container layout",
-  "df91f834b3987348": "migrate main worktrees folder container layout t3.json",
+  "cfd8d819370f3f62": "コンテナーレイアウトに変換",
+  "df91f834b3987348": "移行 変換 main worktrees フォルダー コンテナーレイアウト t3.json",
   "00c6864b8b2efc98": "プロジェクト追加の開始場所",
   "c7b97f0636ba5228": "ベースディレクトリ フォルダー ブラウザー パス ホーム base directory",
   "3328b44c964ef58d": "ghq クローン 保存先 ホスト オーナー リポジトリ ルート レイアウト clone",

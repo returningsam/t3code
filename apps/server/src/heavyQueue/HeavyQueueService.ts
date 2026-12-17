@@ -74,10 +74,7 @@ const make = Effect.fn("HeavyQueueService.make")(function* (options?: HeavyQueue
       catch: (cause) =>
         new HeavyQueueError({
           operation: "status",
-          detail:
-            cause instanceof Error && cause.message.length > 0
-              ? cause.message
-              : "Failed to read heavy queue status.",
+          detail: "Failed to read heavy queue status.",
           cause,
         }),
     });
@@ -120,10 +117,7 @@ const make = Effect.fn("HeavyQueueService.make")(function* (options?: HeavyQueue
       catch: (cause) =>
         new HeavyQueueError({
           operation: "run",
-          detail:
-            cause instanceof Error && cause.message.length > 0
-              ? cause.message
-              : "Failed to run command in heavy queue.",
+          detail: "Failed to run command in heavy queue.",
           cause,
         }),
     });

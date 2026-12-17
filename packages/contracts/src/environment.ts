@@ -222,6 +222,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   playbooks: Schema.optionalKey(Schema.Boolean),
   /** Server answers workflows.start. */
   workflowsStart: Schema.optionalKey(Schema.Boolean),
+  /** Server answers workspace.heavyQueueStatus. */
+  heavyQueue: Schema.optionalKey(Schema.Boolean),
+  /** Server answers workspace.convertToContainerLayout. */
+  containerLayoutConvert: Schema.optionalKey(Schema.Boolean),
   /** Server accepts `{ type: "once" }` scheduled tasks; older servers reject them on save. */
   oneTimeSchedules: Schema.optionalKey(Schema.Boolean),
   /** Server honors `freshContext` on sends; older servers ignore it and keep the old context. */

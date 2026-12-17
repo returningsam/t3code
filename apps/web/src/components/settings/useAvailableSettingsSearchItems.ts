@@ -81,6 +81,20 @@ export function useAvailableSettingsSearchItems() {
         environment.connection.phase === "connected" &&
         coordinateSettingsAvailable(environment.serverConfig),
     ) === true;
+  const hasHeavyQueueEnvironment =
+    environments.some(
+      (environment) =>
+        environment.connection.phase === "connected" &&
+        environment.serverConfig?.environment.capabilities.heavyQueue === true &&
+        environment.serverConfig.settings.worktreeWorkflowEnabled === true,
+    ) === true;
+  const hasContainerLayoutConvertEnvironment =
+    environments.some(
+      (environment) =>
+        environment.connection.phase === "connected" &&
+        environment.serverConfig?.environment.capabilities.containerLayoutConvert === true &&
+        environment.serverConfig.settings.worktreeWorkflowEnabled === true,
+    ) === true;
   const hasTextGeneratorsEnvironment =
     environments.some(
       (environment) =>
@@ -128,6 +142,8 @@ export function useAvailableSettingsSearchItems() {
     hasMcpGatewayEnvironment,
     hasPlaybooksEnvironment,
     hasCoordinateEnvironment,
+    hasHeavyQueueEnvironment,
+    hasContainerLayoutConvertEnvironment,
     hasWorktreeWorkflowEnvironment,
   });
 }

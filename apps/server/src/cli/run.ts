@@ -165,9 +165,10 @@ export const executeRunCommand = Effect.fn("cli.run.execute")(function* (
     Option.fromNullishOr(options.baseDir),
   );
   const platform = yield* HostProcess.Platform;
-  const result = yield* Effect.tryPromise({
-    try: (signal) =>
-      runHeavyJob({
+  const result = yield* Effect.callback<Awaited<ReturnType<typeof runHeavyJob>>, RunCliError>(
+    (resume) => {
+      const controller = new AbortController();
+      const jobPromise = runHeavyJob({
         stateDir: paths.stateDir,
         lockPath: options.lockPath,
         holderPath: options.holderPath,
@@ -178,21 +179,40 @@ export const executeRunCommand = Effect.fn("cli.run.execute")(function* (
         source: "t3-cli",
         foreground: options.fg,
         stdio: options.stdio ?? "inherit",
-        signal,
+        signal: controller.signal,
         onWaiting: ({ lockPath, holder }) => {
           const holderText = holder !== null ? holder.who : "another heavy job";
           process.stderr.write(`t3 run: waiting for ${lockPath}, held by ${holderText}\n`);
         },
-      }),
-    catch: (cause) =>
-      new RunCliError({
-        detail:
-          cause instanceof Error && cause.message.length > 0
-            ? cause.message
-            : "Failed to run command in heavy queue.",
-        cause,
-      }),
-  });
+      });
+      void jobPromise.then(
+        (value) => resume(Effect.succeed(value)),
+        (cause) =>
+          resume(
+            Effect.fail(
+              new RunCliError({
+                detail:
+                  cause instanceof Error && cause.message.length > 0
+                    ? cause.message
+                    : "Failed to run command in heavy queue.",
+                cause,
+              }),
+            ),
+          ),
+      );
+      // Wait for child shutdown and temp/holder cleanup before NodeRuntime.runMain exits.
+      return Effect.sync(() => {
+        controller.abort();
+      }).pipe(
+        Effect.andThen(
+          Effect.promise(() => jobPromise.catch(() => undefined)).pipe(
+            Effect.timeoutOption("5 seconds"),
+          ),
+        ),
+        Effect.asVoid,
+      );
+    },
+  );
 
   return { exitCode: result.exitCode, result } as const;
 });
