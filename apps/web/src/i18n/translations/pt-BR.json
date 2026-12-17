@@ -18266,22 +18266,10 @@
     },
     "."
   ],
-  "d8cd0ae1a2919b11": [
-    "A pasta por projeto do Claude Code (memória e sessões) continua associada ao caminho antigo ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    ", portanto mova-a se quiser manter esse histórico no novo caminho."
-  ],
   "d8bd2423afa95f11": "Converter…",
   "8c6833052682e9bf": "Esta conexão não pode alterar as configurações do repositório.",
   "ef9145f9d697a91d": "Converter para o layout de contêiner?",
-  "d7a9ade26276ed0c": [
+  "bf0ff9aece0600c7": [
     "Isso move ",
     {
       "t": "code",
@@ -18312,7 +18300,7 @@
       "i": 6,
       "c": "t3.json"
     },
-    ", repara os worktrees vinculados e atualiza o caminho deste projeto no T3 Code. Todos os worktrees precisam estar limpos e sem threads em execução, e você deve fechar antes editores, terminais e servidores de desenvolvimento abertos no caminho antigo."
+    " e repara os worktrees vinculados. O projeto continua nesta pasta, então os worktrees ficam dentro dela. Todos os worktrees precisam estar limpos e sem threads em execução, e você deve fechar antes editores, terminais e servidores de desenvolvimento abertos no caminho antigo."
   ],
   "3a87f8c40f3b8065": "Converter",
   "7802c1a28d81ded4": "Este provedor não está disponível neste ambiente.",

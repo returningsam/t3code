@@ -3524,13 +3524,33 @@ export const make = Effect.gen(function* () {
     return worktree;
   });
 
+  // In the container layout the PR's branch name is `<name>`, but the worktree has
+  // `<prefix>/<name>` checked out and main/'s `<name>` only tracks it.
+  const resolveHeadCheckout = Effect.fn("GitManager.resolveHeadCheckout")(function* (
+    cwd: string,
+    headBranch: string,
+  ) {
+    const exact = yield* worktreeOfBranch(cwd, headBranch).pipe(Effect.result);
+    if (exact._tag === "Success") return { cwd: exact.success, headBranch };
+    const layout = yield* gitCore.containerLayout(cwd);
+    if (layout !== null) {
+      for (const prefix of worktreeBranchPrefixes(layout)) {
+        if (headBranch.startsWith(`${prefix}/`)) continue;
+        const prefixed = `${prefix}/${headBranch}`;
+        const worktree = yield* worktreeOfBranch(cwd, prefixed).pipe(Effect.option);
+        if (Option.isSome(worktree)) return { cwd: worktree.value, headBranch: prefixed };
+      }
+    }
+    return yield* exact.failure;
+  });
+
   const createPullRequest: GitManager["Service"]["createPullRequest"] = Effect.fn(
     "GitManager.createPullRequest",
   )(function* (request) {
     const input =
       request.headBranch === undefined
         ? request
-        : { ...request, cwd: yield* worktreeOfBranch(request.cwd, request.headBranch) };
+        : { ...request, ...(yield* resolveHeadCheckout(request.cwd, request.headBranch)) };
     const opening =
       input.private === true ? openPrivatePullRequest(input) : pushAndOpenPullRequest(input);
     const opened = yield* input.pushHooks === undefined

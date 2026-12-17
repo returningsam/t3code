@@ -19676,22 +19676,10 @@
     },
     "."
   ],
-  "d8cd0ae1a2919b11": [
-    "Folder projektu Claude Code (pamięć i sesje) jest nadal przypisany do starej ścieżki ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    ", więc przenieś go, jeśli chcesz zachować tę historię pod nową ścieżką."
-  ],
   "d8bd2423afa95f11": "Konwertuj…",
   "8c6833052682e9bf": "To połączenie nie może zmieniać ustawień repozytorium.",
   "ef9145f9d697a91d": "Przekonwertować na układ kontenera?",
-  "d7a9ade26276ed0c": [
+  "bf0ff9aece0600c7": [
     "Przenosi ",
     {
       "t": "code",
@@ -19722,7 +19710,7 @@
       "i": 6,
       "c": "t3.json"
     },
-    ", naprawia powiązane worktree i aktualizuje ścieżkę tego projektu w T3 Code. Każde worktree musi być czyste i bez działających wątków; najpierw zamknij edytory, terminale i serwery deweloperskie otwarte pod starą ścieżką."
+    " i naprawia powiązane worktree. Projekt zostaje w tym folderze, więc jego worktree są w nim. Każde worktree musi być czyste i bez działających wątków; najpierw zamknij edytory, terminale i serwery deweloperskie otwarte pod starą ścieżką."
   ],
   "3a87f8c40f3b8065": "Konwertuj",
   "7802c1a28d81ded4": "Ten dostawca nie jest dostępny w tym środowisku.",

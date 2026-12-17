@@ -9,7 +9,8 @@ import * as Runtime from "effect/Runtime";
 
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { runWorktreeNew, runWorktreeRm } from "./worktree.ts";
+import { findSquashMergedPullRequest } from "../vcs/mergedWorktrees.ts";
+import { runWorktreeNew, runWorktreeRm, runWorktreeTrack } from "./worktree.ts";
 
 const layerTest = Layer.mergeAll(
   NodeServices.layer,
@@ -62,6 +63,96 @@ const initRepo = Effect.fn("worktreeTest.initRepo")(function* (dir: string) {
 });
 
 it.layer(layerTest)("t3 worktree CLI", (it) => {
+  it.effect("track relinks, fast-forwards, and reports divergence", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* writeBaseSettings(true);
+      const container = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-wt-track-" }),
+      );
+      const mainDir = path.join(container, "main");
+      yield* initRepo(mainDir);
+      yield* fs.writeFileString(path.join(container, "t3.json"), '{"containerLayout":true}\n');
+      const wtDir = yield* runWorktreeNew({ branch: "feat/track", baseDir, cwd: mainDir });
+      const commit = Effect.fnUntraced(function* (name: string) {
+        yield* fs.writeFileString(path.join(wtDir, name), `${name}\n`);
+        yield* runGit(wtDir, ["add", name]);
+        yield* runGit(wtDir, ["commit", "-m", name]);
+      });
+
+      yield* commit("one.txt");
+      yield* runGit(mainDir, ["config", "branch.feat/track.remote", "origin"]);
+      yield* runGit(mainDir, ["config", "branch.feat/track.merge", "refs/heads/feat/track"]);
+      const relinked = yield* runWorktreeTrack({ baseDir, cwd: wtDir });
+      assert.deepEqual(relinked, {
+        line: "feat/track: set upstream to wt/feat/track (was origin/feat/track), fast-forwarded 1 commit",
+        failed: false,
+      });
+      assert.equal(
+        yield* runGit(mainDir, ["rev-parse", "feat/track"]),
+        yield* runGit(mainDir, ["rev-parse", "wt/feat/track"]),
+      );
+
+      const own = yield* runGit(mainDir, [
+        "commit-tree",
+        "-p",
+        "feat/track",
+        "-m",
+        "own",
+        "feat/track^{tree}",
+      ]);
+      yield* runGit(mainDir, ["branch", "-f", "feat/track", own]);
+      yield* commit("two.txt");
+      const diverged = yield* runWorktreeTrack({ branch: "feat/track", baseDir, cwd: mainDir });
+      assert.isTrue(diverged.failed);
+      assert.include(diverged.line, "diverged from wt/feat/track (1 commit of its own, 1 behind)");
+      assert.equal(yield* runGit(mainDir, ["rev-parse", "feat/track"]), own);
+    }),
+  );
+
+  it.effect("matches a squash merge by a pull request head that contains the branch", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-wt-squash-" }),
+      );
+      yield* initRepo(dir);
+      yield* runGit(dir, ["checkout", "-b", "wt/feat/squash"]);
+      yield* fs.writeFileString(path.join(dir, "a.txt"), "a\n");
+      yield* runGit(dir, ["add", "a.txt"]);
+      yield* runGit(dir, ["commit", "-m", "a"]);
+      const head = yield* runGit(dir, ["commit-tree", "-p", "HEAD", "-m", "later", "HEAD^{tree}"]);
+      const git = (cwd: string, args: ReadonlyArray<string>) =>
+        ProcessRunner.ProcessRunner.pipe(
+          Effect.flatMap((runner) => runner.run({ command: "git", args, cwd })),
+        );
+      const missing = "0".repeat(40);
+      const match = yield* findSquashMergedPullRequest({
+        git,
+        mainCheckout: dir,
+        branchRef: "refs/heads/wt/feat/squash",
+        pullRequests: [
+          { number: 1, headSha: missing, isCrossRepository: false },
+          { number: 2, headSha: head, isCrossRepository: true },
+          { number: 3, headSha: head, isCrossRepository: false },
+        ],
+      });
+      assert.deepEqual(match, {
+        _tag: "merged",
+        pullRequest: { number: 3, headSha: head, isCrossRepository: false },
+      });
+      const none = yield* findSquashMergedPullRequest({
+        git,
+        mainCheckout: dir,
+        branchRef: "refs/heads/wt/feat/squash",
+        pullRequests: [{ number: 1, headSha: missing, isCrossRepository: false }],
+      });
+      assert.equal(none._tag, "unavailable");
+    }),
+  );
+
   it.effect("refuses when worktreeWorkflowEnabled is off", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

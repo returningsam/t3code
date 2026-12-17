@@ -28,6 +28,7 @@ export interface GitWorktreeListEntry {
   readonly branch: string | null;
   readonly bare: boolean;
   readonly prunable: boolean;
+  readonly locked: boolean;
 }
 
 /** Parses NUL-delimited `git worktree list --porcelain -z` output (or newline-normalized fallback). */
@@ -39,6 +40,7 @@ export function parseWorktreeListPorcelain(stdout: string): ReadonlyArray<GitWor
     let branch: string | null = null;
     let bare = false;
     let prunable = false;
+    let locked = false;
     for (const field of record.split("\0")) {
       if (field.startsWith("worktree ")) {
         worktreePath = field.slice("worktree ".length);
@@ -48,10 +50,12 @@ export function parseWorktreeListPorcelain(stdout: string): ReadonlyArray<GitWor
         bare = true;
       } else if (field === "prunable" || field.startsWith("prunable ")) {
         prunable = true;
+      } else if (field === "locked" || field.startsWith("locked ")) {
+        locked = true;
       }
     }
     if (worktreePath !== null) {
-      entries.push({ path: worktreePath, branch, bare, prunable });
+      entries.push({ path: worktreePath, branch, bare, prunable, locked });
     }
   }
   return entries;

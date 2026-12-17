@@ -55,6 +55,7 @@ import {
   fromRunner,
   decodeJsonReply,
 } from "@t3tools/provider-core/server/textGenerationOperations";
+import * as ContainerLayoutEnabled from "../vcs/ContainerLayoutEnabled.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
@@ -647,6 +648,7 @@ function makeManager(input?: {
   textGeneration?: Partial<FakeGitTextGeneration>;
   providers?: ReadonlyArray<ServerProvider>;
   serverSettings?: Parameters<typeof ServerSettings.layerTest>[0];
+  containerLayout?: boolean;
   setupScriptRunner?: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"];
   gitConfigReads?: string[];
   gitCommands?: string[];
@@ -720,8 +722,11 @@ function makeManager(input?: {
         ),
       )
     : GitVcsDriver.layer;
-  const layerVcsDriver = (watchesGitSpawns ? Layer.fresh(gitVcsDriver) : gitVcsDriver).pipe(
+  const layerVcsDriver = (
+    watchesGitSpawns || input?.containerLayout ? Layer.fresh(gitVcsDriver) : gitVcsDriver
+  ).pipe(
     Layer.provide(layerGitDriverSpawner),
+    Layer.provide(input?.containerLayout ? ContainerLayoutEnabled.layerEnabled : Layer.empty),
     Layer.provideMerge(VcsProcess.layer),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Layer.provideMerge(layerServerConfig),
@@ -3632,6 +3637,45 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         expect(created(refused.providerCalls)).toEqual([]);
         expect(yield* remoteHead("feature/idle")).toBe("");
         expect(yield* remoteHead("feature/thread")).toBe("");
+      }),
+  );
+
+  it.effect(
+    "createPullRequest opens a container layout branch from the worktree on its prefixed name",
+    () =>
+      Effect.gen(function* () {
+        const container = yield* makeTempDir("t3code-git-manager-container-");
+        const repoDir = NodePath.join(container, "main");
+        NodeFS.mkdirSync(repoDir);
+        yield* initRepo(repoDir);
+        NodeFS.writeFileSync(NodePath.join(container, "t3.json"), '{"containerLayout":true}\n');
+        const remoteDir = yield* createBareRemote();
+        yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+        yield* runGit(repoDir, ["push", "-u", "origin", "main"]);
+        const worktreeDir = NodePath.join(container, "worktrees", "wt-fix-copy");
+        yield* runGit(repoDir, ["worktree", "add", "--no-track", "-b", "wt/fix/copy", worktreeDir]);
+        NodeFS.writeFileSync(NodePath.join(worktreeDir, "copy.txt"), "copy\n");
+        yield* runGit(worktreeDir, ["add", "copy.txt"]);
+        yield* runGit(worktreeDir, ["commit", "-m", "Copy"]);
+        yield* runGit(repoDir, ["branch", "--track", "fix/copy", "wt/fix/copy"]);
+
+        const { manager, providerCalls } = yield* makeManager({
+          providerScenario: { prListSequence: [[], []] },
+          containerLayout: true,
+        });
+        yield* manager.createPullRequest({
+          cwd: repoDir,
+          headBranch: "fix/copy",
+          projectId: ProjectId.make("project-1"),
+          title: "Copy",
+          body: "Body",
+        });
+        expect(
+          (yield* runGit(repoDir, ["ls-remote", "origin", "refs/heads/fix/copy"])).stdout.split(
+            "\t",
+          )[0],
+        ).toBe((yield* runGit(worktreeDir, ["rev-parse", "HEAD"])).stdout.trim());
+        expect(created(providerCalls)).toMatchObject([{ headSelector: "fix/copy" }]);
       }),
   );
 

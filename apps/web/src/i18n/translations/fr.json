@@ -18319,22 +18319,10 @@
     },
     "."
   ],
-  "d8cd0ae1a2919b11": [
-    "Le dossier par projet de Claude Code (mémoire et sessions) reste associé à l’ancien chemin ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ; déplacez-le si vous souhaitez conserver cet historique sous le nouveau chemin."
-  ],
   "d8bd2423afa95f11": "Convertir…",
   "8c6833052682e9bf": "Cette connexion ne peut pas modifier les paramètres du dépôt.",
   "ef9145f9d697a91d": "Convertir en disposition en conteneur ?",
-  "d7a9ade26276ed0c": [
+  "bf0ff9aece0600c7": [
     "Cette action déplace ",
     {
       "t": "code",
@@ -18365,7 +18353,7 @@
       "i": 6,
       "c": "t3.json"
     },
-    ", répare les worktrees liés et met à jour le chemin de ce projet dans T3 Code. Chaque worktree doit être propre et sans fil en cours d’exécution, et il est préférable de fermer d’abord les éditeurs, terminaux et serveurs de développement ouverts sur l’ancien chemin."
+    " et répare les worktrees liés. Le projet reste dans ce dossier, donc ses worktrees se trouvent à l’intérieur. Chaque worktree doit être propre et sans fil en cours d’exécution, et il est préférable de fermer d’abord les éditeurs, terminaux et serveurs de développement ouverts sur l’ancien chemin."
   ],
   "3a87f8c40f3b8065": "Convertir",
   "7802c1a28d81ded4": "Ce fournisseur n’est pas disponible dans cet environnement.",

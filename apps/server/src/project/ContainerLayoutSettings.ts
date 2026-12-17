@@ -670,11 +670,12 @@ const make = Effect.gen(function* () {
         const updateCommandId = CommandId.make(
           `container-layout-convert:${yield* random.uuidV4().pipe(Effect.orDie)}`,
         );
+        // The project stays rooted at the container, so its worktrees/ sit inside the project.
         yield* projectService
           .update({
             commandId: updateCommandId,
             projectId,
-            workspaceRoot: mainCheckout,
+            workspaceRoot: root,
             title: project.title,
           })
           .pipe(
