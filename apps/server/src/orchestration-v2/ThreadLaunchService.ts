@@ -662,6 +662,11 @@ const make = Effect.gen(function* () {
     const tracked = input.workspaceStrategy.type === "worktree" || reused !== undefined;
     let createdWorktreePath: string | null = null;
     let createdBranch: string | null = null;
+    // The container layout can check out a branch that already existed, which is not ours to delete.
+    let checkedOutExistingBranch = false;
+    const linkedTrackingBranches: Array<
+      readonly [cwd: string, link: GitVcsDriver.TrackingBranchLink]
+    > = [];
     let createdTaskFolder: string | null = null;
     let setupTerminalId: string | null = null;
     let workspaceRecorded = false;
@@ -885,6 +890,11 @@ const make = Effect.gen(function* () {
               createdWorktreePath = path;
               // A task folder has already claimed the name its repositories share.
               createdBranch = claimedBranch ?? createdBranch;
+              checkedOutExistingBranch = claimedBranch === undefined;
+            }),
+          onTrackingBranchLinked: (link) =>
+            Effect.sync(() => {
+              linkedTrackingBranches.push([project.workspaceRoot, link]);
             }),
           onCheckoutProgress: (progress) =>
             setupTracker.stage(threadId, "checkout", { percent: progress.percent }),
@@ -929,7 +939,11 @@ const make = Effect.gen(function* () {
                     baseRefName,
                     path: null,
                   },
-                  { ...(generatedBranch === null ? {} : { generatedBranchName: true }), progress },
+                  {
+                    layoutBranch: true,
+                    ...(generatedBranch === null ? {} : { generatedBranchName: true }),
+                    progress,
+                  },
                 )
                 .pipe(
                   Effect.catchIf(
@@ -957,6 +971,10 @@ const make = Effect.gen(function* () {
                   startFromOrigin: input.workspaceStrategy.startFromOrigin === true,
                   projectCommands: projectCommandsNow,
                   projectProgress: progress,
+                  onTrackingBranchLinked: (repositoryPath, link) =>
+                    Effect.sync(() => {
+                      linkedTrackingBranches.push([repositoryPath, link]);
+                    }),
                   onClaimed: (taskFolder, claimedBranch) =>
                     Effect.sync(() => {
                       createdTaskFolder = taskFolder.root;
@@ -978,7 +996,7 @@ const make = Effect.gen(function* () {
         worktreePath = worktree.path;
         branch = worktree.refName;
         createdWorktreePath = worktreePath;
-        createdBranch = branch;
+        createdBranch = checkedOutExistingBranch ? null : branch;
         yield* setupTracker.update(threadId, (snapshot) => ({
           ...snapshot,
           worktreePath,
@@ -1182,7 +1200,6 @@ const make = Effect.gen(function* () {
                                   cwd: project.workspaceRoot,
                                   refName: removedBranch,
                                   force: true,
-                                  withWtTrackingBranch: true,
                                 })
                                 .pipe(Effect.ignoreCause({ log: true })),
                         ),
@@ -1211,6 +1228,13 @@ const make = Effect.gen(function* () {
             yield* Effect.gen(function* () {
               // An explicit launch can bind a repository inside a task folder during setup.
               if (yield* worktreeIsShared(removedTaskFolder ?? removedPath, threadId)) return;
+              // Before the branches go, so `-d` keeps one the main checkout committed to. A failed
+              // task folder creation may have undone them already.
+              yield* Effect.forEach(
+                linkedTrackingBranches,
+                ([cwd, link]) => git.unlinkTrackingBranch({ cwd, ...link }).pipe(Effect.ignore),
+                { discard: true },
+              );
               // Keep the binding if removal fails so a retry can find the checkout.
               yield* remove;
               yield* threads

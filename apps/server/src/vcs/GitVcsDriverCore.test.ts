@@ -48,6 +48,7 @@ import * as ServerConfig from "../config.ts";
 import { isNonRepositoryGitStderr, makeGitVcsDriverCore } from "./GitVcsDriverCore.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
+import * as ContainerLayoutEnabled from "./ContainerLayoutEnabled.ts";
 import { unsetInheritedRepositoryEnv } from "./VcsProcess.ts";
 
 const encodeGitCommandError = Schema.encodeEffect(Schema.fromJsonString(GitCommandError));
@@ -58,6 +59,7 @@ const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
   prefix: "t3-git-vcs-driver-test-",
 });
 const layerTest = GitVcsDriver.layer.pipe(
+  Layer.provideMerge(ContainerLayoutEnabled.layerEnabled),
   Layer.provideMerge(layerServerConfig),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
@@ -8222,6 +8224,40 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         }),
     );
 
+    it.effect("ignores a container's t3.json and .wt while the worktree workflow is off", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const pathService = yield* Path.Path;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const container = yield* fileSystem.realPath(yield* makeTmpDir("git-wt-off-"));
+          yield* writeTextFile(container, ".wt", "[wt]\n\tname = demo\n");
+          const cwd = pathService.join(container, "main");
+          yield* fileSystem.makeDirectory(cwd);
+          const { initialBranch } = yield* initRepoWithCommit(cwd);
+          const driver = yield* makeGitVcsDriverCore().pipe(
+            Effect.provideService(
+              ContainerLayoutEnabled.ContainerLayoutEnabled,
+              Effect.succeed(false),
+            ),
+          );
+
+          assert.isNull(yield* driver.containerLayout(cwd));
+          const created = yield* driver.createWorktree(
+            { cwd, path: null, refName: initialBranch, newRefName: "feature" },
+            { layoutBranch: true },
+          );
+          assert.equal(created.worktree.refName, "feature");
+          assert.isFalse(
+            created.worktree.path.startsWith(pathService.join(container, "worktrees")),
+          );
+          assert.isFalse(yield* fileSystem.exists(pathService.join(container, "t3.json")));
+          yield* writeTextFile(container, "t3.json", '{ "containerLayout": true }\n');
+          assert.isNull(yield* driver.containerLayout(cwd));
+          yield* driver.removeWorktree({ cwd, path: created.worktree.path, force: true });
+        }),
+      ),
+    );
+
     it.effect("keeps a main checkout without a .wt marker on the default worktree path", () =>
       Effect.gen(function* () {
         const pathService = yield* Path.Path;
@@ -8243,16 +8279,20 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
-    it.effect("follows the wt layout for repos marked with <container>/.wt", () =>
+    it.effect("follows the container layout set in t3.json with its branch prefix", () =>
       Effect.gen(function* () {
         const pathService = yield* Path.Path;
         const fileSystem = yield* FileSystem.FileSystem;
         // Git reports the common dir with symlinks resolved (/var -> /private/var on macOS).
         const container = yield* fileSystem.realPath(yield* makeTmpDir("git-wt-layout-"));
-        yield* writeTextFile(container, ".wt", "[wt]\n\tname = demo\n");
         const cwd = pathService.join(container, "main");
         yield* fileSystem.makeDirectory(cwd);
         const { initialBranch } = yield* initRepoWithCommit(cwd);
+        yield* writeTextFile(
+          container,
+          "t3.json",
+          '{ "containerLayout": true, "worktreeBranchPrefix": "t3" }\n',
+        );
         const remote = yield* makeTmpDir("git-remote-");
         yield* git(remote, ["init", "--bare"]);
         yield* git(cwd, ["remote", "add", "origin", remote]);
@@ -8272,11 +8312,11 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         yield* driver.renameBranch({
           cwd: worktreePath,
           oldBranch: "wt/0a1b2c3d",
-          newBranch: "wt/fix-login",
+          newBranch: "t3/fix-login",
         });
         assert.equal(
           yield* git(cwd, ["rev-parse", "--abbrev-ref", "fix-login@{upstream}"]),
-          "wt/fix-login",
+          "t3/fix-login",
         );
 
         yield* writeTextFile(worktreePath, "fix.txt", "fix\n");
@@ -8287,10 +8327,60 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           yield* git(worktreePath, ["rev-parse", "--abbrev-ref", "@{upstream}"]),
           "origin/fix-login",
         );
+
+        // A worktree recreated after its branch was deleted starts from what it pushed.
+        yield* driver.removeWorktree({ cwd, path: worktreePath, force: true });
+        yield* git(cwd, ["branch", "-D", "t3/fix-login"]);
+        assert.equal(
+          yield* driver.resolvePublishedBranchRef(cwd, "t3/fix-login"),
+          "refs/remotes/origin/fix-login",
+        );
+
+        // Branches made before the prefix changed still publish without theirs.
+        yield* git(cwd, ["switch", "--quiet", "-c", "wt/legacy"]);
+        yield* driver.pushCurrentBranch(cwd, null);
+        assert.equal(
+          yield* git(cwd, ["rev-parse", "--abbrev-ref", "@{upstream}"]),
+          "origin/legacy",
+        );
+        assert.equal(
+          yield* driver.resolvePublishedBranchRef(cwd, "wt/legacy"),
+          "refs/remotes/origin/legacy",
+        );
       }),
     );
 
-    it.effect("adds wt/ to generated names only where main/ can track them", () =>
+    it.effect(
+      "pushes a main checkout branch that tracks its worktree branch under its own name",
+      () =>
+        Effect.gen(function* () {
+          const pathService = yield* Path.Path;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const container = yield* fileSystem.realPath(yield* makeTmpDir("git-wt-layout-"));
+          yield* writeTextFile(container, ".wt", "[wt]\n\tname = demo\n");
+          const cwd = pathService.join(container, "main");
+          yield* fileSystem.makeDirectory(cwd);
+          yield* initRepoWithCommit(cwd);
+          const remote = yield* makeTmpDir("git-remote-");
+          yield* git(remote, ["init", "--bare"]);
+          yield* git(cwd, ["remote", "add", "origin", remote]);
+          yield* git(cwd, ["branch", "wt/feature"]);
+          yield* git(cwd, ["switch", "--quiet", "--track", "-c", "feature", "wt/feature"]);
+          yield* writeTextFile(cwd, "feature.txt", "feature\n");
+          yield* git(cwd, ["add", "-A"]);
+          yield* git(cwd, ["commit", "-m", "Feature"]);
+          const driver = yield* GitVcsDriver.GitVcsDriver;
+
+          yield* driver.pushCurrentBranch(cwd, null);
+          assert.equal(
+            yield* git(cwd, ["ls-remote", "origin", "refs/heads/feature"]),
+            `${yield* git(cwd, ["rev-parse", "HEAD"])}\trefs/heads/feature`,
+          );
+          assert.equal(yield* git(cwd, ["rev-parse", "--abbrev-ref", "@{upstream}"]), "wt/feature");
+        }),
+    );
+
+    it.effect("puts new work on wt/ branches that main/ tracks in a .wt container", () =>
       Effect.gen(function* () {
         const pathService = yield* Path.Path;
         const fileSystem = yield* FileSystem.FileSystem;
@@ -8304,11 +8394,15 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           driver
             .createWorktree(
               { cwd: repo, path: null, refName: initialBranch, newRefName },
-              { generatedBranchName },
+              { generatedBranchName, layoutBranch: true },
             )
             .pipe(Effect.map(({ worktree }) => worktree.refName));
 
-        assert.equal(yield* create(cwd, "user-picked", false), "user-picked");
+        assert.equal(yield* create(cwd, "user-picked", false), "wt/user-picked");
+        assert.equal(
+          yield* fileSystem.readFileString(pathService.join(container, "t3.json")),
+          '{\n  "containerLayout": true,\n  "worktreeBranchPrefix": "wt"\n}\n',
+        );
         assert.equal(yield* create(cwd, "deadbeef", true), "deadbeef");
         assert.equal(yield* create(cwd, "wt/fix/i12-ui", true), "wt/fix/i12-ui");
         assert.equal(yield* create(cwd, "fix-login", true), "wt/fix-login");
@@ -8317,15 +8411,24 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           "wt/fix-login",
         );
 
-        // Deleting the wt/ branch takes main/'s tracking branch along unless main/ committed to it.
+        const reported: GitVcsDriver.TrackingBranchLink[] = [];
+        const progress = {
+          onTrackingBranchLinked: (link: GitVcsDriver.TrackingBranchLink) =>
+            Effect.sync(() => reported.push(link)),
+        };
+        // The caller learns of main/'s new branch, and unlinking deletes it unless main/ committed to it.
         for (const [name, committed] of [
           ["fix-cancel", false],
           ["fix-kept", true],
         ] as const) {
+          reported.length = 0;
           const { worktree } = yield* driver.createWorktree(
             { cwd, path: null, refName: initialBranch, newRefName: name },
-            { generatedBranchName: true },
+            { generatedBranchName: true, layoutBranch: true, progress },
           );
+          assert.deepEqual(reported, [
+            { branch: `wt/${name}`, trackingBranch: name, created: true },
+          ]);
           if (committed) {
             const commit = yield* git(cwd, [
               "commit-tree",
@@ -8337,37 +8440,82 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             ]);
             yield* git(cwd, ["update-ref", `refs/heads/${name}`, commit]);
           }
+          yield* driver.unlinkTrackingBranch({ cwd, ...reported[0]! }).pipe(Effect.ignore);
           yield* driver.removeWorktree({ cwd, path: worktree.path, force: true });
-          yield* driver.deleteLocalBranch({
-            cwd,
-            refName: worktree.refName,
-            force: true,
-            withWtTrackingBranch: true,
-          });
+          yield* driver.deleteLocalBranch({ cwd, refName: worktree.refName, force: true });
           assert.equal(
             yield* git(cwd, ["branch", "--list", name, `wt/${name}`]),
             committed ? name : "",
           );
         }
 
-        const blocked = pathService.join(yield* fileSystem.realPath(yield* makeTmpDir()), "main");
-        yield* fileSystem.makeDirectory(blocked);
-        yield* writeTextFile(pathService.dirname(blocked), ".wt", "[wt]\n\tname = blocked\n");
-        const blockedRepo = yield* initRepoWithCommit(blocked);
-        yield* git(blocked, ["branch", "wt"]);
-        assert.equal(
-          (yield* driver.createWorktree(
-            { cwd: blocked, path: null, refName: blockedRepo.initialBranch, newRefName: "fix-ui" },
-            { generatedBranchName: true },
-          )).worktree.refName,
-          "fix-ui",
-        );
+        // An explicit name never takes over a branch that already exists.
+        yield* git(cwd, ["branch", "wt/fix-taken"]);
+        assert.deepInclude(yield* Effect.flip(create(cwd, "fix-taken", false)), {
+          reason: "branch_already_exists",
+        });
+
+        // Starting on a branch main/ already has works on wt/<branch>, which it tracks only while
+        // it has no upstream of its own.
+        yield* git(cwd, ["branch", "fix-existing"]);
+        reported.length = 0;
+        const startOn = (refName: string) =>
+          driver.createWorktree({ cwd, path: null, refName }, { layoutBranch: true, progress });
+        const upstreamOf = (branch: string) =>
+          git(cwd, ["for-each-ref", "--format=%(upstream:short)", `refs/heads/${branch}`]);
+        const existing = yield* startOn("fix-existing");
+        assert.equal(existing.worktree.refName, "wt/fix-existing");
+        assert.equal(yield* upstreamOf("fix-existing"), "wt/fix-existing");
+        yield* driver.removeWorktree({ cwd, path: existing.worktree.path, force: true });
+        assert.equal((yield* startOn("fix-existing")).worktree.refName, "wt/fix-existing");
+        yield* driver.removeWorktree({ cwd, path: existing.worktree.path, force: true });
+        assert.deepEqual(reported, [
+          { branch: "wt/fix-existing", trackingBranch: "fix-existing", created: false },
+        ]);
+        yield* driver.unlinkTrackingBranch({ cwd, ...reported[0]! });
+        assert.equal(yield* git(cwd, ["branch", "--list", "fix-existing"]), "fix-existing");
+        assert.equal(yield* upstreamOf("fix-existing"), "");
+
+        yield* git(cwd, ["branch", "fix-remote"]);
+        yield* git(cwd, ["config", "branch.fix-remote.remote", "origin"]);
+        yield* git(cwd, ["config", "branch.fix-remote.merge", "refs/heads/fix-remote"]);
+        reported.length = 0;
+        const remoteTracked = yield* startOn("fix-remote");
+        assert.equal(remoteTracked.worktree.refName, "wt/fix-remote");
+        assert.equal(yield* git(cwd, ["config", "branch.fix-remote.remote"]), "origin");
+        assert.deepEqual(reported, []);
+        yield* driver.removeWorktree({ cwd, path: remoteTracked.worktree.path, force: true });
+
+        // A branch at the prefix or a folder above it leaves new work unprefixed.
+        for (const [file, contents, prefixBranch] of [
+          [".wt", "[wt]\n\tname = blocked\n", "wt"],
+          ["t3.json", '{ "containerLayout": true, "worktreeBranchPrefix": "t3/team" }\n', "t3"],
+        ] as const) {
+          const blocked = pathService.join(yield* fileSystem.realPath(yield* makeTmpDir()), "main");
+          yield* fileSystem.makeDirectory(blocked);
+          yield* writeTextFile(pathService.dirname(blocked), file, contents);
+          const blockedRepo = yield* initRepoWithCommit(blocked);
+          yield* git(blocked, ["branch", prefixBranch]);
+          assert.equal(
+            (yield* driver.createWorktree(
+              {
+                cwd: blocked,
+                path: null,
+                refName: blockedRepo.initialBranch,
+                newRefName: "fix-ui",
+              },
+              { generatedBranchName: true, layoutBranch: true },
+            )).worktree.refName,
+            "fix-ui",
+            file,
+          );
+        }
 
         const plainRepo = yield* makeTmpDir();
         const plain = yield* initRepoWithCommit(plainRepo);
         const created = yield* driver.createWorktree(
           { cwd: plainRepo, path: null, refName: plain.initialBranch, newRefName: "fix-login" },
-          { generatedBranchName: true },
+          { generatedBranchName: true, layoutBranch: true },
         );
         assert.equal(created.worktree.refName, "fix-login");
         yield* driver.removeWorktree({ cwd: plainRepo, path: created.worktree.path, force: true });
@@ -8390,7 +8538,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           driver
             .createWorktree(
               { cwd, path: null, refName: initialBranch, newRefName },
-              { generatedBranchName: true },
+              { generatedBranchName: true, layoutBranch: true },
             )
             .pipe(Effect.map(({ worktree }) => worktree));
 
@@ -8411,6 +8559,15 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         yield* expectCreated("fix-docs", "wt/fix-docs-1");
         yield* git(cwd, ["branch", "wt/fix/alias"]);
         yield* expectCreated("fix-alias", "wt/fix-alias-1");
+        // A branch above the name, or above main/'s branch for it, flattens what follows the prefix.
+        yield* git(cwd, ["branch", "wt/feat"]);
+        yield* expectCreated("wt/feat/login", "wt/feat-login");
+        yield* git(cwd, ["branch", "feature"]);
+        yield* expectCreated("feature/ui", "wt/feature-ui");
+        // main/'s branch can't hold a branch beneath it or be the prefix itself.
+        yield* git(cwd, ["branch", "docs/intro"]);
+        yield* expectCreated("docs", "wt/docs-1");
+        yield* expectCreated("wt/wt", "wt/wt-1");
 
         // A folder that appears between the check and the checkout moves the name on too.
         const held = folder("wt/fix-held");
