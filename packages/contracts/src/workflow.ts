@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { IssueRef } from "./issue.ts";
 import { PullRequestRef } from "./pullRequest.ts";
 
@@ -382,6 +383,18 @@ export const WorkflowAnswerInput = Schema.Struct({
 });
 
 export const WorkflowRunResumeInput = Schema.Struct({ runId: Schema.String });
+
+export const WorkflowRunStartInput = Schema.Struct({
+  workflow: TrimmedNonEmptyString,
+  input: Schema.optionalKey(Schema.Json),
+  idempotencyKey: TrimmedNonEmptyString,
+});
+export type WorkflowRunStartInput = typeof WorkflowRunStartInput.Type;
+
+export const WorkflowRunStartResult = Schema.Struct({
+  runId: Schema.String,
+});
+export type WorkflowRunStartResult = typeof WorkflowRunStartResult.Type;
 
 export const WorkflowRunCancelInput = Schema.Struct({
   runId: Schema.String,

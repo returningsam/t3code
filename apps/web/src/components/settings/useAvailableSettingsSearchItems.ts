@@ -6,6 +6,7 @@ import { usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { isElectron } from "~/env";
 import { isLocalEnvironmentDisabled } from "~/localEnvironment";
+import { coordinateSettingsAvailable } from "~/state/coordinate";
 import { desktopWslStateAtom } from "~/state/desktopWslState";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { usePeerLinkHosts } from "~/state/peerLinks";
@@ -74,6 +75,12 @@ export function useAvailableSettingsSearchItems() {
         environment.connection.phase === "connected" &&
         playbookSettingsAvailable(environment.serverConfig),
     ) === true;
+  const hasCoordinateEnvironment =
+    environments.some(
+      (environment) =>
+        environment.connection.phase === "connected" &&
+        coordinateSettingsAvailable(environment.serverConfig),
+    ) === true;
   const hasTextGeneratorsEnvironment =
     environments.some(
       (environment) =>
@@ -120,6 +127,7 @@ export function useAvailableSettingsSearchItems() {
     hasSecretProvidersEnvironment,
     hasMcpGatewayEnvironment,
     hasPlaybooksEnvironment,
+    hasCoordinateEnvironment,
     hasWorktreeWorkflowEnvironment,
   });
 }

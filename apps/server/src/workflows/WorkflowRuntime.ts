@@ -33,6 +33,9 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerConfig from "../config.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as PlaybookService from "../playbooks/PlaybookService.ts";
+import * as PrOutcomes from "../prOutcomes/PrOutcomes.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { watchDirectoryPath } from "../watchDirectoryReplacements.ts";
 import { engineTag, text, type WorkflowDefinition } from "./workflow.ts";
@@ -44,6 +47,8 @@ import * as Workflows from "./Workflows.ts";
 
 /** A folder of definition files, or one file, in place of the folder in the T3 home. */
 const definitionsOverride = Config.String("T3CODE_WORKFLOWS").pipe(Config.option);
+/** Optional override for built-in workflow definitions; empty disables them. */
+const builtInDefinitionsOverride = Config.String("T3CODE_BUILTIN_WORKFLOWS").pipe(Config.option);
 
 // An editor saves in several writes, and a save from here is followed by its own file event.
 const RELOAD_SETTLE = "300 millis";
@@ -1142,11 +1147,36 @@ export const gate = Effect.fn("WorkflowRuntime.gate")(function* <E, R>(
 export const layer = Layer.effectContext(
   Effect.gen(function* () {
     const override = yield* definitionsOverride;
+    const builtInOverride = yield* builtInDefinitionsOverride;
     const config = yield* ServerConfig.ServerConfig;
     const forge = Layer.succeed(WorkflowForge.WorkflowForge, yield* WorkflowForge.WorkflowForge);
+    const playbooks = Layer.succeed(
+      PlaybookService.PlaybookService,
+      yield* PlaybookService.PlaybookService,
+    );
+    const prOutcomes = Layer.succeed(PrOutcomes.PrOutcomes, yield* PrOutcomes.PrOutcomes);
+    const providerAdaptersOption = yield* Effect.serviceOption(
+      ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+    );
+    const providerAdapters = Option.isSome(providerAdaptersOption)
+      ? Layer.succeed(
+          ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+          providerAdaptersOption.value,
+        )
+      : Layer.empty;
     const sql = yield* SqlClient.SqlClient;
     const settings = yield* ServerSettings.ServerSettingsService;
     const where = Option.getOrElse(override, () => config.workflowsDir);
+    const builtInsDir =
+      config.builtInWorkflowsDir !== undefined
+        ? (config.builtInWorkflowsDir ?? undefined)
+        : Option.match(builtInOverride, {
+            onSome: (dir) => {
+              const trimmed = dir.trim();
+              return trimmed === "" ? undefined : trimmed;
+            },
+            onNone: () => builtInWorkflowsDirectory,
+          });
     const changes = yield* settings.subscribeChanges;
     const gated = yield* gate(
       make(
@@ -1155,14 +1185,19 @@ export const layer = Layer.effectContext(
           (engine) => (definitions) =>
             engine
               .layer(definitions)
-              .pipe(Layer.provide(WorkflowAgentThreads.layer), Layer.provide(forge)),
+              .pipe(
+                Layer.provide(WorkflowAgentThreads.layer.pipe(Layer.provide(providerAdapters))),
+                Layer.provide(forge),
+                Layer.provide(playbooks),
+                Layer.provide(prOutcomes),
+              ),
         ),
         where,
         sql`SELECT 1 FROM workflow_runs LIMIT 1`.pipe(
           Effect.map((rows) => rows.length > 0),
           Effect.orElseSucceed(() => true),
         ),
-        builtInWorkflowsDirectory,
+        builtInsDir,
         {
           enabled: settings.getSettings.pipe(
             Effect.map((current) => current.worktreeWorkflowEnabled),

@@ -1,5 +1,6 @@
 import { ReadAloudPreference, ReadAloudSettings } from "./readAloud.ts";
 import { AgentRoutingSettings, AgentRoutingSettingsPatch } from "./agentRouting.ts";
+import { CoordinateSettings, CoordinateSettingsPatch } from "./coordinate.ts";
 import { PlaybookId, PlaybookSettings, PlaybookSettingsPatch } from "./playbooks.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
@@ -1661,6 +1662,7 @@ export const ServerSettings = Schema.Struct({
   branchNameInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   removeAgentCreditsOnMerge: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   playbooks: PlaybookSettings,
+  coordinate: CoordinateSettings,
   sourceControlWritingStyle: SourceControlWritingStyleSetting.pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -2312,6 +2314,7 @@ export const ServerSettingsPatch = Schema.Struct({
   branchNameInstructions: Schema.optionalKey(TrimmedString),
   removeAgentCreditsOnMerge: Schema.optionalKey(Schema.Boolean),
   playbooks: Schema.optionalKey(PlaybookSettingsPatch),
+  coordinate: Schema.optionalKey(CoordinateSettingsPatch),
   sourceControlWritingStyle: Schema.optionalKey(
     Schema.Struct({
       mode: Schema.optionalKey(SourceControlWritingStyleMode),

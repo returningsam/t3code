@@ -28,6 +28,13 @@ const ITEMS: ReadonlyArray<SlashSearchItem> = [
     description: "Start a fresh session",
   },
   {
+    id: "slash:coordinate",
+    type: "slash-command",
+    command: "coordinate",
+    label: "/coordinate",
+    description: "Plan and coordinate pull requests across multiple threads",
+  },
+  {
     id: "playbook:implement",
     type: "playbook",
     playbook: "implement",
@@ -57,11 +64,17 @@ describe("composerSlashCommandSearch", () => {
     ).toEqual(["playbook:implement"]);
   });
 
-  it("keeps playbooks available mid-prompt", () => {
+  it("keeps playbooks available mid-prompt and limits /coordinate to the prompt start", () => {
     expect(slashCommandItemsForPromptPosition(ITEMS, false).map((item) => item.id)).toEqual([
       "slash:model",
       "playbook:implement",
       "playbook:review",
+    ]);
+    expect(slashCommandItemsForPromptPosition(ITEMS, true).map((item) => item.id)).toContain(
+      "slash:coordinate",
+    );
+    expect(searchSlashCommandItems(ITEMS, "coord").map((item) => item.id)).toEqual([
+      "slash:coordinate",
     ]);
   });
 });

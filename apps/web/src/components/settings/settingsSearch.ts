@@ -66,6 +66,7 @@ export interface SettingsSearchItem {
   /** Shown only where the Labs MCP gateway is on. */
   readonly mcpGatewayOnly?: boolean;
   readonly playbooksOnly?: boolean;
+  readonly coordinateOnly?: boolean;
   readonly worktreeWorkflowOnly?: boolean;
   readonly cloudOnly?: boolean;
   readonly environmentOnly?: boolean;
@@ -101,6 +102,7 @@ export interface SettingsSearchAvailability {
   readonly hasSecretProvidersEnvironment?: boolean;
   readonly hasMcpGatewayEnvironment?: boolean;
   readonly hasPlaybooksEnvironment?: boolean;
+  readonly hasCoordinateEnvironment?: boolean;
   readonly hasWorktreeWorkflowEnvironment?: boolean;
 }
 
@@ -585,6 +587,16 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
   },
   {
+    id: "coordinate",
+    title: msg("Coordinate"),
+    to: "/settings/labs",
+    searchTerms: [msg("coordinate workflow pull requests batch concurrency fix rounds composer")],
+    environmentOnly: true,
+    coordinateOnly: true,
+    worktreeWorkflowOnly: true,
+    scope: "environment-defaults",
+  },
+  {
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",
@@ -672,7 +684,7 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
     searchTerms: [
       msg(
-        "wt worktree workflow agent routing roles delegate implement review container layout pr outcomes",
+        "wt worktree workflow agent routing roles delegate implement review coordinate container layout pr outcomes",
       ),
     ],
   },
@@ -1858,6 +1870,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
       (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true) &&
       (!item.playbooksOnly || availability.hasPlaybooksEnvironment === true) &&
+      (!item.coordinateOnly || availability.hasCoordinateEnvironment === true) &&
       (!item.worktreeWorkflowOnly || availability.hasWorktreeWorkflowEnvironment === true),
   );
 }

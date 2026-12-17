@@ -46,6 +46,7 @@ export * from "./guestShare.ts";
 export * from "./guestStream.ts";
 export * from "./applicationEvent.ts";
 export * from "./agentRouting.ts";
+export * from "./coordinate.ts";
 export * from "./playbooks.ts";
 export * from "./orchestratorMcp.ts";
 export * from "./peerLink.ts";

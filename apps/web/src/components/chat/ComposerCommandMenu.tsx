@@ -404,7 +404,10 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
             showSkillSuffix={props.triggerKind === "skill"}
           />
         ) : null}
-        {props.item.type === "playbook" ? <BuiltInBadge /> : null}
+        {props.item.type === "playbook" ||
+        (props.item.type === "slash-command" && props.item.command === "coordinate") ? (
+          <BuiltInBadge />
+        ) : null}
       </span>
     </CommandItem>
   );

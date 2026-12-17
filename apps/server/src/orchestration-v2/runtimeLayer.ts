@@ -330,6 +330,7 @@ const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
     Layer.mergeAll(
       layerThreadLaunchProvided,
       layerThreadManagementProvided,
+      ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
       ThreadIssueService.layer.pipe(Layer.provide(layerOrchestratorProvided)),
     ).pipe(Layer.provideMerge(layerProjectService)),
   ),
