@@ -2149,9 +2149,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     );
 
   // `<name>` in the main checkout tracks `<prefix>/<name>` so `git pull` there picks up the
-  // worktree's commits, as `t3 worktree track` leaves it: whatever `<name>` tracked before, except
-  // the default branch. It then catches up while the branch contains it, never moving it off
-  // commits of its own, and in a checkout that has it only when that checkout is clean.
+  // worktree's commits. An existing `<name>` is relinked when it has no upstream, already tracks
+  // the branch, or tracks its own `<remote>/<name>`, never when it is the default branch. It catches
+  // up only while the branch contains it and no checkout has it; `t3 worktree track` does the rest.
   const linkTrackingBranch = Effect.fn("linkTrackingBranch")(function* (
     cwd: string,
     branch: string,
@@ -2191,7 +2191,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       readConfigValue(cwd, `branch.${trackingBranch}.remote`),
       readConfigValue(cwd, `branch.${trackingBranch}.merge`),
     ]);
-    if (remote !== "." || merge !== branchRef) {
+    const tracksBranch = remote === "." && merge === branchRef;
+    const tracksOwnOrigin = remote !== null && remote !== "." && merge === trackingRef;
+    const untracked = remote === null && merge === null;
+    if (!tracksBranch && !tracksOwnOrigin && !untracked) return;
+    if (!tracksBranch) {
       yield* runGit(
         "GitVcsDriver.linkTrackingBranch.setUpstream",
         cwd,
@@ -2214,23 +2218,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       cwd,
       [],
     );
-    const holder = parseWorktreeBranchPaths(worktrees.stdout).get(trackingBranch);
-    if (holder !== undefined) {
-      const status = yield* executeGit(
-        "GitVcsDriver.linkTrackingBranch.holderStatus",
-        holder,
-        ["status", "--porcelain", "--untracked-files=no"],
-        { timeoutMs: 30_000, allowNonZeroExit: true },
-      );
-      if (status.exitCode !== 0 || status.stdout.trim().length > 0) return;
-      yield* executeGit(
-        "GitVcsDriver.linkTrackingBranch.fastForwardCheckout",
-        holder,
-        ["merge", "--quiet", "--ff-only", branchCommit!],
-        { timeoutMs: 30_000, allowNonZeroExit: true },
-      );
-      return;
-    }
+    if (parseWorktreeBranchPaths(worktrees.stdout).has(trackingBranch)) return;
     // The old value makes this a compare-and-swap: a branch that moved meanwhile stays put.
     yield* runGit("GitVcsDriver.linkTrackingBranch.fastForward", cwd, [
       "update-ref",

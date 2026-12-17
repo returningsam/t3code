@@ -8455,8 +8455,8 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           reason: "branch_already_exists",
         });
 
-        // Starting on a branch main/ already has works on wt/<branch>, which it then tracks, as
-        // `t3 worktree track` leaves it.
+        // Starting on a branch main/ already has works on wt/<branch>, which it tracks while it has
+        // no upstream or tracks its own origin branch.
         yield* git(cwd, ["branch", "fix-existing"]);
         reported.length = 0;
         const startOn = (refName: string) =>
@@ -8487,6 +8487,16 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           { branch: "wt/fix-remote", trackingBranch: "fix-remote", created: false },
         ]);
         yield* driver.removeWorktree({ cwd, path: remoteTracked.worktree.path, force: true });
+
+        yield* git(cwd, ["branch", "fix-other"]);
+        yield* git(cwd, ["config", "branch.fix-other.remote", "origin"]);
+        yield* git(cwd, ["config", "branch.fix-other.merge", "refs/heads/release"]);
+        reported.length = 0;
+        const otherTracked = yield* startOn("fix-other");
+        assert.equal(otherTracked.worktree.refName, "wt/fix-other");
+        assert.equal(yield* git(cwd, ["config", "branch.fix-other.merge"]), "refs/heads/release");
+        assert.deepEqual(reported, []);
+        yield* driver.removeWorktree({ cwd, path: otherTracked.worktree.path, force: true });
 
         // A branch at the prefix or a folder above it leaves new work unprefixed.
         for (const [file, contents, prefixBranch] of [

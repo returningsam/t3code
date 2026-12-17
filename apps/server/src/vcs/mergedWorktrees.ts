@@ -24,7 +24,7 @@ const lines = (stdout: string) => stdout.split("\n").filter((line) => line.lengt
 
 /**
  * True when the worktree's index or HEAD log, or `branch`'s reflog in the main checkout, changed
- * within the last hour. A file that can't be read doesn't count.
+ * within the last hour, or when Git can't say where those files are. A missing file doesn't count.
  */
 export const worktreeRecentlyActive = Effect.fn("mergedWorktrees.worktreeRecentlyActive")(
   function* (input: {
@@ -49,10 +49,8 @@ export const worktreeRecentlyActive = Effect.fn("mergedWorktrees.worktreeRecentl
       "--git-path",
       `logs/refs/heads/${input.branch}`,
     ]);
-    const files = [
-      ...(own.code === 0 ? lines(own.stdout) : []),
-      ...(reflog.code === 0 ? lines(reflog.stdout) : []),
-    ];
+    if (own.code !== 0 || reflog.code !== 0) return true;
+    const files = [...lines(own.stdout), ...lines(reflog.stdout)];
     for (const file of files) {
       const modified = yield* fileSystem.stat(file).pipe(
         Effect.map((info) => Option.getOrNull(info.mtime)),
@@ -131,21 +129,26 @@ export const findSquashMergedPullRequest = Effect.fn("mergedWorktrees.findSquash
       input
         .git(input.mainCheckout, ["cat-file", "-e", `${sha}^{commit}`])
         .pipe(Effect.map((result) => result.code === 0));
+    const candidates = input.pullRequests.filter((pullRequest) => !pullRequest.isCrossRepository);
+    const missing: Array<MergedPullRequestHead> = [];
+    for (const pullRequest of candidates) {
+      if (!(yield* hasCommit(pullRequest.headSha))) missing.push(pullRequest);
+    }
+    if (missing.length > 0) {
+      yield* input.git(input.mainCheckout, [
+        "fetch",
+        "-q",
+        "--no-write-fetch-head",
+        "--",
+        input.remote ?? "origin",
+        ...missing.map((pullRequest) => `refs/pull/${pullRequest.number}/head`),
+      ]);
+    }
     let unavailable: MergedPullRequestHead | null = null;
-    for (const pullRequest of input.pullRequests) {
-      if (pullRequest.isCrossRepository) continue;
-      if (!(yield* hasCommit(pullRequest.headSha))) {
-        yield* input.git(input.mainCheckout, [
-          "fetch",
-          "-q",
-          "--no-write-fetch-head",
-          input.remote ?? "origin",
-          `refs/pull/${pullRequest.number}/head`,
-        ]);
-        if (!(yield* hasCommit(pullRequest.headSha))) {
-          unavailable ??= pullRequest;
-          continue;
-        }
+    for (const pullRequest of candidates) {
+      if (missing.includes(pullRequest) && !(yield* hasCommit(pullRequest.headSha))) {
+        unavailable ??= pullRequest;
+        continue;
       }
       const contained = yield* input.git(input.mainCheckout, [
         "merge-base",
@@ -153,10 +156,9 @@ export const findSquashMergedPullRequest = Effect.fn("mergedWorktrees.findSquash
         input.branchRef,
         pullRequest.headSha,
       ]);
-      if (contained.code === 0) return { _tag: "merged", pullRequest } as SquashMergeMatch;
+      if (contained.code === 0) return { _tag: "merged", pullRequest } satisfies SquashMergeMatch;
     }
-    return (
-      unavailable === null ? { _tag: "none" } : { _tag: "unavailable", pullRequest: unavailable }
-    ) as SquashMergeMatch;
+    if (unavailable === null) return { _tag: "none" } satisfies SquashMergeMatch;
+    return { _tag: "unavailable", pullRequest: unavailable } satisfies SquashMergeMatch;
   },
 );

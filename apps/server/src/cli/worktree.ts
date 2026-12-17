@@ -244,7 +244,7 @@ const discoverCommonDir = Effect.fn("cli.worktree.discoverCommonDir")(function* 
 const commits = (count: number) => (count === 1 ? "1 commit" : `${count} commits`);
 
 export interface TrackResult {
-  /** One line saying what changed, as `wt track` printed it. */
+  /** One line saying what changed. */
   readonly line: string;
   /** `<branch>` diverged from `<prefix>/<branch>` or couldn't be moved. */
   readonly failed: boolean;
@@ -266,7 +266,10 @@ const trackMainBranch = Effect.fn("cli.worktree.trackMainBranch")(function* (
   const branchRef = `refs/heads/${branch}`;
   if (!(yield* git.refExists(mainCheckout, branchRef))) {
     yield* git.requireSuccess(mainCheckout, ["branch", "-q", "--track", "--", branch, wtRef]);
-    return { line: `created ${branch} tracking ${worktreeBranch}`, failed: false } as TrackResult;
+    return {
+      line: `created ${branch} tracking ${worktreeBranch}`,
+      failed: false,
+    } satisfies TrackResult;
   }
 
   const count = Effect.fnUntraced(function* (from: string, to: string) {
@@ -331,12 +334,13 @@ const trackMainBranch = Effect.fn("cli.worktree.trackMainBranch")(function* (
 
   let line = `${branch}: ${changes.length > 0 ? changes.join(", ") : `already tracks ${worktreeBranch}`}`;
   if (note.length > 0) line += `; ${note}`;
-  return { line, failed } as TrackResult;
+  return { line, failed } satisfies TrackResult;
 });
 
 const requireContainerLayout = Effect.fn("cli.worktree.requireContainerLayout")(function* (
   git: GitRunner,
   cwd: string,
+  options?: { readonly readOnly?: boolean },
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -356,6 +360,7 @@ const requireContainerLayout = Effect.fn("cli.worktree.requireContainerLayout")(
     });
   }
   if (
+    options?.readOnly !== true &&
     state.container !== null &&
     state.file !== null &&
     legacyWtFileMigration(state.file, state.legacy) !== null
@@ -395,7 +400,7 @@ const registerContainer = Effect.fn("cli.worktree.registerContainer")(function* 
       .pipe(Effect.orElseSucceed(() => ""));
     if (existing.split("\n").includes(container)) return;
     yield* fileSystem.makeDirectory(baseDir, { recursive: true });
-    yield* fileSystem.writeFileString(registry, `${existing}${container}\n`, { flag: "a" });
+    yield* fileSystem.writeFileString(registry, `${container}\n`, { flag: "a" });
   }).pipe(Effect.ignore);
 });
 
@@ -608,6 +613,8 @@ export interface WorktreeRmOptions {
   readonly target: string;
   readonly force?: boolean | undefined;
   readonly merged?: boolean | undefined;
+  /** Refuses when the worktree branch no longer points here, so gc never drops a new commit. */
+  readonly expectedCommit?: string | undefined;
   readonly baseDir?: string | undefined;
   readonly cwd?: string | undefined;
 }
@@ -722,6 +729,18 @@ export const runWorktreeRm = Effect.fn("cli.worktree.rm")(function* (options: Wo
   const branch = worktreeBranch.slice(matchedPrefix.length + 1);
   const defaultBranch = yield* git.defaultBranch(mainCheckout);
 
+  if (options.expectedCommit !== undefined) {
+    const current = yield* git.stdout(mainCheckout, [
+      "rev-parse",
+      "--verify",
+      `refs/heads/${worktreeBranch}^{commit}`,
+    ]);
+    if (current !== options.expectedCommit) {
+      return yield* new WorktreeCliError({
+        detail: `${worktreeBranch} moved since it was checked, so it was kept.`,
+      });
+    }
+  }
   if (!force) {
     const status = yield* git.requireSuccess(worktreeDir, [
       "status",
@@ -954,7 +973,7 @@ export interface WorktreeGcOptions {
 }
 
 /**
- * Removes merged worktrees as `wt gc` did: clean, unlocked, idle for an hour, no process inside,
+ * Removes merged worktrees that are clean, unlocked, idle for an hour, with no process inside,
  * committed on, and contained in the default branch or a merged same-repo pull request. After a
  * squash merge, main/'s `<branch>` goes too when the pull request contains it and nothing has it.
  */
@@ -992,7 +1011,9 @@ export const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: Wo
       .pipe(Effect.orElseSucceed(() => null));
 
   const containerOf = Effect.fnUntraced(function* (dir: string) {
-    const layout = yield* requireContainerLayout(git, dir).pipe(Effect.orElseSucceed(() => null));
+    const layout = yield* requireContainerLayout(git, dir, { readOnly: dryRun }).pipe(
+      Effect.orElseSucceed(() => null),
+    );
     return layout;
   });
 
@@ -1021,8 +1042,7 @@ export const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: Wo
         [
           "pr",
           "list",
-          "--head",
-          branch,
+          `--head=${branch}`,
           "--state",
           "merged",
           "--limit",
@@ -1070,8 +1090,14 @@ export const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: Wo
         continue;
       }
 
+      const checkedCommit = yield* git.stdout(root, [
+        "rev-parse",
+        "--verify",
+        `refs/heads/${worktreeBranch}^{commit}`,
+      ]);
+      if (checkedCommit === null) continue;
       const used = yield* branchHasOwnCommits(gitRun, root, worktreeBranch);
-      const inDefault = yield* git.isAncestor(root, `refs/heads/${worktreeBranch}`, defaultBranch);
+      const inDefault = yield* git.isAncestor(root, checkedCommit, defaultBranch);
       let why = used && inDefault ? `merged into ${defaultBranch}` : "";
 
       const status = yield* gitRun(dir, [
@@ -1090,6 +1116,16 @@ export const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: Wo
         }
         continue;
       }
+      // Status misses assume-unchanged and skip-worktree files, whose edits removal would lose.
+      const hidden = yield* gitRun(dir, ["ls-files", "-v"]);
+      if (hidden.code !== 0 || hidden.stdout.split("\n").some((line) => /^[a-zS] /.test(line))) {
+        if (why) {
+          yield* say(
+            `skipped ${folder} (${worktreeBranch}): ${why}, but has files hidden from git status`,
+          );
+        }
+        continue;
+      }
 
       let mergedPullRequest: MergedPullRequestHead | null = null;
       if (!why && used && !inDefault) {
@@ -1098,7 +1134,7 @@ export const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: Wo
         const match = yield* findSquashMergedPullRequest({
           git: gitRun,
           mainCheckout: root,
-          branchRef: `refs/heads/${worktreeBranch}`,
+          branchRef: checkedCommit,
           pullRequests,
         });
         if (match._tag === "merged") {
@@ -1149,6 +1185,7 @@ export const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: Wo
         const removed = yield* runWorktreeRm({
           target: realDir,
           merged: mergedPullRequest !== null,
+          expectedCommit: checkedCommit,
           baseDir: options.baseDir,
           cwd: root,
         }).pipe(Effect.result);
@@ -1162,7 +1199,13 @@ export const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: Wo
 
       // rm keeps <branch> after a squash merge, since the default branch doesn't contain it.
       if (mergedPullRequest === null) continue;
-      if (!(yield* git.refExists(root, `refs/heads/${branch}`))) continue;
+      const branchCommit = yield* git.stdout(root, [
+        "rev-parse",
+        "--verify",
+        "-q",
+        `refs/heads/${branch}^{commit}`,
+      ]);
+      if (branchCommit === null) continue;
       const holder = (yield* git.listWorktrees(root)).find(
         (other) => !other.prunable && other.branch === branch,
       );
@@ -1170,11 +1213,14 @@ export const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: Wo
         yield* say(`kept branch ${branch}: checked out in ${holder.path}`);
       } else if (
         !isProtectedDefaultBranchName(branch, defaultBranch.replace(/^origin\//, "")) &&
-        (yield* git.isAncestor(root, `refs/heads/${branch}`, mergedPullRequest.headSha))
+        (yield* git.isAncestor(root, branchCommit, mergedPullRequest.headSha))
       ) {
         if (dryRun) {
           yield* say(`would delete branch ${branch} (in PR #${mergedPullRequest.number})`);
-        } else if (yield* git.succeeds(root, ["branch", "-q", "-D", "--", branch])) {
+        } else if (
+          yield* git.succeeds(root, ["update-ref", "-d", `refs/heads/${branch}`, branchCommit])
+        ) {
+          yield* git.succeeds(root, ["config", "--remove-section", `branch.${branch}`]);
           yield* say(`deleted branch ${branch} (in PR #${mergedPullRequest.number})`);
         } else {
           failed = true;
@@ -1209,7 +1255,7 @@ export const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: Wo
     }
     for (const container of live) yield* gcRepo(container);
   } else {
-    const layout = yield* requireContainerLayout(git, cwd);
+    const layout = yield* requireContainerLayout(git, cwd, { readOnly: dryRun });
     if (!dryRun) yield* registerContainer(gate.baseDir, layout.container);
     yield* gcRepo(layout.container);
   }
@@ -1288,7 +1334,7 @@ const worktreeTrackCommand = Command.make("track", {
   baseDir: baseDirFlag,
   branch: Argument.String("branch").pipe(
     Argument.withDescription(
-      "Branch in main/ to track <prefix>/<branch> (default: the current one).",
+      "Branch in main/ to track <prefix>/<branch> (default: the current branch).",
     ),
     Argument.optional,
   ),

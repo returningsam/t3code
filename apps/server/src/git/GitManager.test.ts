@@ -3657,7 +3657,9 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         NodeFS.writeFileSync(NodePath.join(worktreeDir, "copy.txt"), "copy\n");
         yield* runGit(worktreeDir, ["add", "copy.txt"]);
         yield* runGit(worktreeDir, ["commit", "-m", "Copy"]);
-        yield* runGit(repoDir, ["branch", "--track", "fix/copy", "wt/fix/copy"]);
+        yield* runGit(repoDir, ["branch", "--track", "fix/copy", "main"]);
+        // main/ has `fix/copy` checked out but behind the worktree, as after a `git pull` to test.
+        yield* runGit(repoDir, ["checkout", "fix/copy"]);
 
         const { manager, providerCalls } = yield* makeManager({
           providerScenario: { prListSequence: [[], []] },

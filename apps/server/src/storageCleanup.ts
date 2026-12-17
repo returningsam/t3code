@@ -564,9 +564,13 @@ const make = Effect.gen(function* () {
       Effect.map((result) => result.code === 0),
     );
 
-  /** Why processes keep `worktreePath`, or null when none runs there. Fails closed without lsof. */
+  /**
+   * Why processes keep `worktreePath`, or null when none runs there. Without a working lsof it keeps
+   * the worktree only when `failClosed`: a thread's own checks already cover the worktrees it owns.
+   */
   const processesReason = Effect.fn("StorageCleanup.processesReason")(function* (
     worktreePath: string,
+    failClosed: boolean,
   ) {
     const realDir = yield* fs.realPath(worktreePath).pipe(Effect.orElseSucceed(() => null));
     const lsof = yield* processRunner
@@ -576,7 +580,7 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => null),
       );
     const users = realDir === null ? null : processesInside(lsof, realDir);
-    if (users === null) return "could not check for processes running in it";
+    if (users === null) return failClosed ? "could not check for processes running in it" : null;
     return users.length === 0 ? null : `in use by ${users.join(", ")}`;
   });
 
@@ -1846,7 +1850,7 @@ const make = Effect.gen(function* () {
       return { branch, defaultRef };
     });
     /**
-     * Whether `branch` shipped, as `wt gc` decides it: someone committed on it, and its tip is on
+     * Whether `branch` shipped, as `t3 worktree gc` decides it: someone committed on it, and its tip is on
      * the default branch or inside the head of a merged pull request from this repository.
      */
     const mergedBranch = Effect.fnUntraced(function* (input: {
@@ -1907,8 +1911,7 @@ const make = Effect.gen(function* () {
         } as const;
       return { _tag: "none" } as const;
     });
-    // `wt gc` drops `<branch>` after a squash merge when the pull request's head holds it and
-    // nothing has it checked out; the layout's own branch cleanup keeps one it no longer tracks.
+    // After a squash merge, `<branch>` goes when the pull request's head holds it and nothing has it.
     const deleteSquashMergedBranch = Effect.fnUntraced(function* (input: {
       readonly repository: string;
       readonly worktreeBranch: string;
@@ -2006,12 +2009,13 @@ const make = Effect.gen(function* () {
       ),
       ...deletedThreads.filter((_thread, index) => !groups.has(deletedKeys[index]!)),
     ];
-    // `t3 worktree new` makes layout worktrees no thread owns; these go by the `wt gc` rules alone.
+    // Worktrees `t3 worktree new` made have no thread, so only the `t3 worktree gc` rules apply.
     const cleanUnownedContainerWorktrees = Effect.fnUntraced(function* (input: {
       readonly state: ContainerLayoutState;
       readonly projectPath: string;
       readonly rules: WorktreeCleanupRules;
       readonly owned: ReadonlySet<string>;
+      readonly loadOwned: Effect.Effect<ReadonlySet<string> | null>;
       readonly handled: Set<string>;
     }) {
       const mainCheckout = input.state.mainCheckout;
@@ -2079,7 +2083,18 @@ const make = Effect.gen(function* () {
           const tipSha = trimAsciiWhitespace(tip.stdout);
           const integrated = yield* isAncestor(mainCheckout, tipSha, defaults.defaultRef);
           const ancestryReason = integrated ? `merged into ${defaults.branch}` : null;
-          // Git status before any pull request lookup, which goes to the host.
+          // Activity and git status come before any pull request lookup, which goes to the host.
+          const active = yield* worktreeRecentlyActive({
+            git: mergeCheckGit,
+            mainCheckout,
+            worktreePath: realPath,
+            branch,
+            nowMs: now,
+          }).pipe(Effect.provideService(FileSystem.FileSystem, fs));
+          if (active)
+            return ancestryReason === null
+              ? undefined
+              : keep(`${ancestryReason}, but active in the last hour`);
           const status = yield* mergeCheckGit(realPath, statusArgs);
           if (status.code !== 0)
             return ancestryReason === null
@@ -2100,15 +2115,7 @@ const make = Effect.gen(function* () {
           });
           if (merged._tag === "unavailable") return keep(merged.reason);
           if (merged._tag === "none") return;
-          const active = yield* worktreeRecentlyActive({
-            git: mergeCheckGit,
-            mainCheckout,
-            worktreePath: realPath,
-            branch,
-            nowMs: now,
-          }).pipe(Effect.provideService(FileSystem.FileSystem, fs));
-          if (active) return keep(`${merged.reason}, but active in the last hour`);
-          const busy = yield* processesReason(realPath);
+          const busy = yield* processesReason(realPath, true);
           if (busy !== null) return keep(`${merged.reason}, but ${busy}`);
           // Git status misses files hidden from it, which removal would delete.
           const localRules: WorktreeCleanupRules = {
@@ -2134,6 +2141,10 @@ const make = Effect.gen(function* () {
               ]);
               if (trimAsciiWhitespace(latestTip.stdout) !== tipSha)
                 return keep("commit changed since check");
+              const ownedNow = yield* input.loadOwned;
+              if (ownedNow === null) return keep("could not check which threads use it");
+              if (ownedNow.has(key) || ownedNow.has(pathKey(worktree.path)))
+                return keep("a thread started using it");
               const finalChanges = yield* localChangesReason(realPath, localRules);
               if (finalChanges !== null) return keep(finalChanges);
               const adminDir = yield* worktreeAdminDir(realPath);
@@ -2502,7 +2513,7 @@ const make = Effect.gen(function* () {
               if (blockedSinceLease !== null) return keep(blockedSinceLease);
               if (yield* settingsChangedSinceCheck) return keep("settings changed since check");
               if (mergedPr) {
-                const busy = yield* processesReason(taskFolder.root);
+                const busy = yield* processesReason(taskFolder.root, false);
                 if (busy !== null) return keep(busy);
               }
               const checkoutBytes = new Map<string, number | null>();
@@ -2816,7 +2827,7 @@ const make = Effect.gen(function* () {
             const adminDir = yield* worktreeAdminDir(worktreePath);
             // Terminals and sessions cover the processes T3 started; a merge also waits for others.
             if (mergedPr) {
-              const busy = yield* processesReason(worktreePath);
+              const busy = yield* processesReason(worktreePath, false);
               if (busy !== null) return keep(busy);
             }
             // Forced removal already discards local files; do not widen its final-check window.
@@ -2918,17 +2929,22 @@ const make = Effect.gen(function* () {
     );
     const handledWorktrees = new Set<string>();
     if (latestOrphanSettings.worktreeWorkflowEnabled && !isWorktreeDevHome) {
-      const ownedRows = yield* sql<{ worktreePath: string }>`
-        SELECT DISTINCT json_extract(payload_json, '$.worktreePath') AS "worktreePath"
-        FROM orchestration_v2_projection_threads
-        WHERE json_extract(payload_json, '$.worktreePath') IS NOT NULL
-      `.pipe(NodeSqliteClient.readOnly);
-      const owned = new Set<string>();
-      for (const row of ownedRows) {
-        if (isWslSharePath(row.worktreePath)) continue;
-        owned.add(pathKey(row.worktreePath));
-        owned.add(yield* canonical(row.worktreePath));
-      }
+      const loadOwned = Effect.fnUntraced(function* () {
+        const ownedRows = yield* sql<{ worktreePath: string }>`
+          SELECT DISTINCT json_extract(payload_json, '$.worktreePath') AS "worktreePath"
+          FROM orchestration_v2_projection_threads
+          WHERE json_extract(payload_json, '$.worktreePath') IS NOT NULL
+        `.pipe(NodeSqliteClient.readOnly);
+        const owned = new Set<string>();
+        for (const row of ownedRows) {
+          if (isWslSharePath(row.worktreePath)) continue;
+          owned.add(pathKey(row.worktreePath));
+          owned.add(yield* canonical(row.worktreePath));
+        }
+        return owned;
+      });
+      const owned = yield* loadOwned();
+      const loadOwnedOrNull = loadOwned().pipe(Effect.orElseSucceed(() => null));
       const seenCheckouts = new Set<string>();
       for (const project of snapshot.projects) {
         if (isWslSharePath(project.workspaceRoot)) continue;
@@ -2944,6 +2960,7 @@ const make = Effect.gen(function* () {
           projectPath: project.workspaceRoot,
           rules,
           owned,
+          loadOwned: loadOwnedOrNull,
           handled: handledWorktrees,
         }).pipe(
           Effect.catch((error) =>

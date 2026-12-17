@@ -3524,14 +3524,12 @@ export const make = Effect.gen(function* () {
     return worktree;
   });
 
-  // In the container layout the PR's branch name is `<name>`, but the worktree has
-  // `<prefix>/<name>` checked out and main/'s `<name>` only tracks it.
+  // In the container layout the PR's branch name is `<name>`, but the work is on `<prefix>/<name>`
+  // in a worktree. main/'s `<name>` only tracks it and may be behind, even when checked out.
   const resolveHeadCheckout = Effect.fn("GitManager.resolveHeadCheckout")(function* (
     cwd: string,
     headBranch: string,
   ) {
-    const exact = yield* worktreeOfBranch(cwd, headBranch).pipe(Effect.result);
-    if (exact._tag === "Success") return { cwd: exact.success, headBranch };
     const layout = yield* gitCore.containerLayout(cwd);
     if (layout !== null) {
       for (const prefix of worktreeBranchPrefixes(layout)) {
@@ -3541,7 +3539,7 @@ export const make = Effect.gen(function* () {
         if (Option.isSome(worktree)) return { cwd: worktree.value, headBranch: prefixed };
       }
     }
-    return yield* exact.failure;
+    return { cwd: yield* worktreeOfBranch(cwd, headBranch), headBranch };
   });
 
   const createPullRequest: GitManager["Service"]["createPullRequest"] = Effect.fn(

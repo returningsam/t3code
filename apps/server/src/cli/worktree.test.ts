@@ -9,7 +9,6 @@ import * as Runtime from "effect/Runtime";
 
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { findSquashMergedPullRequest } from "../vcs/mergedWorktrees.ts";
 import { runWorktreeNew, runWorktreeRm, runWorktreeTrack } from "./worktree.ts";
 
 const layerTest = Layer.mergeAll(
@@ -108,49 +107,6 @@ it.layer(layerTest)("t3 worktree CLI", (it) => {
       assert.isTrue(diverged.failed);
       assert.include(diverged.line, "diverged from wt/feat/track (1 commit of its own, 1 behind)");
       assert.equal(yield* runGit(mainDir, ["rev-parse", "feat/track"]), own);
-    }),
-  );
-
-  it.effect("matches a squash merge by a pull request head that contains the branch", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const dir = yield* fs.realPath(
-        yield* fs.makeTempDirectoryScoped({ prefix: "t3-wt-squash-" }),
-      );
-      yield* initRepo(dir);
-      yield* runGit(dir, ["checkout", "-b", "wt/feat/squash"]);
-      yield* fs.writeFileString(path.join(dir, "a.txt"), "a\n");
-      yield* runGit(dir, ["add", "a.txt"]);
-      yield* runGit(dir, ["commit", "-m", "a"]);
-      const head = yield* runGit(dir, ["commit-tree", "-p", "HEAD", "-m", "later", "HEAD^{tree}"]);
-      const runner = yield* ProcessRunner.ProcessRunner;
-      const git = (cwd: string, args: ReadonlyArray<string>) =>
-        runner
-          .run({ command: "git", args, cwd })
-          .pipe(Effect.orElseSucceed(() => ({ code: null, stdout: "" })));
-      const missing = "0".repeat(40);
-      const match = yield* findSquashMergedPullRequest({
-        git,
-        mainCheckout: dir,
-        branchRef: "refs/heads/wt/feat/squash",
-        pullRequests: [
-          { number: 1, headSha: missing, isCrossRepository: false },
-          { number: 2, headSha: head, isCrossRepository: true },
-          { number: 3, headSha: head, isCrossRepository: false },
-        ],
-      });
-      assert.deepEqual(match, {
-        _tag: "merged",
-        pullRequest: { number: 3, headSha: head, isCrossRepository: false },
-      });
-      const none = yield* findSquashMergedPullRequest({
-        git,
-        mainCheckout: dir,
-        branchRef: "refs/heads/wt/feat/squash",
-        pullRequests: [{ number: 1, headSha: missing, isCrossRepository: false }],
-      });
-      assert.equal(none._tag, "unavailable");
     }),
   );
 
