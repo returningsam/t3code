@@ -474,4 +474,76 @@ it.layer(layerTest)("t3 worktree CLI", (it) => {
         assert.equal(unpushedExists.code, 0);
       }),
   );
+
+  it.effect(
+    "keeps tracking branch with pushed commits not on wt/<branch> under --merged and reports origin tracking without --merged",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* writeBaseSettings(true);
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-wt-pushed-diverged-" }),
+        );
+        const originDir = path.join(root, "origin.git");
+        const container = path.join(root, "repo");
+        const mainDir = path.join(container, "main");
+        yield* fs.makeDirectory(originDir, { recursive: true });
+        yield* runGit(originDir, ["init", "--bare", "-b", "main"]);
+        yield* initRepo(mainDir);
+        yield* runGit(mainDir, ["remote", "add", "origin", originDir]);
+        yield* runGit(mainDir, ["push", "-u", "origin", "main"]);
+        yield* fs.writeFileString(path.join(container, "t3.json"), '{"containerLayout":true}\n');
+
+        // Case 1: --merged keeps a tracking branch with a pushed commit that wt/<branch> lacks.
+        const divergedWt = yield* runWorktreeNew({
+          branch: "feat/diverged",
+          baseDir,
+          cwd: mainDir,
+        });
+        yield* runGit(mainDir, ["checkout", "feat/diverged"]);
+        yield* fs.writeFileString(path.join(mainDir, "diverged.txt"), "pushed elsewhere\n");
+        yield* runGit(mainDir, ["add", "diverged.txt"]);
+        yield* runGit(mainDir, ["commit", "-m", "diverged commit"]);
+        yield* runGit(mainDir, ["push", "origin", "feat/diverged:refs/heads/backup-diverged"]);
+        yield* runGit(mainDir, ["checkout", "main"]);
+
+        const keptDiverged = yield* runWorktreeRm({
+          target: "feat/diverged",
+          merged: true,
+          baseDir,
+          cwd: mainDir,
+        });
+        assert.isFalse(yield* fs.exists(divergedWt));
+        assert.deepEqual(keptDiverged.trackingBranch, {
+          branch: "feat/diverged",
+          outcome: "kept",
+          reason: "has commits not on wt/feat/diverged",
+        });
+
+        // Case 2: without --merged, a tracking branch whose remote origin/<branch> exists restores origin upstream.
+        const publishedWt = yield* runWorktreeNew({
+          branch: "feat/published",
+          baseDir,
+          cwd: mainDir,
+        });
+        yield* runGit(publishedWt, ["push", "origin", "HEAD:feat/published"]);
+        const keptOrigin = yield* runWorktreeRm({
+          target: "feat/published",
+          merged: false,
+          baseDir,
+          cwd: mainDir,
+        });
+        assert.isFalse(yield* fs.exists(publishedWt));
+        assert.deepEqual(keptOrigin.trackingBranch, {
+          branch: "feat/published",
+          outcome: "kept",
+          reason: "tracks origin/feat/published",
+        });
+        assert.equal(
+          yield* runGit(mainDir, ["config", "--get", "branch.feat/published.remote"]),
+          "origin",
+        );
+      }),
+  );
 });

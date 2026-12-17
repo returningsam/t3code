@@ -85,6 +85,7 @@ import {
   branchPrefixPaths,
   CONTAINER_WORKTREES_FOLDER,
   containerLayoutBranchName,
+  isProtectedDefaultBranchName,
   legacyWtFileMigration,
   readContainerLayoutState,
   stripContainerWorktreeBranchPrefix,
@@ -10730,14 +10731,13 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         remotes.length === 0 ? null : remotes.includes("origin") ? "origin" : (remotes[0] ?? null);
       const remoteDefaultBranch =
         primaryRemote === null ? null : yield* resolveDefaultBranchName(input.cwd, primaryRemote);
+      const initDefaultBranch = yield* readConfigValue(input.cwd, "init.defaultBranch");
       const resolvedDefaultBranch =
         input.defaultBranch && input.defaultBranch.length > 0
           ? input.defaultBranch
-          : remoteDefaultBranch;
+          : (remoteDefaultBranch ?? initDefaultBranch);
       const isProtectedDefaultBranch = (branchName: string) =>
-        resolvedDefaultBranch !== null
-          ? branchName === resolvedDefaultBranch
-          : branchName === "main" || branchName === "master";
+        isProtectedDefaultBranchName(branchName, resolvedDefaultBranch);
 
       const validDefaultRef = yield* Effect.gen(function* () {
         if (input.defaultRef && (yield* resolveCommitSha(input.defaultRef)) !== null) {
@@ -10823,8 +10823,22 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         return false;
       });
 
-      const forceDeleteBranch = (branchName: string, removedReason: string) =>
-        executeGit(
+      const forceDeleteBranch = Effect.fnUntraced(function* (
+        branchName: string,
+        expectedSha: string | null,
+        removedReason: string,
+      ) {
+        if (expectedSha !== null) {
+          const currentSha = yield* resolveCommitSha(`refs/heads/${branchName}`);
+          if (currentSha !== expectedSha) {
+            return {
+              branch: branchName,
+              outcome: "kept",
+              reason: "Branch changed during cleanup",
+            } satisfies GitVcsDriver.ContainerBranchCleanupResult;
+          }
+        }
+        return yield* executeGit(
           "GitVcsDriver.cleanupContainerWorktreeBranches.deleteBranch",
           input.cwd,
           ["branch", "-q", "-D", "--", branchName],
@@ -10847,6 +10861,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             }),
           ),
         );
+      });
 
       const repairKeptTrackingUpstream = Effect.gen(function* () {
         const hasRemoteTracking =
@@ -10905,50 +10920,29 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             },
           ];
         }
-        return [yield* forceDeleteBranch(trackingBranch, "Worktree was removed")];
+        return [yield* forceDeleteBranch(trackingBranch, trackingSha, "Worktree was removed")];
       }
 
-      let wtKeepReason: string | null = null;
-      if (worktreeBranchExists) {
-        if (isProtectedDefaultBranch(input.worktreeBranch)) {
-          wtKeepReason = "Default branch";
-        } else {
-          const checkedOutPath = checkedOutPaths.get(input.worktreeBranch);
-          if (checkedOutPath !== undefined) {
-            wtKeepReason = yield* checkedOutReason(checkedOutPath);
-          } else {
-            const safeToDelete =
-              worktreeSha !== null &&
-              ((validDefaultRef !== null &&
-                (yield* isAncestorRef(input.cwd, worktreeSha, validDefaultRef))) ||
-                (yield* hasNoUnpushedCommits(worktreeSha, input.worktreeBranch)));
-            if (!safeToDelete) {
-              wtKeepReason = "Has unpushed commits";
-            }
-          }
-        }
-      }
+      const mergedKeepReason = Effect.fnUntraced(function* (
+        branchName: string,
+        sha: string | null,
+      ) {
+        if (isProtectedDefaultBranch(branchName)) return "Default branch";
+        const checkedOutPath = checkedOutPaths.get(branchName);
+        if (checkedOutPath !== undefined) return yield* checkedOutReason(checkedOutPath);
+        const safeToDelete =
+          sha !== null &&
+          ((validDefaultRef !== null && (yield* isAncestorRef(input.cwd, sha, validDefaultRef))) ||
+            (yield* hasNoUnpushedCommits(sha, branchName)));
+        return safeToDelete ? null : "Has unpushed commits";
+      });
 
-      let trackingKeepReason: string | null = null;
-      if (trackingTracksWorktree) {
-        if (isProtectedDefaultBranch(trackingBranch)) {
-          trackingKeepReason = "Default branch";
-        } else {
-          const checkedOutPath = checkedOutPaths.get(trackingBranch);
-          if (checkedOutPath !== undefined) {
-            trackingKeepReason = yield* checkedOutReason(checkedOutPath);
-          } else {
-            const safeToDelete =
-              trackingSha !== null &&
-              ((validDefaultRef !== null &&
-                (yield* isAncestorRef(input.cwd, trackingSha, validDefaultRef))) ||
-                (yield* hasNoUnpushedCommits(trackingSha, trackingBranch)));
-            if (!safeToDelete) {
-              trackingKeepReason = "Has unpushed commits";
-            }
-          }
-        }
-      }
+      const wtKeepReason = worktreeBranchExists
+        ? yield* mergedKeepReason(input.worktreeBranch, worktreeSha)
+        : null;
+      const trackingKeepReason = trackingTracksWorktree
+        ? yield* mergedKeepReason(trackingBranch, trackingSha)
+        : null;
 
       const results: GitVcsDriver.ContainerBranchCleanupResult[] = [];
       let worktreeBranchDeleted = false;
@@ -10958,6 +10952,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         } else {
           const wtResult = yield* forceDeleteBranch(
             input.worktreeBranch,
+            worktreeSha,
             "Pull request was merged",
           );
           worktreeBranchDeleted = wtResult.outcome === "removed";
@@ -10971,6 +10966,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         } else {
           const trackingResult = yield* forceDeleteBranch(
             trackingBranch,
+            trackingSha,
             "Pull request was merged",
           );
           if (trackingResult.outcome !== "removed" && worktreeBranchDeleted) {

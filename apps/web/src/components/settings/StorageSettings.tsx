@@ -354,6 +354,14 @@ function CleanupResults({
         ]
           .filter(Boolean)
           .join(" · ");
+        const branchOutcomeText =
+          entry.kind === "branch"
+            ? entry.outcome === "removed"
+              ? gt`Removed`
+              : entry.outcome === "kept"
+                ? gt`Kept`
+                : gt`Failed`
+            : null;
         return (
           <SettingsRow
             key={`${entry.kind}:${entry.projectPath ?? ""}:${entry.branch ?? entry.path ?? index}:${entry.threadId ?? index}`}
@@ -404,9 +412,18 @@ function CleanupResults({
               </span>
             }
             control={
-              (entry.outcome === "removed" || (entry.outcome === "kept" && entry.bytes !== null)) &&
-              controlText.length > 0 && (
-                <span className="text-xs text-muted-foreground">{controlText}</span>
+              branchOutcomeText !== null ? (
+                <span
+                  className={`text-xs ${entry.outcome === "failed" ? "text-destructive" : "text-muted-foreground"}`}
+                >
+                  {branchOutcomeText}
+                </span>
+              ) : (
+                (entry.outcome === "removed" ||
+                  (entry.outcome === "kept" && entry.bytes !== null)) &&
+                controlText.length > 0 && (
+                  <span className="text-xs text-muted-foreground">{controlText}</span>
+                )
               )
             }
           />

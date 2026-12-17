@@ -287,5 +287,7 @@ it("renders removed and kept branch cleanup report entries", async () => {
   await expect
     .element(screen.getByRole("heading", { name: "feat/cleanup", exact: true }))
     .toBeVisible();
+  await expect.element(screen.getByText("Removed", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Kept", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Has unpushed commits")).toBeVisible();
 });

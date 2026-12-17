@@ -7056,6 +7056,12 @@ it.live(
       const gitWorkflowLayer = GitWorkflowService.layer.pipe(
         Layer.provide(Layer.succeed(GitVcsDriver.GitVcsDriver, gitDriver)),
         Layer.provide(
+          Layer.succeed(
+            ContainerLayoutEnabled,
+            Effect.sync(() => workflowEnabled),
+          ),
+        ),
+        Layer.provide(
           Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
             detect: () => Effect.succeed(null),
           }),

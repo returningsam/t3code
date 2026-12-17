@@ -17,6 +17,7 @@ import {
   CONTAINER_MAIN_FOLDER,
   CONTAINER_WORKTREES_FOLDER,
   type GitWorktreeListEntry,
+  isProtectedDefaultBranchName,
   legacyWtFileMigration,
   parseWorktreeListPorcelain,
   readContainerLayoutState,
@@ -713,7 +714,7 @@ export const runWorktreeRm = Effect.fn("cli.worktree.rm")(function* (options: Wo
           outcome: "kept",
           reason: `checked out in ${checkedOut.path}`,
         };
-      } else if (branch === defaultBranchShort) {
+      } else if (isProtectedDefaultBranchName(branch, defaultBranchShort)) {
         yield* restoreOrUnsetUpstream();
         trackingBranch = {
           branch,

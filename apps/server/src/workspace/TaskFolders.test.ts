@@ -1283,7 +1283,7 @@ const withContainerLayoutState = <A, E>(
   const layer = layerTaskFoldersWithGit(state).pipe(
     Layer.provideMerge(
       GitVcsDriver.layer.pipe(
-        Layer.provide(
+        Layer.provideMerge(
           Layer.succeed(
             ContainerLayoutEnabled,
             Effect.sync(() => enabled),
@@ -1506,6 +1506,50 @@ it.live(
           yield* run(web, "branch", "--format=%(refname:short)", "--list", "wt/feat-on"),
           "wt/feat-on",
         );
+      }),
+    ),
+);
+
+it.live(
+  "preserves pre-existing tracking branches when addRepository rollback runs for an existing branch",
+  () =>
+    withContainerLayoutState((state) =>
+      Effect.gen(function* () {
+        const { fileSystem, path, tmp, run, repository } = yield* fixture;
+        const taskFolders = yield* TaskFolders.TaskFolders;
+        const api = yield* repository("shop/api/main");
+        const web = yield* repository("shop/web/main");
+        yield* fileSystem.writeFileString(
+          path.join(tmp, "shop", "api", "t3.json"),
+          '{"containerLayout":true}\n',
+        );
+        yield* fileSystem.writeFileString(
+          path.join(tmp, "shop", "web", "t3.json"),
+          '{"containerLayout":true}\n',
+        );
+        state.workspaceRoot = path.join(tmp, "shop");
+        state.trackedFolders = tracked(api, web);
+
+        const { taskFolder, branch } = yield* create("feat-preexisting", [{ path: api }]);
+        assert.equal(branch, "wt/feat-preexisting");
+        state.thread = { worktreePath: taskFolder.root, branch };
+
+        // Pre-create both wt/feat-preexisting and its tracking branch feat-preexisting in web.
+        yield* run(web, "branch", "wt/feat-preexisting");
+        yield* run(web, "branch", "feat-preexisting", "wt/feat-preexisting");
+        yield* run(web, "branch", "--set-upstream-to=wt/feat-preexisting", "feat-preexisting");
+
+        state.onPut = Effect.fail(
+          new TaskFolderError({ operation: "add-repository", detail: "disk full" }),
+        );
+        yield* taskFolders.addRepository({ threadId, repositoryPath: web }).pipe(Effect.flip);
+        state.onPut = undefined;
+
+        const webBranches = (yield* run(web, "branch", "--format=%(refname:short)"))
+          .split("\n")
+          .filter(Boolean)
+          .toSorted();
+        assert.deepEqual(webBranches, ["feat-preexisting", "main", "wt/feat-preexisting"]);
       }),
     ),
 );

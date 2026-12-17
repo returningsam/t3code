@@ -40,6 +40,7 @@ import {
 import { trimAsciiWhitespace } from "@t3tools/contracts";
 import * as GitManager from "./GitManager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { ContainerLayoutEnabled } from "../vcs/ContainerLayoutEnabled.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
 
@@ -303,6 +304,7 @@ export const make = Effect.gen(function* () {
 
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const containerLayoutEnabled = yield* ContainerLayoutEnabled;
 
   // Nested projects and path aliases must share the checkout's branch-mutation lease.
   const withCheckoutLease = <A, E, R>(rootPath: string, effect: Effect.Effect<A, E, R>) =>
@@ -685,6 +687,9 @@ export const make = Effect.gen(function* () {
     removeWorktreeAndCleanupBranches: Effect.fn(
       "GitWorkflowService.removeWorktreeAndCleanupBranches",
     )(function* (input) {
+      if (!(yield* containerLayoutEnabled)) {
+        return yield* git.removeWorktree(input);
+      }
       const worktreePath = path.resolve(input.cwd, input.path);
       const realWorktreePath = yield* fileSystem
         .realPath(worktreePath)

@@ -3692,6 +3692,7 @@ describe("container-layout worktree and tracking-branch cleanup", () => {
         const tfContext = yield* Layer.build(
           layerTaskFoldersWithGit(tfState).pipe(
             Layer.provide(Layer.succeed(GitVcsDriver.GitVcsDriver, fx.git)),
+            Layer.provide(Layer.succeed(ContainerLayoutEnabled, Effect.succeed(true))),
             Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
           ),
         );
@@ -3740,5 +3741,235 @@ describe("container-layout worktree and tracking-branch cleanup", () => {
         ]);
       }),
     ),
+  );
+
+  it.live(
+    "does not treat a zero-commit container worktree as merged via an old historical PR on the stripped branch",
+    () =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          const fx = yield* containerCleanupFixture({
+            worktreeWorkflowEnabled: true,
+            storageCleanup: { worktreeOnMerge: true, worktreeUnchanged: false },
+          });
+          const fresh = yield* fx.createContainerWorktree("feat/reused-name");
+          const mainSha = (yield* fx.command(fx.mainDir, ["rev-parse", "main"])).stdout.trim();
+          // Historical PR merged before this thread existed, even with a matching fast-forward SHA.
+          fx.setThreads([
+            shell({
+              branch: fresh.refName,
+              worktreePath: fresh.path,
+              createdAt: DateTime.makeUnsafe("2026-06-10T10:00:00.000Z"),
+              updatedAt: DateTime.makeUnsafe("2026-06-10T10:00:00.000Z"),
+            }),
+          ]);
+          fx.setBranchPullRequests({
+            "feat/reused-name": {
+              number: 4,
+              title: "Old merged PR",
+              url: "https://github.com/org/repo/pull/4",
+              baseRef: "main",
+              headRef: "feat/reused-name",
+              state: "merged",
+              closedAt: null,
+              mergedAt: "2026-06-09T10:00:00.000Z",
+              updatedAt: "2026-06-09T10:00:00.000Z",
+              headSha: mainSha,
+              repositoryKey: "github.com/org/repo",
+            },
+          });
+
+          const report = yield* fx.service.runNow;
+          expect(yield* fx.fs.exists(fresh.path)).toBe(true);
+          expect(report.entries.some((entry) => entry.kind === "branch")).toBe(false);
+          expect(yield* fx.branchList(fx.mainDir)).toEqual([
+            "feat/reused-name",
+            "main",
+            "wt/feat/reused-name",
+          ]);
+        }),
+      ),
+  );
+
+  it.live("falls back to the stripped branch PR even when wt/<branch> has a closed PR", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const fx = yield* containerCleanupFixture({
+          worktreeWorkflowEnabled: true,
+          storageCleanup: { worktreeOnMerge: true, worktreeUnchanged: false },
+        });
+        const wt = yield* fx.createContainerWorktree("feat/closed-wt-pr");
+        yield* fx.fs.writeFileString(fx.path.join(wt.path, "work.txt"), "shipped\n");
+        yield* fx.command(wt.path, ["add", "."]);
+        yield* fx.command(wt.path, ["commit", "-m", "shipped work"]);
+        const headSha = (yield* fx.command(wt.path, ["rev-parse", "HEAD"])).stdout.trim();
+
+        fx.setThreads([shell({ branch: wt.refName, worktreePath: wt.path })]);
+        fx.setBranchPullRequests({
+          "wt/feat/closed-wt-pr": {
+            number: 11,
+            title: "Accidental wt PR",
+            url: "https://github.com/org/repo/pull/11",
+            baseRef: "main",
+            headRef: "wt/feat/closed-wt-pr",
+            state: "closed",
+            closedAt: "2026-06-10T10:30:00.000Z",
+            mergedAt: null,
+            updatedAt: "2026-06-10T10:30:00.000Z",
+            headSha,
+            repositoryKey: "github.com/org/repo",
+          },
+          "feat/closed-wt-pr": {
+            number: 12,
+            title: "Real merged PR",
+            url: "https://github.com/org/repo/pull/12",
+            baseRef: "main",
+            headRef: "feat/closed-wt-pr",
+            state: "merged",
+            closedAt: null,
+            mergedAt: "2026-06-10T11:00:00.000Z",
+            updatedAt: "2026-06-10T11:00:00.000Z",
+            headSha,
+            repositoryKey: "github.com/org/repo",
+          },
+        });
+
+        const report = yield* fx.service.runNow;
+        expect(yield* fx.fs.exists(wt.path)).toBe(false);
+        expect(report.entries.filter((entry) => entry.kind === "branch")).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ branch: "wt/feat/closed-wt-pr", outcome: "removed" }),
+            expect.objectContaining({ branch: "feat/closed-wt-pr", outcome: "removed" }),
+          ]),
+        );
+        expect(yield* fx.branchList(fx.mainDir)).toEqual(["main"]);
+      }),
+    ),
+  );
+
+  it.live("skips container layout cleanup when t3.json explicitly sets containerLayout false", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const fx = yield* containerCleanupFixture({
+          worktreeWorkflowEnabled: true,
+          withRemote: false,
+          storageCleanup: { worktreeAfterDays: 8 },
+        });
+        const wt = yield* fx.createContainerWorktree("feat/opt-out");
+        yield* fx.fs.writeFileString(
+          fx.path.join(fx.container, "t3.json"),
+          '{"containerLayout":false}\n',
+        );
+        fx.setThreads([shell({ branch: wt.refName, worktreePath: wt.path })]);
+
+        const report = yield* fx.service.runNow;
+        expect(yield* fx.fs.exists(wt.path)).toBe(true);
+        expect(report.entries).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              kind: "worktree",
+              outcome: "kept",
+              reason: "Outside the managed worktree folder",
+            }),
+          ]),
+        );
+        expect(yield* fx.branchList(fx.mainDir)).toEqual([
+          "feat/opt-out",
+          "main",
+          "wt/feat/opt-out",
+        ]);
+      }),
+    ),
+  );
+
+  it.live(
+    "protects main in a local-only repo even when the main checkout is switched to another branch",
+    () =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          const fx = yield* containerCleanupFixture({
+            worktreeWorkflowEnabled: true,
+            withRemote: false,
+            storageCleanup: { worktreeUnchanged: true, worktreeAfterDays: null },
+          });
+          // Create wt/main with local main tracking wt/main, then switch main/ to develop ahead of main.
+          yield* fx.command(fx.mainDir, ["checkout", "-b", "develop"]);
+          yield* fx.fs.writeFileString(fx.path.join(fx.mainDir, "dev.txt"), "dev\n");
+          yield* fx.command(fx.mainDir, ["add", "."]);
+          yield* fx.command(fx.mainDir, ["commit", "-m", "develop commit"]);
+
+          const wtPath = fx.path.join(fx.container, "worktrees", "wt-main");
+          yield* fx.command(fx.mainDir, ["worktree", "add", "-b", "wt/main", wtPath, "main"]);
+          yield* fx.command(fx.mainDir, ["branch", "--set-upstream-to=wt/main", "main"]);
+
+          fx.setThreads([
+            shell({ branch: "wt/main", worktreePath: wtPath, settledAt: at(-DAY_MS) }),
+          ]);
+          const report = yield* fx.service.runNow;
+          expect(yield* fx.fs.exists(wtPath)).toBe(false);
+          expect(yield* fx.branchList(fx.mainDir)).toContain("main");
+          expect(report.entries.filter((entry) => entry.kind === "branch")).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                branch: "main",
+                outcome: "kept",
+                reason: "Default branch",
+              }),
+            ]),
+          );
+        }),
+      ),
+  );
+
+  it.live(
+    "prioritizes kept branch entries ahead of routine not-due worktrees at the report cap",
+    () =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          const fx = yield* containerCleanupFixture({
+            worktreeWorkflowEnabled: true,
+            withRemote: false,
+            storageCleanup: { worktreeAfterDays: 8 },
+          });
+          const checkedOut = yield* fx.createContainerWorktree("feat/high-priority");
+          yield* fx.command(fx.mainDir, ["checkout", "feat/high-priority"]);
+
+          const routineThreads: OrchestrationV2ThreadShell[] = [];
+          for (let index = 0; index < 205; index++) {
+            const routinePath = fx.path.join(fx.container, "worktrees", `wt-routine-${index}`);
+            yield* fx.fs.makeDirectory(routinePath, { recursive: true });
+            routineThreads.push(
+              shell({
+                id: ThreadId.make(`routine-${index}`),
+                branch: `wt/routine-${index}`,
+                worktreePath: routinePath,
+                createdAt: DateTime.makeUnsafe("2026-06-10T11:59:00.000Z"),
+                updatedAt: DateTime.makeUnsafe("2026-06-10T11:59:00.000Z"),
+              }),
+            );
+          }
+          fx.setThreads([
+            ...routineThreads,
+            shell({
+              id: ThreadId.make("t-priority"),
+              branch: checkedOut.refName,
+              worktreePath: checkedOut.path,
+            }),
+          ]);
+
+          const report = yield* fx.service.runNow;
+          expect(report.entries.length).toBe(200);
+          expect(report.omittedCount).toBeGreaterThan(0);
+          expect(report.entries).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                kind: "branch",
+                branch: "feat/high-priority",
+                outcome: "kept",
+              }),
+            ]),
+          );
+        }),
+      ),
   );
 });

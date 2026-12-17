@@ -280,17 +280,27 @@ export function isRecognizedContainerLayoutState(
   );
 }
 
-/** Strips a recognized container worktree branch prefix, returning null for temporary or non-prefixed branches. */
+/** True for branches that cleanup must never delete: `main`, `master`, or the resolved default. */
+export function isProtectedDefaultBranchName(
+  branchName: string,
+  defaultBranch?: string | null,
+): boolean {
+  return (
+    branchName === "main" ||
+    branchName === "master" ||
+    (defaultBranch != null && defaultBranch.length > 0 && branchName === defaultBranch)
+  );
+}
+
+/** Strips an active container layout's worktree branch prefix, returning null for opt-out, temporary, or non-prefixed branches. */
 export function stripContainerWorktreeBranchPrefix(
   state: ContainerLayoutState | null,
   worktreeBranch: string,
 ): string | null {
-  if (!isRecognizedContainerLayoutState(state) || isTemporaryWorktreeBranch(worktreeBranch)) {
+  if (state?.layout == null || isTemporaryWorktreeBranch(worktreeBranch)) {
     return null;
   }
-  const prefixes = [
-    ...new Set([state.settings.branchPrefix, ...worktreeBranchPrefixes(state.layout)]),
-  ].toSorted((left, right) => right.length - left.length);
+  const prefixes = worktreeBranchPrefixes(state.layout);
   const matched = prefixes.find((prefix) => worktreeBranch.startsWith(`${prefix}/`));
   if (matched === undefined) return null;
   const stripped = worktreeBranch.slice(matched.length + 1);

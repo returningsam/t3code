@@ -66,7 +66,6 @@ import {
   CONTAINER_MAIN_FOLDER,
   CONTAINER_WORKTREES_FOLDER,
   type ContainerLayoutState,
-  isRecognizedContainerLayoutState,
   readContainerLayoutState,
   stripContainerWorktreeBranchPrefix,
 } from "./vcs/containerLayout.ts";
@@ -1355,7 +1354,7 @@ const make = Effect.gen(function* () {
       const state = yield* readCachedContainerLayoutState(
         path.join(container, CONTAINER_MAIN_FOLDER, ".git"),
       );
-      return isRecognizedContainerLayoutState(state);
+      return state?.layout != null;
     });
     const strippedContainerBranch = Effect.fnUntraced(function* (
       worktreePath: string,
@@ -2046,9 +2045,9 @@ const make = Effect.gen(function* () {
               refreshedDefaultRefs.set(repositoryCwd, refreshed);
             }
             yield* refresh;
+            resolvedDefaultRef = defaultRef;
+            resolvedDefaultBranch = branch;
           }
-          resolvedDefaultRef = defaultRef;
-          resolvedDefaultBranch = branch;
           const base = yield* git.resolveCommit({
             cwd: worktreePath,
             revision: defaultRef,
@@ -2077,39 +2076,93 @@ const make = Effect.gen(function* () {
             mergedPr = true;
             removalReason = "work is on the default branch";
           }
-          if (!eligible && remote !== null && settings.worktreeOnMerge && thread.branch !== null) {
-            const publishedBranch = yield* strippedContainerBranch(worktreePath, thread.branch);
-            const lookupOptions = {
-              refresh: true,
-              retryFailure: trigger === "manual",
-              includeHeadRepository: true,
-            };
-            let pullRequest = yield* gitManager.branchPullRequest(
-              { cwd: worktreePath, branch: thread.branch },
-              lookupOptions,
+          const lookupContainerPullRequest = Effect.fnUntraced(function* (
+            branchName: string,
+            allowUnpublishedLookup = false,
+          ) {
+            return yield* gitManager.branchPullRequest(
+              { cwd: worktreePath, branch: branchName },
+              {
+                refresh: true,
+                retryFailure: trigger === "manual",
+                includeHeadRepository: true,
+                ...(allowUnpublishedLookup ? { allowUnpublishedLookup: true } : {}),
+              },
             );
-            if (pullRequest === null && publishedBranch !== null) {
-              pullRequest = yield* gitManager.branchPullRequest(
-                { cwd: worktreePath, branch: publishedBranch },
-                { ...lookupOptions, allowUnpublishedLookup: true },
-              );
+          });
+          const fastForwardPredatesThread = (
+            pullRequest: GitManager.GitBranchPullRequest | null,
+          ) => {
+            if (head.commitSha !== base.commitSha) return false;
+            const mergedAtMs =
+              pullRequest?.mergedAt != null ? Date.parse(pullRequest.mergedAt) : Number.NaN;
+            return (
+              !Number.isFinite(mergedAtMs) || mergedAtMs < DateTime.toEpochMillis(thread.createdAt)
+            );
+          };
+          if (!eligible && remote !== null && settings.worktreeOnMerge && thread.branch !== null) {
+            const primaryPullRequest = yield* lookupContainerPullRequest(thread.branch);
+            let matchedPullRequest: GitManager.GitBranchPullRequest | null = null;
+            if (
+              storageCleanupPullRequestMerged(primaryPullRequest, {
+                branch: thread.branch,
+                defaultBranch: branch,
+                headSha: head.commitSha,
+                integrated,
+              })
+            ) {
+              matchedPullRequest = primaryPullRequest;
+            } else {
+              const publishedBranch = yield* strippedContainerBranch(worktreePath, thread.branch);
+              if (publishedBranch !== null) {
+                const fallbackPullRequest = yield* lookupContainerPullRequest(
+                  publishedBranch,
+                  true,
+                );
+                if (
+                  !fastForwardPredatesThread(fallbackPullRequest) &&
+                  storageCleanupPullRequestMerged(fallbackPullRequest, {
+                    branch: publishedBranch,
+                    defaultBranch: branch,
+                    headSha: head.commitSha,
+                    integrated: false,
+                  })
+                ) {
+                  matchedPullRequest = fallbackPullRequest;
+                }
+              }
             }
-            eligible = storageCleanupPullRequestMerged(pullRequest, {
-              branch: thread.branch,
-              publishedBranch,
-              defaultBranch: branch,
-              headSha: head.commitSha,
-              integrated,
-            });
-            if (eligible) {
+            if (matchedPullRequest !== null) {
+              eligible = true;
               mergedPr = true;
-              mergedPrHeadSha = pullRequest?.headSha ?? null;
+              mergedPrHeadSha = matchedPullRequest.headSha ?? null;
               removalReason = "pull request was merged";
             }
           }
           // Squash and rebase merges leave a subagent's commits off the default branch, so
           // its work counts as shipped when a parent's merged pull request head contains it.
           if (!eligible && subagentFinished && remote !== null) {
+            const parentPullRequestShipped = Effect.fnUntraced(function* (
+              pullRequest: GitManager.GitBranchPullRequest | null,
+              expectedHeadRef: string | null,
+            ) {
+              const headSha = pullRequest?.headSha;
+              if (
+                pullRequest?.state !== "merged" ||
+                pullRequest.baseRef !== branch ||
+                (expectedHeadRef !== null && pullRequest.headRef !== expectedHeadRef) ||
+                typeof headSha !== "string" ||
+                !/^[0-9a-f]{40,64}$/i.test(headSha)
+              )
+                return null;
+              const shipped = yield* git.execute({
+                operation: "StorageCleanup.shippedThroughParent",
+                cwd: worktreePath,
+                args: ["merge-base", "--is-ancestor", head.commitSha, headSha],
+                allowNonZeroExit: true,
+              });
+              return shipped.exitCode === 0 ? headSha : null;
+            });
             const seen = new Set<string>([thread.id]);
             let child: Pick<OrchestrationV2ThreadShell, "lineage"> = thread;
             while (!eligible && child.lineage.relationshipToParent === "subagent") {
@@ -2118,43 +2171,30 @@ const make = Effect.gen(function* () {
               seen.add(parent.id);
               child = parent;
               if (parent.branch === null || parent.branch === thread.branch) continue;
-              const parentPublishedBranch = yield* strippedContainerBranch(
-                worktreePath,
-                parent.branch,
-              );
-              const lookupOptions = {
-                refresh: true,
-                retryFailure: trigger === "manual",
-                includeHeadRepository: true,
-              };
-              let pullRequest = yield* gitManager.branchPullRequest(
-                { cwd: worktreePath, branch: parent.branch },
-                lookupOptions,
-              );
-              if (pullRequest === null && parentPublishedBranch !== null) {
-                pullRequest = yield* gitManager.branchPullRequest(
-                  { cwd: worktreePath, branch: parentPublishedBranch },
-                  { ...lookupOptions, allowUnpublishedLookup: true },
+              const primaryParentPr = yield* lookupContainerPullRequest(parent.branch);
+              let shippedHeadSha = yield* parentPullRequestShipped(primaryParentPr, null);
+              if (shippedHeadSha === null) {
+                const parentPublishedBranch = yield* strippedContainerBranch(
+                  worktreePath,
+                  parent.branch,
                 );
+                if (parentPublishedBranch !== null) {
+                  const fallbackParentPr = yield* lookupContainerPullRequest(
+                    parentPublishedBranch,
+                    true,
+                  );
+                  if (!fastForwardPredatesThread(fallbackParentPr)) {
+                    shippedHeadSha = yield* parentPullRequestShipped(
+                      fallbackParentPr,
+                      parentPublishedBranch,
+                    );
+                  }
+                }
               }
-              const headSha = pullRequest?.headSha;
-              if (
-                pullRequest?.state !== "merged" ||
-                pullRequest.baseRef !== branch ||
-                typeof headSha !== "string" ||
-                !/^[0-9a-f]{40,64}$/i.test(headSha)
-              )
-                continue;
-              const shipped = yield* git.execute({
-                operation: "StorageCleanup.shippedThroughParent",
-                cwd: worktreePath,
-                args: ["merge-base", "--is-ancestor", head.commitSha, headSha],
-                allowNonZeroExit: true,
-              });
-              eligible = shipped.exitCode === 0;
-              if (eligible) {
+              if (shippedHeadSha !== null) {
+                eligible = true;
                 mergedPr = true;
-                mergedPrHeadSha = headSha;
+                mergedPrHeadSha = shippedHeadSha;
                 removalReason = "parent's pull request was merged";
               }
             }
@@ -2274,7 +2314,10 @@ const make = Effect.gen(function* () {
     }
     const allProjects = yield* projectStore.list({ includeDeleted: true });
     const orphanRoots = [...roots];
-    if (serverSettings.worktreeWorkflowEnabled && !isWorktreeDevHome) {
+    const latestOrphanSettings = yield* settingsService.getSettings.pipe(
+      Effect.orElseSucceed(() => serverSettings),
+    );
+    if (latestOrphanSettings.worktreeWorkflowEnabled && !isWorktreeDevHome) {
       const seenRoots = new Set(orphanRoots.map(pathKey));
       for (const project of allProjects) {
         if (isWslSharePath(project.workspaceRoot)) continue;
@@ -2283,7 +2326,7 @@ const make = Effect.gen(function* () {
           .realPath(resolvedWorkspace)
           .pipe(Effect.orElseSucceed(() => resolvedWorkspace));
         const state = yield* readCachedContainerLayoutState(path.join(realWorkspace, ".git"));
-        if (!isRecognizedContainerLayoutState(state) || state.container === null) continue;
+        if (state?.layout == null || state.container === null) continue;
         const containerWorktreesDir = path.join(state.container, CONTAINER_WORKTREES_FOLDER);
         const realContainerRoot = yield* fs.exists(containerWorktreesDir).pipe(
           Effect.flatMap((exists) =>
@@ -2611,7 +2654,7 @@ const make = Effect.gen(function* () {
         ? 0
         : entry.outcome === "removed"
           ? 1
-          : entry.kind === "worktree" && entry.threadId === null
+          : entry.kind === "branch" || (entry.kind === "worktree" && entry.threadId === null)
             ? 2
             : 3;
     const latestReport: StorageCleanupReport = {
