@@ -2,8 +2,13 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import type { ContainerScreenshotsConfig } from "@t3tools/contracts";
+import {
+  type ContainerScreenshotScreen,
+  type ContainerScreenshotsConfig,
+  T3_PROJECT_FILE_NAME,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -14,7 +19,9 @@ import { runHeavyJob, withHeavyQueueLock } from "../heavyQueue/heavyQueueCore.ts
 import {
   CONTAINER_MAIN_FOLDER,
   CONTAINER_WORKTREES_FOLDER,
+  isWritableContainerFile,
   parseWorktreeListPorcelain,
+  updateContainerFile,
   worktreeBranchPrefixes,
 } from "../vcs/containerLayout.ts";
 import { unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
@@ -22,7 +29,12 @@ import { captureScreensWithPlaywright, type CapturedScreenResult } from "./brows
 import {
   DEFAULT_SCREENSHOTS_LOCKFILES,
   DEFAULT_SCREENSHOTS_WORKTREE_NAME,
+  migrateLegacyScreenshotsCaches,
+  MIGRATED_WT_RUNNER_DIR,
+  readScreenshotsConfigFile,
   readScreenshotsConfigForRepo,
+  type ScreenshotsCacheMigration,
+  type ScreenshotsConfigReadResult,
 } from "./config.ts";
 
 export class ScreenshotsRunnerError extends Schema.TaggedError<ScreenshotsRunnerError>()(
@@ -56,7 +68,29 @@ interface RunnerServerRecord {
   readonly url: string;
   readonly worktreePath: string;
   readonly startedAt: string;
+  /** Null in records written before servers were restarted on a changed command. */
+  readonly command: string | null;
 }
+
+/** `devCommand` or one entry of `servers`, resolved against the runner worktree. */
+interface RunnerServerSpec {
+  readonly label: string;
+  readonly command: string;
+  readonly cwd: string;
+  readonly env: Readonly<Record<string, string>>;
+  readonly url: string | null;
+  readonly readyPattern: string | undefined;
+  readonly readyUrl: string | undefined;
+  readonly rebuildPattern: string | undefined;
+  readonly watchPaths: ReadonlyArray<string> | undefined;
+  readonly recordPath: string;
+  readonly logPath: string;
+}
+
+const SERVER_RECORD_FILE = /^server(?:-[A-Za-z0-9][A-Za-z0-9._-]*)?\.json$/;
+const DEFAULT_READY_TIMEOUT_MS = 60_000;
+// No rebuild line to wait for, so give file watchers a moment to see the checkout change.
+const REBUILD_SETTLE_MS = 2_000;
 
 interface ProcessIdentity {
   readonly pgid: number;
@@ -67,6 +101,12 @@ export interface ScreenshotsRunnerCaptureOptions {
   readonly sha: string;
   readonly outDir: string;
   readonly screens?: ReadonlyArray<string> | undefined;
+  /** Screens for this pass only, replacing configured screens of the same name. */
+  readonly extraScreens?: ReadonlyArray<ContainerScreenshotScreen> | undefined;
+  /** The file `extraScreens` came from, handed to a custom `captureCommand`. */
+  readonly screensFile?: string | undefined;
+  /** Query parameters added to every page in the pass, such as a colorway or a role. */
+  readonly flags?: Readonly<Record<string, string>> | undefined;
   readonly stateDir: string;
   readonly baseDir?: string | undefined;
   readonly cwd: string;
@@ -82,6 +122,7 @@ export interface ScreenshotsRunnerCaptureOptions {
         readonly worktreePath: string;
         readonly config: ContainerScreenshotsConfig;
         readonly screens?: ReadonlyArray<string> | undefined;
+        readonly flags: Readonly<Record<string, string>>;
       }) => Promise<ReadonlyArray<CapturedScreenResult>>)
     | undefined;
 }
@@ -105,6 +146,7 @@ export interface ScreenshotsRunnerDownResult {
   readonly cacheDir: string;
   readonly stopped: boolean;
   readonly pid: number | null;
+  readonly pids: ReadonlyArray<number>;
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -283,8 +325,7 @@ function listDescendantPids(rootPid: number, platform: NodeJS.Platform): Array<n
   return descendants;
 }
 
-function readServerRecord(runnerDir: string): RunnerServerRecord | null {
-  const filePath = NodePath.join(runnerDir, "server.json");
+function readServerRecord(filePath: string): RunnerServerRecord | null {
   if (!NodeFS.existsSync(filePath)) return null;
   try {
     const parsed = JSON.parse(NodeFS.readFileSync(filePath, "utf8")) as Record<string, unknown>;
@@ -324,20 +365,19 @@ function readServerRecord(runnerDir: string): RunnerServerRecord | null {
       url: parsed.url,
       worktreePath: parsed.worktreePath,
       startedAt: parsed.startedAt,
+      command: typeof parsed.command === "string" ? parsed.command : null,
     };
   } catch {
     return null;
   }
 }
 
-function writeServerRecord(runnerDir: string, record: RunnerServerRecord): void {
-  NodeFS.mkdirSync(runnerDir, { recursive: true });
-  const filePath = NodePath.join(runnerDir, "server.json");
+function writeServerRecord(filePath: string, record: RunnerServerRecord): void {
+  NodeFS.mkdirSync(NodePath.dirname(filePath), { recursive: true });
   NodeFS.writeFileSync(filePath, `${JSON.stringify(record, null, 2)}\n`, "utf8");
 }
 
-function removeServerRecord(runnerDir: string): void {
-  const filePath = NodePath.join(runnerDir, "server.json");
+function removeServerRecord(filePath: string): void {
   try {
     NodeFS.unlinkSync(filePath);
   } catch {
@@ -350,21 +390,21 @@ function removeServerRecord(runnerDir: string): void {
  * Never kills processes by name or command-line pattern.
  */
 async function stopRunnerServer(
-  runnerDir: string,
+  recordPath: string,
   platform: NodeJS.Platform,
 ): Promise<{
   readonly stopped: boolean;
   readonly pid: number | null;
 }> {
-  const record = readServerRecord(runnerDir);
+  const record = readServerRecord(recordPath);
   if (record === null) {
-    removeServerRecord(runnerDir);
+    removeServerRecord(recordPath);
     return { stopped: false, pid: null };
   }
 
   const identity = matchesRecordedServerProcess(record, platform);
   if (!identity.matches) {
-    removeServerRecord(runnerDir);
+    removeServerRecord(recordPath);
     return { stopped: false, pid: null };
   }
 
@@ -412,8 +452,117 @@ async function stopRunnerServer(
     }
   }
 
-  removeServerRecord(runnerDir);
+  removeServerRecord(recordPath);
   return { stopped: true, pid };
+}
+
+/** Stops every server recorded in `runnerDir`, including ones no longer in the config. */
+async function stopAllRunnerServers(
+  runnerDir: string,
+  platform: NodeJS.Platform,
+): Promise<ReadonlyArray<number>> {
+  let names: ReadonlyArray<string>;
+  try {
+    names = NodeFS.readdirSync(runnerDir);
+  } catch {
+    return [];
+  }
+  const pids: Array<number> = [];
+  for (const name of names.filter((entry) => SERVER_RECORD_FILE.test(entry)).toSorted()) {
+    const result = await stopRunnerServer(NodePath.join(runnerDir, name), platform);
+    if (result.stopped && result.pid !== null) pids.push(result.pid);
+  }
+  return pids;
+}
+
+function resolveServerSpecs(
+  config: ContainerScreenshotsConfig,
+  worktreePath: string,
+  runnerDir: string,
+): ReadonlyArray<RunnerServerSpec> {
+  const specs: Array<RunnerServerSpec> = [
+    {
+      label: "devCommand",
+      command: config.devCommand,
+      cwd: worktreePath,
+      env: config.env ?? {},
+      url: config.url,
+      readyPattern: config.readyPattern,
+      readyUrl: config.readyUrl,
+      rebuildPattern: config.rebuildPattern,
+      watchPaths: config.watchPaths,
+      recordPath: NodePath.join(runnerDir, "server.json"),
+      logPath: NodePath.join(runnerDir, "server.log"),
+    },
+  ];
+  const seen = new Set<string>();
+  for (const server of config.servers ?? []) {
+    if (seen.has(server.name)) {
+      throw new Error(`Screenshot servers list names "${server.name}" more than once.`);
+    }
+    seen.add(server.name);
+    const cwd = NodePath.resolve(worktreePath, server.cwd ?? ".");
+    const relative = NodePath.relative(worktreePath, cwd);
+    if (relative.startsWith("..") || NodePath.isAbsolute(relative)) {
+      throw new Error(
+        `Screenshot server "${server.name}" has cwd "${server.cwd}" outside the runner worktree.`,
+      );
+    }
+    specs.push({
+      label: `servers.${server.name}`,
+      command: server.command,
+      cwd,
+      env: { ...config.env, ...server.env },
+      url: null,
+      readyPattern: server.readyPattern,
+      readyUrl: server.readyUrl,
+      rebuildPattern: server.rebuildPattern,
+      watchPaths: server.watchPaths,
+      recordPath: NodePath.join(runnerDir, `server-${server.name}.json`),
+      logPath: NodePath.join(runnerDir, `server-${server.name}.log`),
+    });
+  }
+  return specs;
+}
+
+function readLogSize(logPath: string): number {
+  try {
+    return NodeFS.statSync(logPath).size;
+  } catch {
+    return 0;
+  }
+}
+
+function readLogSince(logPath: string, offset: number): string {
+  try {
+    const fd = NodeFS.openSync(logPath, "r");
+    try {
+      const size = NodeFS.fstatSync(fd).size;
+      if (size <= offset) return "";
+      const buffer = Buffer.alloc(size - offset);
+      NodeFS.readSync(fd, buffer, 0, buffer.length, offset);
+      return buffer.toString("utf8");
+    } finally {
+      NodeFS.closeSync(fd);
+    }
+  } catch {
+    return "";
+  }
+}
+
+async function probeUrl(url: string, strict: boolean): Promise<boolean> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2_000);
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      return strict ? response.status >= 200 && response.status < 400 : response.status < 500;
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return false;
+  }
 }
 
 function shellCommandTuple(
@@ -437,58 +586,85 @@ function readLogTail(logPath: string, maxChars = 2000): string {
 
 async function waitForDevServerReady(input: {
   readonly pid: number;
-  readonly logPath: string;
-  readonly config: ContainerScreenshotsConfig;
+  readonly spec: RunnerServerSpec;
+  readonly timeoutMs: number;
 }): Promise<void> {
-  const timeoutMs = input.config.readyTimeoutMs ?? 60_000;
+  const { spec, timeoutMs } = input;
   const deadline = Date.now() + timeoutMs;
-  const readyRegex =
-    input.config.readyPattern !== undefined ? new RegExp(input.config.readyPattern) : null;
-  const probeUrl = input.config.readyUrl ?? (readyRegex === null ? input.config.url : undefined);
+  const readyRegex = spec.readyPattern !== undefined ? new RegExp(spec.readyPattern) : null;
+  const probe = spec.readyUrl ?? (readyRegex === null ? spec.url : null) ?? undefined;
   let patternMatched = readyRegex === null;
 
   while (Date.now() < deadline) {
     if (!isProcessAlive(input.pid)) {
-      const tail = readLogTail(input.logPath);
+      const tail = readLogTail(spec.logPath);
       throw new Error(
-        `Screenshot runner dev server exited before becoming ready.${tail ? `\n${tail}` : ""}`,
+        `Screenshot runner ${spec.label} exited before becoming ready.${tail ? `\n${tail}` : ""}`,
       );
     }
 
     if (!patternMatched && readyRegex !== null) {
-      const logText = readLogTail(input.logPath, 64 * 1024);
+      const logText = readLogTail(spec.logPath, 64 * 1024);
       if (readyRegex.test(logText)) {
         patternMatched = true;
       }
     }
 
     if (patternMatched) {
-      if (probeUrl === undefined) return;
-      try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 2_000);
-        try {
-          const response = await fetch(probeUrl, { signal: controller.signal });
-          const ok =
-            input.config.readyUrl !== undefined
-              ? response.status >= 200 && response.status < 400
-              : response.status < 500;
-          if (ok) return;
-        } finally {
-          clearTimeout(timer);
-        }
-      } catch {
-        // Server not accepting HTTP requests yet.
-      }
+      if (probe === undefined) return;
+      if (await probeUrl(probe, spec.readyUrl !== undefined)) return;
     }
 
     await sleep(150);
   }
 
-  const tail = readLogTail(input.logPath);
+  const tail = readLogTail(spec.logPath);
   throw new Error(
-    `Timed out after ${timeoutMs}ms waiting for screenshot runner dev server at ${probeUrl ?? input.config.url}.${tail ? `\n${tail}` : ""}`,
+    `Timed out after ${timeoutMs}ms waiting for screenshot runner ${spec.label} at ${probe ?? spec.readyPattern ?? spec.command}.${tail ? `\n${tail}` : ""}`,
   );
+}
+
+/**
+ * Waits for a running server to pick up a checkout change: a new `rebuildPattern` line after
+ * `logOffset`, or a short settle without one, then its URL answering again.
+ */
+async function waitForDevServerRebuild(input: {
+  readonly pid: number;
+  readonly spec: RunnerServerSpec;
+  readonly logOffset: number;
+  readonly timeoutMs: number;
+}): Promise<void> {
+  const { spec, timeoutMs } = input;
+  const deadline = Date.now() + timeoutMs;
+  if (spec.rebuildPattern === undefined) {
+    await sleep(REBUILD_SETTLE_MS);
+  } else {
+    const rebuildRegex = new RegExp(spec.rebuildPattern);
+    while (!rebuildRegex.test(readLogSince(spec.logPath, input.logOffset))) {
+      if (!isProcessAlive(input.pid)) {
+        const tail = readLogTail(spec.logPath);
+        throw new Error(
+          `Screenshot runner ${spec.label} exited while rebuilding.${tail ? `\n${tail}` : ""}`,
+        );
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `Screenshot runner ${spec.label} printed no new line matching rebuildPattern within ${timeoutMs}ms after the checkout changed. If this change does not touch what it builds, set watchPaths. See ${spec.logPath}.`,
+        );
+      }
+      await sleep(250);
+    }
+  }
+  const probe = spec.readyUrl ?? spec.url ?? undefined;
+  if (probe === undefined) return;
+  while (!(await probeUrl(probe, spec.readyUrl !== undefined))) {
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `Screenshot runner ${spec.label} stopped answering at ${probe} after the checkout changed.`,
+      );
+    }
+    await sleep(150);
+  }
 }
 
 async function isHttpEndpointInUse(url: string): Promise<boolean> {
@@ -506,55 +682,56 @@ async function isHttpEndpointInUse(url: string): Promise<boolean> {
   }
 }
 
-async function ensureDevServerUp(input: {
-  readonly runnerDir: string;
+/** The recorded server for `spec`, if it is alive and was started for this worktree and command. */
+function findReusableServer(
+  spec: RunnerServerSpec,
+  worktreePath: string,
+  platform: NodeJS.Platform,
+): RunnerServerRecord | null {
+  const existing = readServerRecord(spec.recordPath);
+  if (
+    existing !== null &&
+    existing.command === spec.command &&
+    NodePath.resolve(existing.worktreePath) === NodePath.resolve(worktreePath) &&
+    matchesRecordedServerProcess(existing, platform).matches
+  ) {
+    return existing;
+  }
+  return null;
+}
+
+async function startDevServer(input: {
+  readonly spec: RunnerServerSpec;
   readonly worktreePath: string;
   readonly targetSha: string;
-  readonly config: ContainerScreenshotsConfig;
+  readonly timeoutMs: number;
   readonly env: NodeJS.ProcessEnv;
   readonly platform: NodeJS.Platform;
 }): Promise<void> {
-  const existing = readServerRecord(input.runnerDir);
-  if (
-    existing !== null &&
-    existing.sha === input.targetSha &&
-    NodePath.resolve(existing.worktreePath) === NodePath.resolve(input.worktreePath) &&
-    matchesRecordedServerProcess(existing, input.platform).matches
-  ) {
-    return;
-  }
+  const { spec } = input;
+  await stopRunnerServer(spec.recordPath, input.platform);
 
-  if (existing !== null) {
-    await stopRunnerServer(input.runnerDir, input.platform);
-  }
-
-  const preflightUrls = new Set<string>([input.config.url]);
-  if (input.config.readyUrl !== undefined) {
-    preflightUrls.add(input.config.readyUrl);
-  }
-  for (const probeUrl of preflightUrls) {
-    if (await isHttpEndpointInUse(probeUrl)) {
+  const preflightUrls = new Set<string>();
+  if (spec.url !== null) preflightUrls.add(spec.url);
+  if (spec.readyUrl !== undefined) preflightUrls.add(spec.readyUrl);
+  for (const url of preflightUrls) {
+    if (await isHttpEndpointInUse(url)) {
       throw new Error(
-        `Screenshot runner port is already in use at ${probeUrl}. Stop the existing server or configure a dedicated port in t3.json.`,
+        `Screenshot runner port is already in use at ${url}. Stop the existing server or configure a dedicated port in t3.json.`,
       );
     }
   }
 
-  NodeFS.mkdirSync(input.runnerDir, { recursive: true });
-  const logPath = NodePath.join(input.runnerDir, "server.log");
-  const logFd = NodeFS.openSync(logPath, "w");
-  const [executable, args] = shellCommandTuple(input.config.devCommand, input.platform);
+  NodeFS.mkdirSync(NodePath.dirname(spec.logPath), { recursive: true });
+  const logFd = NodeFS.openSync(spec.logPath, "w");
+  const [executable, args] = shellCommandTuple(spec.command, input.platform);
   const detached = input.platform !== "win32";
-  const mergedEnv: NodeJS.ProcessEnv = {
-    ...input.env,
-    ...input.config.env,
-  };
 
   let child: NodeChildProcess.ChildProcess;
   try {
     child = NodeChildProcess.spawn(executable, [...args], {
-      cwd: input.worktreePath,
-      env: mergedEnv,
+      cwd: spec.cwd,
+      env: { ...input.env, ...spec.env },
       stdio: ["ignore", logFd, logFd],
       detached,
     });
@@ -563,30 +740,27 @@ async function ensureDevServerUp(input: {
   }
 
   if (child.pid === undefined) {
-    throw new Error(`Failed to start screenshot runner dev command: ${input.config.devCommand}`);
+    throw new Error(`Failed to start screenshot runner ${spec.label}: ${spec.command}`);
   }
   child.unref();
 
   const identity = readProcessIdentity(child.pid, input.platform);
-  writeServerRecord(input.runnerDir, {
+  writeServerRecord(spec.recordPath, {
     pid: child.pid,
     pgid: identity?.pgid ?? null,
     lstart: identity?.lstart ?? null,
     detached,
     sha: input.targetSha,
-    url: input.config.url,
+    url: spec.url ?? spec.readyUrl ?? "",
     worktreePath: input.worktreePath,
     startedAt: new Date().toISOString(),
+    command: spec.command,
   });
 
   try {
-    await waitForDevServerReady({
-      pid: child.pid,
-      logPath,
-      config: input.config,
-    });
+    await waitForDevServerReady({ pid: child.pid, spec, timeoutMs: input.timeoutMs });
   } catch (error) {
-    const stopped = await stopRunnerServer(input.runnerDir, input.platform);
+    const stopped = await stopRunnerServer(spec.recordPath, input.platform);
     if (!stopped.stopped && identity === null && isProcessAlive(child.pid)) {
       try {
         if (detached) process.kill(-child.pid, "SIGKILL");
@@ -740,40 +914,70 @@ function resolveTargetCommit(
   return requireGitSync(mainCheckout, ["rev-parse", "--verify", `${sha}^{commit}`], env, platform);
 }
 
-function runShellSyncOrThrow(
-  command: string,
-  cwd: string,
-  env: NodeJS.ProcessEnv,
-  platform: NodeJS.Platform,
-  label: string,
-): void {
-  const [executable, args] = shellCommandTuple(command, platform);
-  const result = NodeChildProcess.spawnSync(executable, [...args], {
-    cwd,
-    env,
-    encoding: "utf8",
+async function runInstallCommand(input: {
+  readonly command: string;
+  readonly worktreePath: string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly platform: NodeJS.Platform;
+  readonly stateDir: string;
+  readonly lockPath: string | undefined;
+  readonly holderPath: string | undefined;
+}): Promise<void> {
+  const [shellBin, shellArgs] = shellCommandTuple(input.command, input.platform);
+  const result = await runHeavyJob({
+    stateDir: input.stateDir,
+    lockPath: input.lockPath,
+    holderPath: input.holderPath,
+    env: input.env,
+    platform: input.platform,
+    command: [shellBin, ...shellArgs],
+    cwd: input.worktreePath,
+    source: "t3-cli",
+    stdio: "pipe",
   });
-  if (result.error) {
-    throw new Error(`${label} failed: ${result.error.message}`);
-  }
-  if (result.status !== 0) {
-    const detail = (result.stderr || result.stdout || "").trim();
+  if (result.exitCode !== 0) {
+    const detail = (result.stderr || result.stdout).trim();
     throw new Error(
-      `${label} exited with code ${result.status ?? 1}${detail ? `: ${detail}` : ""}`,
+      `Screenshot runner installCommand exited with code ${result.exitCode}${detail ? `: ${detail}` : ""}`,
     );
   }
 }
 
-export const runScreenshotsDown = Effect.fn("screenshots.runner.down")(function* (
-  options: ScreenshotsRunnerDownOptions,
-) {
+function describeMigrations(
+  migrations: ReadonlyArray<ScreenshotsCacheMigration>,
+): ReadonlyArray<string> {
+  return migrations.map((migration) => {
+    const kept =
+      migration.kept.length > 0
+        ? `; left ${migration.kept.join(", ")} in place because ${migration.to} already has them`
+        : "";
+    return `moved ${migration.moved.length} item(s) from ${migration.from} to ${migration.to}${kept}`;
+  });
+}
+
+function migrateCachesForRepo(
+  repo: ScreenshotsConfigReadResult,
+  env: NodeJS.ProcessEnv,
+): ReadonlyArray<ScreenshotsCacheMigration> {
+  if (repo.state.container === null || repo.state.insideWorkTree) return [];
+  return migrateLegacyScreenshotsCaches({
+    container: repo.state.container,
+    legacyName: repo.state.legacy?.name ?? null,
+    homeDir: env.HOME?.trim() || NodeOS.homedir(),
+    wtShotsDir: env.WT_SHOTS_DIR,
+  });
+}
+
+const readRepoForRunner = Effect.fn("screenshots.runner.readRepo")(function* (options: {
+  readonly cwd: string;
+  readonly stateDir: string;
+  readonly env: NodeJS.ProcessEnv;
+}) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
-  const env = options.env ?? process.env;
-
   const gitCommonDir = yield* Effect.try({
-    try: () => discoverGitCommonDirSync(options.cwd, env, platform),
+    try: () => discoverGitCommonDirSync(options.cwd, options.env, platform),
     catch: toRunnerError,
   });
   const repo = yield* readScreenshotsConfigForRepo(fileSystem, path, {
@@ -783,56 +987,169 @@ export const runScreenshotsDown = Effect.fn("screenshots.runner.down")(function*
   if (repo === null) {
     return yield* new ScreenshotsRunnerError({ detail: "Bare repositories are not supported." });
   }
-  const runnerDir = path.join(repo.cacheDir, "runner");
-  const result = yield* Effect.tryPromise({
-    try: () => stopRunnerServer(runnerDir, platform),
+  return repo;
+});
+
+export const runScreenshotsDown = Effect.fn("screenshots.runner.down")(function* (
+  options: ScreenshotsRunnerDownOptions,
+) {
+  const platform = yield* HostProcess.Platform;
+  const env = options.env ?? process.env;
+  const repo = yield* readRepoForRunner({ cwd: options.cwd, stateDir: options.stateDir, env });
+  const pids = yield* Effect.tryPromise({
+    try: () => stopAllRunnerServers(NodePath.join(repo.cacheDir, "runner"), platform),
     catch: toRunnerError,
   });
   return {
     cacheDir: repo.cacheDir,
-    stopped: result.stopped,
-    pid: result.pid,
+    stopped: pids.length > 0,
+    pid: pids[0] ?? null,
+    pids,
   } satisfies ScreenshotsRunnerDownResult;
 });
+
+export interface ScreenshotsSetupOptions {
+  readonly stateDir: string;
+  readonly cwd: string;
+  readonly env?: NodeJS.ProcessEnv | undefined;
+  /** A JSON file holding the `screenshots` block to write. Without it, only reports and migrates. */
+  readonly configFile?: string | undefined;
+}
+
+export interface ScreenshotsSetupResult {
+  readonly configPath: string;
+  readonly cacheDir: string;
+  readonly configured: boolean;
+  readonly wrote: boolean;
+  readonly lines: ReadonlyArray<string>;
+}
+
+/**
+ * Moves legacy wt caches into `<container>/.t3-shots` and, given a config file, writes its
+ * `screenshots` block into `<container>/t3.json`. Never writes inside a Git work tree.
+ */
+export const runScreenshotsSetup = Effect.fn("screenshots.runner.setup")(function* (
+  options: ScreenshotsSetupOptions,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const env = options.env ?? process.env;
+  const repo = yield* readRepoForRunner({ cwd: options.cwd, stateDir: options.stateDir, env });
+  const container = repo.state.container;
+  const containerFile = repo.state.file;
+  if (container === null || repo.state.insideWorkTree || containerFile === null) {
+    return yield* new ScreenshotsRunnerError({
+      detail:
+        "Screenshots setup needs a container layout: the main checkout in a folder named main, inside a container folder that is not itself in a Git work tree. It never writes t3.json inside the repository.",
+    });
+  }
+  const configPath = path.join(container, T3_PROJECT_FILE_NAME);
+  const lines: Array<string> = [];
+
+  const migrations = yield* Effect.try({
+    try: () => migrateCachesForRepo(repo, env),
+    catch: toRunnerError,
+  });
+  lines.push(...describeMigrations(migrations));
+
+  let wrote = false;
+  let configured = repo.config !== null;
+  let ignoredKeys = repo.ignoredKeys;
+  if (options.configFile !== undefined) {
+    const configFile = options.configFile;
+    const block = yield* Effect.try({
+      try: () => readScreenshotsConfigFile(configFile),
+      catch: toRunnerError,
+    });
+    if (!isWritableContainerFile(containerFile)) {
+      return yield* new ScreenshotsRunnerError({
+        detail: `${configPath} can't be saved (${containerFile.status}). Fix it by hand, then run setup again.`,
+      });
+    }
+    wrote = yield* updateContainerFile(fileSystem, path, container, (file) => ({
+      ...file.json,
+      screenshots: block.raw,
+    })).pipe(Effect.mapError(toRunnerError));
+    configured = true;
+    ignoredKeys = [];
+    lines.push(wrote ? `wrote screenshots config to ${configPath}` : `${configPath} unchanged`);
+  } else {
+    lines.push(
+      configured
+        ? `screenshots config: ${configPath}`
+        : `no screenshots config in ${configPath}; write one with t3 screenshots setup <file>`,
+    );
+  }
+  if (ignoredKeys.length > 0) {
+    lines.push(
+      `t3.json screenshots keys ignored (unknown or wrong type): ${ignoredKeys.join(", ")}`,
+    );
+  }
+  lines.push(`cache: ${repo.cacheDir}`);
+  const wtRunner = path.join(repo.cacheDir, MIGRATED_WT_RUNNER_DIR);
+  if (NodeFS.existsSync(wtRunner)) {
+    lines.push(`wt runner scripts: ${wtRunner}`);
+  }
+  return {
+    configPath,
+    cacheDir: repo.cacheDir,
+    configured,
+    wrote,
+    lines,
+  } satisfies ScreenshotsSetupResult;
+});
+
+function encodeCaptureFlags(flags: Readonly<Record<string, string>>): string {
+  return JSON.stringify(flags);
+}
+
+function mergeScreens(
+  configured: ReadonlyArray<ContainerScreenshotScreen>,
+  extra: ReadonlyArray<ContainerScreenshotScreen>,
+): ReadonlyArray<ContainerScreenshotScreen> {
+  const extraNames = new Set(extra.map((screen) => screen.name));
+  return [...configured.filter((screen) => !extraNames.has(screen.name)), ...extra];
+}
 
 export const runScreenshotsCapture = Effect.fn("screenshots.runner.capture")(function* (
   options: ScreenshotsRunnerCaptureOptions,
 ) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
   const env = options.env ?? process.env;
 
-  const gitCommonDir = yield* Effect.try({
-    try: () => discoverGitCommonDirSync(options.cwd, env, platform),
-    catch: toRunnerError,
-  });
-  const repo = yield* readScreenshotsConfigForRepo(fileSystem, path, {
-    gitCommonDir,
-    stateDir: options.stateDir,
-  });
-  if (repo === null) {
-    return yield* new ScreenshotsRunnerError({ detail: "Bare repositories are not supported." });
-  }
+  const repo = yield* readRepoForRunner({ cwd: options.cwd, stateDir: options.stateDir, env });
   if (repo.refusedInsideWorkTree) {
     return yield* new ScreenshotsRunnerError({
       detail:
         "Refusing to read t3.json inside a Git work tree. Place screenshot configuration in <container>/t3.json outside the repository.",
     });
   }
+  const migrations = yield* Effect.try({
+    try: () => migrateCachesForRepo(repo, env),
+    catch: toRunnerError,
+  });
+  for (const line of describeMigrations(migrations)) options.onLine?.(line);
   if (repo.config === null) {
     return yield* new ScreenshotsRunnerError({
       detail:
         repo.configPath !== null
-          ? `No valid "screenshots" configuration found in ${repo.configPath}.`
+          ? `No valid "screenshots" configuration found in ${repo.configPath}. Write one with t3 screenshots setup <file>.`
           : 'No container t3.json with a "screenshots" configuration is available for this repository.',
     });
   }
+  if (repo.ignoredKeys.length > 0) {
+    options.onLine?.(
+      `t3.json screenshots keys ignored (unknown or wrong type): ${repo.ignoredKeys.join(", ")}`,
+    );
+  }
 
   const config = repo.config;
-  const runnerDir = path.join(repo.cacheDir, "runner");
+  const runnerDir = NodePath.join(repo.cacheDir, "runner");
   const worktreeName = config.worktreeName ?? DEFAULT_SCREENSHOTS_WORKTREE_NAME;
+  const timeoutMs = config.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
+  const flags = options.flags ?? {};
+  const screens = mergeScreens(config.screens ?? [], options.extraScreens ?? []);
 
   return yield* Effect.tryPromise({
     try: async () => {
@@ -850,49 +1167,65 @@ export const runScreenshotsCapture = Effect.fn("screenshots.runner.capture")(fun
       });
 
       assertCleanWorktree(worktreePath, env, platform, "has local changes before capture");
+      const servers = resolveServerSpecs(config, worktreePath, runnerDir);
 
       const oldHead = requireGitSync(worktreePath, ["rev-parse", "HEAD"], env, platform);
       const isOnBranch =
         runGitSync(worktreePath, ["symbolic-ref", "--quiet", "HEAD"], env, platform).code === 0;
-      const lockfiles = config.lockfiles ?? DEFAULT_SCREENSHOTS_LOCKFILES;
-      const lockfilesChanged =
-        oldHead !== targetSha &&
+      const headChanged = oldHead !== targetSha;
+      const changedSince = (paths: ReadonlyArray<string>) =>
         runGitSync(
           worktreePath,
-          ["diff", "--quiet", oldHead, targetSha, "--", ...lockfiles],
+          ["diff", "--quiet", oldHead, targetSha, "--", ...paths],
           env,
           platform,
         ).code === 1;
+      const lockfiles = config.lockfiles ?? DEFAULT_SCREENSHOTS_LOCKFILES;
+      const lockfilesChanged = headChanged && changedSince(lockfiles);
+      const logOffsets = new Map(servers.map((spec) => [spec.label, readLogSize(spec.logPath)]));
 
-      if (oldHead !== targetSha || isOnBranch) {
-        await stopRunnerServer(runnerDir, platform);
+      if (headChanged || isOnBranch) {
         requireGitSync(worktreePath, ["switch", "-q", "--detach", targetSha], env, platform);
       }
 
-      if (config.installCommand !== undefined) {
-        const depsHash = computeLockfilesFingerprint(worktreePath, lockfiles);
-        if (created || lockfilesChanged || readDepsHash(runnerDir) !== depsHash) {
-          await stopRunnerServer(runnerDir, platform);
-          runShellSyncOrThrow(
-            config.installCommand,
-            worktreePath,
-            { ...env, ...config.env },
-            platform,
-            "Screenshot runner installCommand",
-          );
-          writeDepsHash(runnerDir, depsHash);
-        }
+      // Like wt: only changed dependencies restart the servers. Source changes rebuild in place.
+      const depsHash =
+        config.installCommand !== undefined
+          ? computeLockfilesFingerprint(worktreePath, lockfiles)
+          : null;
+      const needsInstall =
+        depsHash !== null && (created || lockfilesChanged || readDepsHash(runnerDir) !== depsHash);
+      if (lockfilesChanged || needsInstall) {
+        await stopAllRunnerServers(runnerDir, platform);
+      }
+      if (needsInstall && config.installCommand !== undefined && depsHash !== null) {
+        await runInstallCommand({
+          command: config.installCommand,
+          worktreePath,
+          env: { ...env, ...config.env },
+          platform,
+          stateDir: options.stateDir,
+          lockPath: options.lockPath,
+          holderPath: options.holderPath,
+        });
+        writeDepsHash(runnerDir, depsHash);
       }
 
-      // Start or reuse dev server OUTSIDE the heavy queue lock.
-      await ensureDevServerUp({
-        runnerDir,
-        worktreePath,
-        targetSha,
-        config,
-        env,
-        platform,
-      });
+      for (const spec of servers) {
+        const running = findReusableServer(spec, worktreePath, platform);
+        if (running === null) {
+          await startDevServer({ spec, worktreePath, targetSha, timeoutMs, env, platform });
+          continue;
+        }
+        if (headChanged && (spec.watchPaths === undefined || changedSince(spec.watchPaths))) {
+          await waitForDevServerRebuild({
+            pid: running.pid,
+            spec,
+            logOffset: logOffsets.get(spec.label) ?? 0,
+            timeoutMs,
+          });
+        }
+      }
 
       const headBeforeCapture = requireGitSync(worktreePath, ["rev-parse", "HEAD"], env, platform);
       if (headBeforeCapture !== targetSha) {
@@ -905,33 +1238,34 @@ export const runScreenshotsCapture = Effect.fn("screenshots.runner.capture")(fun
       const outDir = NodePath.resolve(options.outDir);
       NodeFS.mkdirSync(outDir, { recursive: true });
 
-      let screens: ReadonlyArray<CapturedScreenResult> = [];
+      let captured: ReadonlyArray<CapturedScreenResult> = [];
       let waitedMs = 0;
+      const lockOptions = {
+        stateDir: options.stateDir,
+        lockPath: options.lockPath,
+        holderPath: options.holderPath,
+        env,
+        platform,
+        command: ["t3", "screenshots", "capture", "--sha", targetSha.slice(0, 7)],
+        cwd: worktreePath,
+        source: "t3-cli",
+        foreground: true,
+      } as const;
 
       // Acquire the heavy queue lock ONLY for this single capture pass, releasing immediately after.
       if (options.capturePassOverride !== undefined) {
-        const locked = await withHeavyQueueLock(
-          {
-            stateDir: options.stateDir,
-            lockPath: options.lockPath,
-            holderPath: options.holderPath,
-            env,
-            platform,
-            command: ["t3", "screenshots", "capture", "--sha", targetSha.slice(0, 7)],
-            cwd: worktreePath,
-            source: "t3-cli",
-            foreground: true,
-          },
-          () =>
-            options.capturePassOverride!({
-              sha: targetSha,
-              outDir,
-              worktreePath,
-              config,
-              screens: options.screens,
-            }),
+        const capturePass = options.capturePassOverride;
+        const locked = await withHeavyQueueLock(lockOptions, () =>
+          capturePass({
+            sha: targetSha,
+            outDir,
+            worktreePath,
+            config,
+            screens: options.screens,
+            flags,
+          }),
         );
-        screens = locked.value;
+        captured = locked.value;
         waitedMs = locked.waitedMs;
       } else if (config.captureCommand !== undefined) {
         const [shellBin, shellArgs] = shellCommandTuple(config.captureCommand, platform);
@@ -941,20 +1275,18 @@ export const runScreenshotsCapture = Effect.fn("screenshots.runner.capture")(fun
           T3_SHOTS_URL: config.url,
           T3_SHOTS_OUT: outDir,
           T3_SHOTS_SHA: targetSha,
+          T3_SHOTS_FLAGS: encodeCaptureFlags(flags),
           ...(options.screens && options.screens.length > 0
             ? { T3_SHOTS_SCREENS: options.screens.join(",") }
             : {}),
+          ...(options.screensFile !== undefined
+            ? { T3_SHOTS_SCREENS_FILE: NodePath.resolve(options.screensFile) }
+            : {}),
         };
         const result = await runHeavyJob({
-          stateDir: options.stateDir,
-          lockPath: options.lockPath,
-          holderPath: options.holderPath,
+          ...lockOptions,
           env: captureEnv,
-          platform,
           command: [shellBin, ...shellArgs],
-          cwd: worktreePath,
-          source: "t3-cli",
-          foreground: true,
           stdio: "pipe",
         });
         waitedMs = result.waitedMs;
@@ -970,32 +1302,21 @@ export const runScreenshotsCapture = Effect.fn("screenshots.runner.capture")(fun
           );
         }
       } else {
-        const locked = await withHeavyQueueLock(
-          {
-            stateDir: options.stateDir,
-            lockPath: options.lockPath,
-            holderPath: options.holderPath,
-            env,
+        const locked = await withHeavyQueueLock(lockOptions, () =>
+          captureScreensWithPlaywright({
+            baseUrl: config.url,
+            outDir,
+            screens,
+            onlyScreens: options.screens,
+            flags,
+            chromeExecutable: config.chromeExecutable,
+            baseDir: options.baseDir,
             platform,
-            command: ["t3", "screenshots", "capture", "--sha", targetSha.slice(0, 7)],
-            cwd: worktreePath,
-            source: "t3-cli",
-            foreground: true,
-          },
-          () =>
-            captureScreensWithPlaywright({
-              baseUrl: config.url,
-              outDir,
-              screens: config.screens ?? [],
-              onlyScreens: options.screens,
-              chromeExecutable: config.chromeExecutable,
-              baseDir: options.baseDir,
-              platform,
-              architecture,
-              onLine: options.onLine,
-            }),
+            architecture,
+            onLine: options.onLine,
+          }),
         );
-        screens = locked.value;
+        captured = locked.value;
         waitedMs = locked.waitedMs;
       }
 
@@ -1013,7 +1334,7 @@ export const runScreenshotsCapture = Effect.fn("screenshots.runner.capture")(fun
         cacheDir: repo.cacheDir,
         worktreePath,
         waitedMs,
-        screens,
+        screens: captured,
       } satisfies ScreenshotsRunnerCaptureResult;
     },
     catch: toRunnerError,

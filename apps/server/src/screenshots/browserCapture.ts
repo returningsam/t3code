@@ -2,13 +2,14 @@
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
-import type { ContainerScreenshotScreen } from "@t3tools/contracts";
-import type { Browser, Locator } from "playwright-core";
+import type { ContainerScreenshotScreen, ContainerScreenshotStep } from "@t3tools/contracts";
+import type { Browser, Locator, Page } from "playwright-core";
 
 export const MOCK_KEYCHAIN_FLAG = "--use-mock-keychain";
 const DEFAULT_STABILITY_POLL_MS = 400;
 const DEFAULT_CAPTURE_CAP_MS = 10_000;
 const DEFAULT_VIEWPORT = { width: 1280, height: 800 } as const;
+const STEP_TIMEOUT_MS = 15_000;
 
 const requirePlaywright = NodeModule.createRequire(import.meta.url);
 const loadPlaywright = () =>
@@ -63,6 +64,8 @@ export interface CaptureScreensOptions {
   readonly outDir: string;
   readonly screens: ReadonlyArray<ContainerScreenshotScreen>;
   readonly onlyScreens?: ReadonlyArray<string> | undefined;
+  /** Query parameters for every page in the pass. They win over a screen's own `query`. */
+  readonly flags?: Readonly<Record<string, string>> | undefined;
   readonly chromeExecutable?: string | undefined;
   readonly baseDir?: string | undefined;
   readonly platform: NodeJS.Platform;
@@ -72,6 +75,51 @@ export interface CaptureScreensOptions {
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+function buildScreenUrl(
+  target: string,
+  baseUrl: string,
+  query: Readonly<Record<string, string>>,
+): string {
+  const url = new URL(target, baseUrl);
+  for (const [key, value] of Object.entries(query)) {
+    url.searchParams.set(key, value);
+  }
+  return url.toString();
+}
+
+async function runStep(
+  page: Page,
+  step: ContainerScreenshotStep,
+  goto: (target: string) => Promise<void>,
+): Promise<void> {
+  const options = { timeout: STEP_TIMEOUT_MS };
+  if ("goto" in step) return goto(step.goto);
+  if ("click" in step) return page.locator(step.click).first().click(options);
+  if ("hover" in step) return page.locator(step.hover).first().hover(options);
+  if ("fill" in step) return page.locator(step.fill).first().fill(step.value, options);
+  if ("select" in step) {
+    await page.locator(step.select).first().selectOption(step.value, options);
+    return;
+  }
+  if ("press" in step) {
+    return step.selector === undefined
+      ? page.keyboard.press(step.press)
+      : page.locator(step.selector).first().press(step.press, options);
+  }
+  if ("waitForSelector" in step) {
+    return page
+      .locator(step.waitForSelector)
+      .first()
+      .waitFor({ state: step.state ?? "visible", ...options });
+  }
+  await sleep(step.wait);
+}
+
+function describeStep(step: ContainerScreenshotStep): string {
+  const [action, target] = Object.entries(step)[0] ?? ["step", ""];
+  return `${action} ${String(target)}`;
+}
 
 function resolveChromePlatformDir(
   platform: NodeJS.Platform,
@@ -224,18 +272,41 @@ export async function captureScreensWithPlaywright(
         reducedMotion: screen.reducedMotion ?? "reduce",
       });
       try {
+        const storageEntries = Object.entries(screen.localStorage ?? {});
+        if (storageEntries.length > 0) {
+          // Runs before the page's scripts on every navigation, so steps can't reset these inputs.
+          await context.addInitScript({
+            content: `(() => { for (const [key, value] of ${JSON.stringify(storageEntries)}) { try { window.localStorage.setItem(key, value); } catch {} } })();`,
+          });
+        }
+        const query = { ...screen.query, ...options.flags };
         const page = await context.newPage();
-        const targetUrl =
-          screen.path !== undefined
-            ? new URL(screen.path, options.baseUrl).toString()
-            : new URL(options.baseUrl).toString();
-        await page.goto(targetUrl, { waitUntil: "load", timeout: 120_000 });
+        const goto = async (target: string) => {
+          await page.goto(buildScreenUrl(target, options.baseUrl, query), {
+            waitUntil: "load",
+            timeout: 120_000,
+          });
+        };
+        await goto(screen.path ?? options.baseUrl);
 
         if (screen.waitForSelector !== undefined) {
           await page
             .locator(screen.waitForSelector)
             .first()
-            .waitFor({ state: "visible", timeout: 15_000 });
+            .waitFor({ state: "visible", timeout: STEP_TIMEOUT_MS });
+        }
+
+        for (const [index, step] of (screen.steps ?? []).entries()) {
+          try {
+            await runStep(page, step, goto);
+          } catch (error) {
+            throw new Error(
+              `Screen ${screen.name}, step ${index + 1} (${describeStep(step)}) failed: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+              { cause: error },
+            );
+          }
         }
 
         await page.evaluate(`(async () => {

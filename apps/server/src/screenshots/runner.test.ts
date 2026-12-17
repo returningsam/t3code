@@ -16,6 +16,8 @@ import {
   executeScreenshotsCapture,
   executeScreenshotsDiff,
   executeScreenshotsDown,
+  executeScreenshotsSetup,
+  parseCaptureFlags,
   parseFuzzFlag,
   parseScreensFlag,
 } from "../cli/screenshots.ts";
@@ -28,7 +30,7 @@ import {
   MOCK_KEYCHAIN_FLAG,
 } from "./browserCapture.ts";
 import { readContainerScreenshotsConfig, readScreenshotsConfigForRepo } from "./config.ts";
-import { runScreenshotsCapture, runScreenshotsDown } from "./runner.ts";
+import { runScreenshotsCapture, runScreenshotsDown, runScreenshotsSetup } from "./runner.ts";
 
 const tempDirs: Array<string> = [];
 
@@ -69,12 +71,24 @@ function getFreePort(): Promise<number> {
   });
 }
 
-function createTinyDevServerRepo(port: number): {
+function makeRunnerEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env[HEAVY_JOBS_LOCKED_ENV];
+  // Keeps legacy cache migration away from the real ~/.cache/wt-shots.
+  env.WT_SHOTS_DIR = makeTempDir("t3-shots-wt-cache-");
+  return env;
+}
+
+function createTinyDevServerRepo(
+  port: number,
+  options: { readonly apiPort?: number } = {},
+): {
   readonly container: string;
   readonly mainDir: string;
   readonly stateDir: string;
   readonly sha1: string;
   readonly sha2: string;
+  readonly sha3: string;
   readonly installLog: string;
 } {
   const root = makeTempDir("t3-shots-runner-repo-");
@@ -90,6 +104,7 @@ function createTinyDevServerRepo(port: number): {
   gitSync(mainDir, ["config", "user.name", "Shots Test"]);
 
   const serverScript = [
+    'const fs = require("node:fs");',
     'const http = require("node:http");',
     "const port = Number(process.env.PORT);",
     "const server = http.createServer((_req, res) => {",
@@ -97,8 +112,10 @@ function createTinyDevServerRepo(port: number): {
     '  res.end("ok");',
     "});",
     'server.listen(port, "127.0.0.1", () => console.log("READY:" + port));',
+    'fs.watchFile("app.txt", { interval: 50 }, () => console.log("REBUILT:" + fs.readFileSync("app.txt", "utf8").trim()));',
   ].join("\n");
   NodeFS.writeFileSync(NodePath.join(mainDir, "server.cjs"), serverScript);
+  NodeFS.writeFileSync(NodePath.join(mainDir, "app.txt"), "v1\n");
   NodeFS.writeFileSync(NodePath.join(mainDir, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
   gitSync(mainDir, ["add", "."]);
   gitSync(mainDir, ["commit", "-m", "initial"]);
@@ -112,21 +129,41 @@ function createTinyDevServerRepo(port: number): {
   gitSync(mainDir, ["commit", "-m", "update lockfile"]);
   const sha2 = gitSync(mainDir, ["rev-parse", "HEAD"]);
 
+  NodeFS.writeFileSync(NodePath.join(mainDir, "app.txt"), "v2\n");
+  gitSync(mainDir, ["add", "."]);
+  gitSync(mainDir, ["commit", "-m", "change app source"]);
+  const sha3 = gitSync(mainDir, ["rev-parse", "HEAD"]);
+
+  const node = JSON.stringify(process.execPath);
   NodeFS.writeFileSync(
     NodePath.join(container, "t3.json"),
     `${JSON.stringify(
       {
         containerLayout: true,
         screenshots: {
-          devCommand: `${JSON.stringify(process.execPath)} server.cjs`,
+          devCommand: `${node} server.cjs`,
           url: `http://127.0.0.1:${port}`,
           readyPattern: `READY:${port}`,
           readyUrl: `http://127.0.0.1:${port}/`,
           readyTimeoutMs: 10_000,
-          installCommand: `${JSON.stringify(process.execPath)} -e "require('node:fs').appendFileSync(process.env.INSTALL_LOG, 'installed\\n')"`,
+          rebuildPattern: "REBUILT:",
+          installCommand: `${node} -e "require('node:fs').appendFileSync(process.env.INSTALL_LOG, 'installed\\n')"`,
           lockfiles: ["pnpm-lock.yaml"],
           env: { PORT: String(port), INSTALL_LOG: installLog },
           screens: [{ name: "home", path: "/" }],
+          ...(options.apiPort === undefined
+            ? {}
+            : {
+                servers: [
+                  {
+                    name: "api",
+                    command: `${node} server.cjs`,
+                    env: { PORT: String(options.apiPort) },
+                    readyPattern: `READY:${options.apiPort}`,
+                    watchPaths: ["api"],
+                  },
+                ],
+              }),
         },
       },
       null,
@@ -134,7 +171,14 @@ function createTinyDevServerRepo(port: number): {
     )}\n`,
   );
 
-  return { container, mainDir, stateDir, sha1, sha2, installLog };
+  return { container, mainDir, stateDir, sha1, sha2, sha3, installLog };
+}
+
+function readRecordedPid(container: string, file: string): number {
+  const record = JSON.parse(
+    NodeFS.readFileSync(NodePath.join(container, ".t3-shots", "runner", file), "utf8"),
+  ) as { readonly pid: number };
+  return record.pid;
 }
 
 describe("buildDirectChromeLaunchArgs", () => {
@@ -236,14 +280,14 @@ describe("screenshots runner lifecycle and per-pass heavy queue locking", () => 
       Effect.gen(function* () {
         const platform = yield* HostProcess.Platform;
         const port = yield* Effect.promise(() => getFreePort());
-        const repo = createTinyDevServerRepo(port);
+        const apiPort = yield* Effect.promise(() => getFreePort());
+        const repo = createTinyDevServerRepo(port, { apiPort });
         const lockDir = makeTempDir("t3-shots-lock-");
         const lockPath = NodePath.join(lockDir, "heavy.lock");
         const holderPath = NodePath.join(lockDir, "heavy.holder");
         const out1 = NodePath.join(repo.container, ".t3-shots", "tmp", "pass1");
         const out2 = NodePath.join(repo.container, ".t3-shots", "tmp", "pass2");
-        const cleanEnv: NodeJS.ProcessEnv = { ...process.env };
-        delete cleanEnv[HEAVY_JOBS_LOCKED_ENV];
+        const cleanEnv = makeRunnerEnv();
 
         yield* Effect.addFinalizer(() =>
           runScreenshotsDown({ stateDir: repo.stateDir, cwd: repo.mainDir, env: cleanEnv }).pipe(
@@ -304,7 +348,7 @@ describe("screenshots runner lifecycle and per-pass heavy queue locking", () => 
         // actually released the heavy queue lock instead of holding it across passes.
         yield* Effect.promise(() => waiterPromise ?? Promise.resolve());
 
-        // Pass 2 on sha2 (triggers lockfile change -> installCommand outside the lock, server restart, then pass 2 lock).
+        // Pass 2 on sha2: the lockfile changed, so install through the heavy queue and restart.
         const second = yield* runScreenshotsCapture({
           sha: repo.sha2,
           outDir: out2,
@@ -350,6 +394,29 @@ describe("screenshots runner lifecycle and per-pass heavy queue locking", () => 
           "installed",
         ]);
 
+        // A source-only change keeps both servers and waits for the dev server's rebuild line.
+        const devPid = readRecordedPid(repo.container, "server.json");
+        const apiPid = readRecordedPid(repo.container, "server-api.json");
+        yield* runScreenshotsCapture({
+          sha: repo.sha3,
+          outDir: out2,
+          stateDir: repo.stateDir,
+          cwd: repo.mainDir,
+          env: cleanEnv,
+          lockPath,
+          holderPath,
+          capturePassOverride: async () => [],
+        });
+        expect(readRecordedPid(repo.container, "server.json")).toBe(devPid);
+        expect(readRecordedPid(repo.container, "server-api.json")).toBe(apiPid);
+        expect(
+          NodeFS.readFileSync(
+            NodePath.join(repo.container, ".t3-shots", "runner", "server.log"),
+            "utf8",
+          ),
+        ).toContain("REBUILT:v2");
+        expect(NodeFS.readFileSync(repo.installLog, "utf8").trim().split(/\r?\n/)).toHaveLength(2);
+
         // Verify HEAD-moved-during-capture check fails cleanly.
         const movedError = yield* runScreenshotsCapture({
           sha: repo.sha2,
@@ -381,18 +448,109 @@ describe("screenshots runner lifecycle and per-pass heavy queue locking", () => 
         expect(dirtyError.message).toContain("has local changes");
         NodeFS.unlinkSync(NodePath.join(second.worktreePath, "dirty.txt"));
 
-        // Verify down stops the recorded dev server PID and clears server.json.
+        // Verify down stops every recorded server and clears their records.
         const down = yield* runScreenshotsDown({
           stateDir: repo.stateDir,
           cwd: repo.mainDir,
           env: cleanEnv,
         });
         expect(down.stopped).toBe(true);
-        expect(down.pid).toBeGreaterThan(0);
-        expect(
-          NodeFS.existsSync(NodePath.join(repo.container, ".t3-shots", "runner", "server.json")),
-        ).toBe(false);
+        expect(down.pids).toHaveLength(2);
+        for (const file of ["server.json", "server-api.json"]) {
+          expect(
+            NodeFS.existsSync(NodePath.join(repo.container, ".t3-shots", "runner", file)),
+          ).toBe(false);
+        }
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("screenshots setup", () => {
+  it.effect("moves legacy wt caches and writes only a fully valid screenshots block", () =>
+    Effect.gen(function* () {
+      const root = makeTempDir("t3-shots-setup-");
+      const container = NodePath.join(root, "shop");
+      const mainDir = NodePath.join(container, "main");
+      NodeFS.mkdirSync(mainDir, { recursive: true });
+      gitSync(mainDir, ["init", "-b", "main"]);
+      NodeFS.writeFileSync(
+        NodePath.join(container, "t3.json"),
+        `${JSON.stringify({ containerLayout: true, projectBoard: "org/1" })}\n`,
+      );
+      const writeFile = (filePath: string, contents: string) => {
+        NodeFS.mkdirSync(NodePath.dirname(filePath), { recursive: true });
+        NodeFS.writeFileSync(filePath, contents);
+      };
+      writeFile(NodePath.join(container, ".wt-shots", "abc1234", "home.png"), "container");
+      writeFile(NodePath.join(container, ".wt-shots", "runner", "up.sh"), "#!/bin/sh\n");
+      const wtShotsDir = makeTempDir("t3-shots-wt-home-");
+      writeFile(NodePath.join(wtShotsDir, "shop", "def5678", "home.png"), "home");
+      writeFile(NodePath.join(wtShotsDir, "shop", "abc1234", "home.png"), "home duplicate");
+      const env = { ...process.env, WT_SHOTS_DIR: wtShotsDir };
+      const stateDir = NodePath.join(root, "state");
+
+      const first = yield* runScreenshotsSetup({ stateDir, cwd: mainDir, env });
+      expect(first.configured).toBe(false);
+      const cache = NodePath.join(container, ".t3-shots");
+      expect(NodeFS.readFileSync(NodePath.join(cache, "abc1234", "home.png"), "utf8")).toBe(
+        "container",
+      );
+      expect(NodeFS.existsSync(NodePath.join(cache, "wt-runner", "up.sh"))).toBe(true);
+      expect(NodeFS.existsSync(NodePath.join(cache, "def5678", "home.png"))).toBe(true);
+      expect(NodeFS.existsSync(NodePath.join(container, ".wt-shots"))).toBe(false);
+      // The home cache's copy of abc1234 collides, so it stays where it was.
+      expect(NodeFS.readdirSync(NodePath.join(wtShotsDir, "shop"))).toEqual(["abc1234"]);
+
+      const badFile = NodePath.join(root, "bad.json");
+      NodeFS.writeFileSync(
+        badFile,
+        JSON.stringify({
+          devCommand: "pnpm dev",
+          url: "http://127.0.0.1:3740",
+          screens: [{ name: "cart", steps: [{ click: "#add" }, { tap: "#pay" }] }],
+        }),
+      );
+      const rejected = yield* runScreenshotsSetup({
+        stateDir,
+        cwd: mainDir,
+        env,
+        configFile: badFile,
+      }).pipe(Effect.flip);
+      expect(rejected.message).toContain("screens[0].steps");
+
+      const goodFile = NodePath.join(root, "good.json");
+      const block = {
+        devCommand: "pnpm dev --port 3740",
+        url: "http://127.0.0.1:3740",
+        servers: [{ name: "api", command: "pnpm api", readyUrl: "http://127.0.0.1:3741/health" }],
+        screens: [
+          {
+            name: "cart-error",
+            path: "/cart",
+            query: { colorway: "golf" },
+            steps: [
+              { fill: "#email", value: "bad" },
+              { press: "Enter" },
+              { waitForSelector: ".error" },
+            ],
+          },
+        ],
+      };
+      NodeFS.writeFileSync(goodFile, JSON.stringify(block));
+      const written = yield* runScreenshotsSetup({
+        stateDir,
+        cwd: mainDir,
+        env,
+        configFile: goodFile,
+      });
+      expect(written.wrote).toBe(true);
+      expect(JSON.parse(NodeFS.readFileSync(NodePath.join(container, "t3.json"), "utf8"))).toEqual({
+        containerLayout: true,
+        projectBoard: "org/1",
+        screenshots: block,
+      });
+      expect(NodeFS.existsSync(NodePath.join(mainDir, "t3.json"))).toBe(false);
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
 
@@ -431,6 +589,11 @@ describe("t3 screenshots CLI gate", () => {
         baseDir,
       }).pipe(Effect.flip);
       expect(downErr).toBeInstanceOf(WorktreeWorkflowOffError);
+
+      const setupErr = yield* executeScreenshotsSetup({
+        baseDir,
+      }).pipe(Effect.flip);
+      expect(setupErr).toBeInstanceOf(WorktreeWorkflowOffError);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
@@ -444,6 +607,14 @@ describe("screenshots runner safety guards and CLI flag validation", () => {
       expect(() => parseFuzzFlag(bad)).toThrow(
         new RegExp(bad.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
       );
+    }
+
+    expect(parseCaptureFlags(["colorway=golf", "next=/a?b=c"])).toEqual({
+      colorway: "golf",
+      next: "/a?b=c",
+    });
+    for (const bad of ["colorway", "=golf"]) {
+      expect(() => parseCaptureFlags([bad])).toThrow(/invalid --flag/);
     }
 
     expect(parseScreensFlag("home, settings")).toEqual(["home", "settings"]);
@@ -536,8 +707,7 @@ describe("screenshots runner safety guards and CLI flag validation", () => {
           repo.sha1,
         ]);
 
-        const cleanEnv: NodeJS.ProcessEnv = { ...process.env };
-        delete cleanEnv[HEAVY_JOBS_LOCKED_ENV];
+        const cleanEnv = makeRunnerEnv();
         yield* Effect.addFinalizer(() =>
           runScreenshotsDown({ stateDir: repo.stateDir, cwd: repo.mainDir, env: cleanEnv }).pipe(
             Effect.ignore,
@@ -584,8 +754,7 @@ describe("screenshots runner safety guards and CLI flag validation", () => {
         const lockDir = makeTempDir("t3-shots-port-lock-");
         const lockPath = NodePath.join(lockDir, "heavy.lock");
         const holderPath = NodePath.join(lockDir, "heavy.holder");
-        const cleanEnv: NodeJS.ProcessEnv = { ...process.env };
-        delete cleanEnv[HEAVY_JOBS_LOCKED_ENV];
+        const cleanEnv = makeRunnerEnv();
 
         const sockets = new Set<NodeNet.Socket>();
         const blocker = yield* Effect.promise(
