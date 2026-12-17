@@ -70,6 +70,18 @@ describe("stripTrailingEffort", () => {
       suffixEffort: null,
     });
     expect(stripTrailingEffort("-high")).toEqual({ slug: "-high", suffixEffort: null });
+    expect(stripTrailingEffort("gemini-3.5-flash-extra-low")).toEqual({
+      slug: "gemini-3.5-flash",
+      suffixEffort: "extra-low",
+    });
+    expect(stripTrailingEffort("gemini-3.8-flash-low", "high")).toEqual({
+      slug: "gemini-3.8-flash-low",
+      suffixEffort: null,
+    });
+    expect(stripTrailingEffort("fable-5.2-HIGH", "high")).toEqual({
+      slug: "fable-5.2",
+      suffixEffort: "high",
+    });
   });
 });
 
@@ -102,6 +114,38 @@ describe("provider and model resolution", () => {
       driverKind: null,
       driverLabel: "Not recorded",
     });
+    expect(resolveProvider("toString", providers)).toMatchObject({
+      driverKind: null,
+      driverLabel: "toString",
+    });
+    expect(resolveProvider("Claude", providers)).toMatchObject({
+      driverKind: "claudeAgent",
+      driverKey: "claudeAgent",
+      driverLabel: "Claude",
+    });
+    const acpProviders: readonly PrOutcomeProviderInfo[] = [
+      ...providers,
+      {
+        instanceId: ProviderInstanceId.make("acpRegistry_alpha"),
+        driver: ProviderDriverKind.make("acpRegistry"),
+        displayName: "Alpha Agent",
+        models: [],
+      },
+      {
+        instanceId: ProviderInstanceId.make("acpRegistry_beta"),
+        driver: ProviderDriverKind.make("acpRegistry"),
+        displayName: "Beta Agent",
+        models: [],
+      },
+    ];
+    expect(resolveProvider("acpRegistry_alpha", acpProviders)).toMatchObject({
+      driverKey: "acp:acpRegistry_alpha",
+      driverLabel: "Alpha Agent",
+    });
+    expect(resolveProvider("acpRegistry_beta", acpProviders)).toMatchObject({
+      driverKey: "acp:acpRegistry_beta",
+      driverLabel: "Beta Agent",
+    });
   });
 
   it("matches catalog models across same-driver partial catalogs, slugified names, and avoids cross-provider lookup for default/auto", () => {
@@ -133,7 +177,36 @@ describe("provider and model resolution", () => {
       "default",
     );
     expect(resolveModel("default", { providers: withDefault, family: "openai" }).label).toBe(
-      "Codex Default",
+      "default",
+    );
+    expect(
+      resolveModel("default", {
+        providers: withDefault,
+        driverKind: ProviderDriverKind.make("codex"),
+      }).label,
+    ).toBe("Codex Default");
+    const withUniqueAuto: readonly PrOutcomeProviderInfo[] = [
+      ...providers,
+      {
+        instanceId: ProviderInstanceId.make("antigravityCli_extra"),
+        driver: ProviderDriverKind.make("antigravityCli"),
+        displayName: "Antigravity Extra",
+        models: [{ slug: "auto", name: "Gemini Pro Next" }],
+      },
+    ];
+    expect(resolveModel("auto", { providers: withUniqueAuto }).label).toBe("Gemini Pro Next");
+    const withConflictingAuto: readonly PrOutcomeProviderInfo[] = [
+      ...withUniqueAuto,
+      {
+        instanceId: ProviderInstanceId.make("codex"),
+        driver: ProviderDriverKind.make("codex"),
+        displayName: "Codex",
+        models: [{ slug: "auto", name: "Codex Auto" }],
+      },
+    ];
+    expect(resolveModel("auto", { providers: withConflictingAuto }).label).toBe("auto");
+    expect(resolveModel("auto", { providers: withConflictingAuto, family: "gemini" }).label).toBe(
+      "Gemini Pro Next",
     );
   });
 
@@ -353,5 +426,108 @@ describe("buildPrOutcomesView", () => {
     expect(neonReview.isLowSample).toBe(true);
     expect(opusReview.familyLabel).toBe("Anthropic");
     expect(opusReview.breakdowns).toHaveLength(2);
+  });
+
+  it("uses mutually exclusive statusCounts, sorts partial unknowns last, folds unknown review families, and recovers integer fix rounds", () => {
+    const withoutStatus = buildPrOutcomesView(baseReport(), providers);
+    expect(withoutStatus.statusSegments).toBeNull();
+
+    const view = buildPrOutcomesView(
+      baseReport({
+        statusCounts: { merged: 1, open: 1, stopped: 0, dropped: 0 },
+        prQuality: [
+          {
+            provider: "claudeAgent",
+            model: "unknown",
+            effort: "high",
+            prs: 50,
+            opened: 50,
+            merged: 0,
+            stopped: 0,
+            dropped: 0,
+            rateLimited: 0,
+            avgFixRounds: 0,
+          },
+          {
+            provider: "antigravityCli",
+            model: "gemini-4-neon-2",
+            effort: "high",
+            prs: 6,
+            opened: 6,
+            merged: 6,
+            stopped: 0,
+            dropped: 0,
+            rateLimited: 0,
+            avgFixRounds: 0.17,
+          },
+          {
+            provider: "antigravityCli_deny",
+            model: "gemini-4-neon-2",
+            effort: "high",
+            prs: 1,
+            opened: 1,
+            merged: 1,
+            stopped: 0,
+            dropped: 0,
+            rateLimited: 0,
+            avgFixRounds: 0,
+          },
+        ],
+        reviews: [
+          {
+            family: "anthropic",
+            model: "claude-opus-5-5",
+            effort: "high",
+            lens: "correctness",
+            runs: 3,
+            proposed: 1,
+            blocking: 1,
+            worthFixing: 0,
+            rejected: 0,
+            nits: 0,
+            uniqueConfirmed: 1,
+            precision: 100,
+          },
+          {
+            family: "unknown",
+            model: "claude-opus-5-5",
+            effort: "high",
+            lens: "regressions",
+            runs: 2,
+            proposed: 0,
+            blocking: 0,
+            worthFixing: 0,
+            rejected: 0,
+            nits: 0,
+            uniqueConfirmed: 0,
+            precision: null,
+          },
+        ],
+        routing: [
+          { provider: "unknown", reason: "default", dispatches: 10, avgHeadroomLeft: null },
+          { provider: "claudeAgent", reason: "default", dispatches: 2, avgHeadroomLeft: 80 },
+        ],
+      }),
+      providers,
+    );
+
+    expect(view.totals).toMatchObject({ prs: 2, merged: 1, mergeRate: 0.5 });
+    expect(view.statusSegments?.map((segment) => segment.value)).toEqual([1, 1, 0, 0]);
+    expect(view.models.map((row) => [row.modelLabel, row.modelIsUnknown])).toEqual([
+      ["Gemini Neon Next", false],
+      ["Not recorded", true],
+    ]);
+    // 0.17 * 6 = 1.02 rounds back to 1 integer fix round, so 1 / 7 instead of 1.02 / 7.
+    expect(view.models[0]!.avgFixRounds).toBeCloseTo(1 / 7, 10);
+    expect(view.reviews).toHaveLength(1);
+    expect(view.reviews[0]).toMatchObject({
+      modelLabel: "Claude Opus 5.5",
+      familyLabel: "Anthropic",
+      runs: 5,
+    });
+    expect(view.routing.map((row) => row.provider.instanceLabel)).toEqual([
+      "Claude",
+      "Not recorded",
+    ]);
   });
 });

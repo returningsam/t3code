@@ -6,9 +6,9 @@ import { ChevronRightIcon } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
-import { environmentPresentations } from "../../state/presentation";
 import { prOutcomeReport } from "../../state/prOutcomes";
 import { useEnvironmentQuery } from "../../state/query";
+import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import type { EnvironmentUsageStatus } from "../../state/usage";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Badge } from "../ui/badge";
@@ -85,10 +85,7 @@ function EnvironmentPrOutcomes({
   const gt = useGT();
   const m = useMessages();
   const [repo, setRepo] = useState(ALL_REPOS);
-  const presentationsWithProviders = useAtomValue(
-    environmentPresentations.presentationsWithProvidersAtom,
-  );
-  const providers = presentationsWithProviders.get(environmentId)?.serverConfig?.providers ?? [];
+  const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
   const { data, error } = useEnvironmentQuery(
     prOutcomeReport({
       environmentId,
@@ -144,7 +141,7 @@ function EnvironmentPrOutcomes({
           </p>
         </div>
       ) : (
-        <PrOutcomesReport report={data} providers={providers} />
+        <PrOutcomesReport key={`${repo}\0${days}`} report={data} providers={providers} />
       )}
     </div>
   );
@@ -160,10 +157,8 @@ function PrOutcomesReport({
   const gt = useGT();
   const locale = useLocale();
   const m = useMessages();
-  const [expandedModels, setExpandedModels] = useState<ReadonlySet<string>>(() => new Set());
-  const [expandedReviews, setExpandedReviews] = useState<ReadonlySet<string>>(() => new Set());
 
-  const view = buildPrOutcomesView(report, providers, m);
+  const view = buildPrOutcomesView(report, providers, m, locale);
   const count = (value: number) => formatCount(value, locale);
   const percent = (value: number | null) =>
     value === null ? "-" : formatPercent(value / 100, 1, locale);
@@ -189,6 +184,7 @@ function PrOutcomesReport({
     key: entry.key,
     driverKind: entry.driverKind,
     driverLabel: entry.driverLabel,
+    iconUrl: entry.iconUrl,
     modelLabel: entry.modelLabel,
     effortLabel: entry.effortIsUnknown ? null : entry.effortLabel,
     qualifier: entry.qualifier,
@@ -200,6 +196,7 @@ function PrOutcomesReport({
     key: entry.key,
     driverKind: entry.driverKind,
     driverLabel: entry.driverLabel,
+    iconUrl: entry.iconUrl,
     modelLabel: entry.modelLabel,
     effortLabel: entry.effortIsUnknown ? null : entry.effortLabel,
     qualifier: entry.qualifier,
@@ -211,6 +208,7 @@ function PrOutcomesReport({
     key: entry.key,
     driverKind: entry.driverKind,
     driverLabel: entry.driverLabel,
+    iconUrl: entry.iconUrl,
     modelLabel: entry.modelLabel,
     effortLabel: entry.effortIsUnknown ? null : entry.effortLabel,
     qualifier: entry.qualifier,
@@ -222,6 +220,7 @@ function PrOutcomesReport({
     key: entry.key,
     driverKind: null,
     driverLabel: entry.familyLabel,
+    iconUrl: undefined,
     modelLabel: entry.modelLabel,
     effortLabel: entry.effortIsUnknown ? null : entry.effortLabel,
     qualifier: entry.qualifier,
@@ -233,6 +232,7 @@ function PrOutcomesReport({
     key: entry.key,
     driverKind: null,
     driverLabel: entry.familyLabel,
+    iconUrl: undefined,
     modelLabel: entry.modelLabel,
     effortLabel: entry.effortIsUnknown ? null : entry.effortLabel,
     qualifier: entry.qualifier,
@@ -253,7 +253,7 @@ function PrOutcomesReport({
           <Figure label={gt`Dispatches`} value={count(totals.dispatches)} />
           <Figure label={gt`Review runs`} value={count(totals.reviews)} />
         </dl>
-        {totals.prs > 0 ? (
+        {view.statusSegments !== null && totals.prs > 0 ? (
           <UsageShareBar
             label={gt`Pull request status`}
             segments={view.statusSegments}
@@ -308,8 +308,6 @@ function PrOutcomesReport({
       <OutcomesByModelTable
         rows={view.models}
         columns={view.modelColumns}
-        expanded={expandedModels}
-        onToggle={(key) => setExpandedModels((current) => toggleExpandedKey(current, key))}
         count={count}
         fixRounds={fixRounds}
         locale={locale}
@@ -318,8 +316,6 @@ function PrOutcomesReport({
       <ReviewFindingsTable
         rows={view.reviews}
         columns={view.reviewColumns}
-        expanded={expandedReviews}
-        onToggle={(key) => setExpandedReviews((current) => toggleExpandedKey(current, key))}
         count={count}
         locale={locale}
         footer={
@@ -380,6 +376,7 @@ interface LeaderCardItem {
   readonly key: string;
   readonly driverKind: ProviderDriverKind | null;
   readonly driverLabel: string;
+  readonly iconUrl: string | undefined;
   readonly modelLabel: string;
   readonly effortLabel: string | null;
   readonly qualifier: string | null;
@@ -402,6 +399,12 @@ function LeaderCard({
 }) {
   const leader = entries[0];
   const runnersUp = entries.slice(1);
+  const leaderSubtext =
+    leader === undefined
+      ? ""
+      : leader.qualifier === null
+        ? leader.subtext
+        : `${leader.qualifier} · ${leader.subtext}`;
   return (
     <div
       className={cn(
@@ -426,8 +429,8 @@ function LeaderCard({
                   <ProviderInstanceIcon
                     driverKind={leader.driverKind}
                     displayName={leader.driverLabel}
+                    acpRegistryIconUrl={leader.iconUrl}
                     size="compact"
-                    indicatorBackground="var(--background)"
                     className="size-3.5"
                     iconClassName="size-3.5"
                   />
@@ -437,7 +440,7 @@ function LeaderCard({
                 </span>
                 {leader.effortLabel === null ? null : (
                   <Badge variant="secondary" size="sm">
-                    {leader.effortLabel}
+                    <span className="max-w-24 truncate">{leader.effortLabel}</span>
                   </Badge>
                 )}
               </div>
@@ -446,11 +449,7 @@ function LeaderCard({
               </span>
             </div>
             <div className="flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span className="truncate tabular-nums">
-                {leader.qualifier === null
-                  ? leader.subtext
-                  : `${leader.qualifier} · ${leader.subtext}`}
-              </span>
+              <span className="truncate tabular-nums">{leaderSubtext}</span>
             </div>
           </div>
         )}
@@ -466,7 +465,9 @@ function LeaderCard({
                   <span className="truncate text-muted-foreground">{entry.qualifier}</span>
                 )}
                 {entry.effortLabel === null ? null : (
-                  <span className="shrink-0 text-muted-foreground">{entry.effortLabel}</span>
+                  <span className="max-w-28 shrink-0 truncate text-muted-foreground">
+                    {entry.effortLabel}
+                  </span>
                 )}
               </div>
               <span className="shrink-0 text-muted-foreground tabular-nums">{entry.value}</span>
@@ -507,6 +508,105 @@ function TableSection({
   );
 }
 
+const FOCUS_RING_CLASS =
+  "rounded-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+
+function ExpandableModelCell({
+  modelLabel,
+  modelIsUnknown,
+  ariaLabel,
+  icon,
+  canExpand,
+  isExpanded,
+  onToggle,
+  singleEffort,
+  meta,
+  summaryItems,
+  count,
+}: {
+  readonly modelLabel: string;
+  readonly modelIsUnknown: boolean;
+  readonly ariaLabel: string;
+  readonly icon?: ReactNode;
+  readonly canExpand: boolean;
+  readonly isExpanded: boolean;
+  readonly onToggle: () => void;
+  readonly singleEffort: string | null;
+  readonly meta?: ReactNode;
+  readonly summaryItems?:
+    | readonly {
+        readonly key: string;
+        readonly label: string;
+        readonly count: number;
+      }[]
+    | undefined;
+  readonly count: (value: number) => string;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {canExpand ? (
+          <button
+            type="button"
+            aria-expanded={isExpanded}
+            aria-label={ariaLabel}
+            onClick={onToggle}
+            className="group inline-flex cursor-pointer items-center gap-1.5 text-left outline-none focus-visible:underline"
+          >
+            <ChevronRightIcon
+              className={cn(
+                "size-4 shrink-0 text-muted-foreground transition-transform group-hover:text-foreground",
+                isExpanded && "rotate-90",
+              )}
+              aria-hidden
+            />
+            {icon}
+            <span
+              className={cn(
+                "font-medium group-hover:underline",
+                modelIsUnknown ? "text-muted-foreground" : "text-foreground",
+              )}
+            >
+              {modelLabel}
+            </span>
+          </button>
+        ) : (
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="size-4 shrink-0" />
+            {icon}
+            <span
+              className={cn(
+                "font-medium",
+                modelIsUnknown ? "text-muted-foreground" : "text-foreground",
+              )}
+            >
+              {modelLabel}
+            </span>
+          </span>
+        )}
+        {singleEffort === null ? null : (
+          <Badge variant="secondary" size="sm">
+            {singleEffort}
+          </Badge>
+        )}
+        {meta}
+      </div>
+      {summaryItems !== undefined && summaryItems.length > 0 ? (
+        <p className="pl-5.5 text-xs text-muted-foreground">
+          {summaryItems.map((item, index) => (
+            <Fragment key={item.key}>
+              {index > 0 ? <span aria-hidden> · </span> : null}
+              <span className="tabular-nums">
+                {item.label} ({count(item.count)})
+              </span>
+            </Fragment>
+          ))}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function MergeRateCell({
   prs,
   mergeRate,
@@ -532,7 +632,7 @@ function MergeRateCell({
       <span aria-hidden className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
         <span className="block h-full rounded-full" style={{ width, backgroundColor: color }} />
       </span>
-      <span className="w-12 text-right">{formatPercent(mergeRate, 1, locale)}</span>
+      <span className="min-w-14 text-right">{formatPercent(mergeRate, 1, locale)}</span>
     </span>
   );
 }
@@ -540,8 +640,6 @@ function MergeRateCell({
 function OutcomesByModelTable({
   rows,
   columns,
-  expanded,
-  onToggle,
   count,
   fixRounds,
   locale,
@@ -552,13 +650,13 @@ function OutcomesByModelTable({
     readonly showDropped: boolean;
     readonly showRateLimited: boolean;
   };
-  readonly expanded: ReadonlySet<string>;
-  readonly onToggle: (key: string) => void;
   readonly count: (value: number) => string;
   readonly fixRounds: (value: number) => string;
   readonly locale: string;
 }) {
   const gt = useGT();
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const onToggle = (key: string) => setExpanded((current) => toggleExpandedKey(current, key));
   const columnCount =
     5 + Number(columns.showStopped) + Number(columns.showDropped) + Number(columns.showRateLimited);
 
@@ -607,104 +705,73 @@ function OutcomesByModelTable({
                 row.efforts.length === 1 && !row.efforts[0]!.effortIsUnknown
                   ? row.efforts[0]!.effortLabel
                   : null;
+              const meta = row.providerIsUnknown ? (
+                row.modelIsUnknown ? null : (
+                  <span className="text-xs text-muted-foreground/75">{row.driverLabel}</span>
+                )
+              ) : row.instanceLabels.length > 1 ? (
+                <SharedTooltipTrigger
+                  render={
+                    <span
+                      tabIndex={0}
+                      className={cn(
+                        "text-xs text-muted-foreground underline decoration-dotted underline-offset-2 focus-visible:text-foreground",
+                        FOCUS_RING_CLASS,
+                      )}
+                    />
+                  }
+                  label={row.instanceLabels.join(", ")}
+                >
+                  {row.driverLabel}
+                </SharedTooltipTrigger>
+              ) : (
+                <span className="text-xs text-muted-foreground">{row.driverLabel}</span>
+              );
+              const icon =
+                row.driverKind === null ? null : (
+                  <ProviderInstanceIcon
+                    driverKind={row.driverKind}
+                    displayName={row.driverLabel}
+                    acpRegistryIconUrl={row.iconUrl}
+                    size="compact"
+                    className="size-4"
+                    iconClassName="size-3.5"
+                  />
+                );
               return (
                 <Fragment key={row.key}>
                   <tr className="border-b border-border/50 transition-colors hover:bg-muted/50">
                     <td className="py-2.5 pl-2 text-left whitespace-normal">
-                      <div className="flex min-w-0 flex-col gap-0.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {canExpand ? (
-                            <button
-                              type="button"
-                              aria-expanded={isExpanded}
-                              onClick={() => onToggle(row.key)}
-                              className="group inline-flex cursor-pointer items-center gap-1.5 text-left outline-none focus-visible:underline"
-                            >
-                              <ChevronRightIcon
-                                className={cn(
-                                  "size-4 shrink-0 text-muted-foreground transition-transform group-hover:text-foreground",
-                                  isExpanded && "rotate-90",
-                                )}
-                                aria-hidden
-                              />
-                              {row.driverKind === null ? null : (
-                                <ProviderInstanceIcon
-                                  driverKind={row.driverKind}
-                                  displayName={row.driverLabel}
-                                  size="compact"
-                                  indicatorBackground="var(--background)"
-                                  className="size-4"
-                                  iconClassName="size-3.5"
-                                />
-                              )}
-                              <span
-                                className={cn(
-                                  "font-medium group-hover:underline",
-                                  row.modelIsUnknown ? "text-muted-foreground" : "text-foreground",
-                                )}
-                              >
-                                {row.modelLabel}
-                              </span>
-                            </button>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5">
-                              <span aria-hidden className="size-4 shrink-0" />
-                              {row.driverKind === null ? null : (
-                                <ProviderInstanceIcon
-                                  driverKind={row.driverKind}
-                                  displayName={row.driverLabel}
-                                  size="compact"
-                                  indicatorBackground="var(--background)"
-                                  className="size-4"
-                                  iconClassName="size-3.5"
-                                />
-                              )}
-                              <span
-                                className={cn(
-                                  "font-medium",
-                                  row.modelIsUnknown ? "text-muted-foreground" : "text-foreground",
-                                )}
-                              >
-                                {row.modelLabel}
-                              </span>
-                            </span>
-                          )}
-                          {singleEffort === null ? null : (
-                            <Badge variant="secondary" size="sm">
-                              {singleEffort}
-                            </Badge>
-                          )}
-                          {row.providerIsUnknown ? null : row.instanceLabels.length > 1 ? (
-                            <SharedTooltipTrigger
-                              render={
-                                <span
-                                  tabIndex={0}
-                                  className="text-xs text-muted-foreground underline decoration-dotted underline-offset-2 outline-none focus-visible:text-foreground"
-                                />
-                              }
-                              label={row.instanceLabels.join(", ")}
-                            >
-                              {row.driverLabel}
-                            </SharedTooltipTrigger>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">{row.driverLabel}</span>
-                          )}
-                        </div>
-                        {canExpand ? (
-                          <p className="pl-5.5 text-xs text-muted-foreground">
-                            {row.efforts.map((effort, index) => (
-                              <Fragment key={effort.key}>
-                                {index > 0 ? <span aria-hidden> · </span> : null}
-                                <span className="tabular-nums">
-                                  {effort.effortLabel} ({count(effort.prs)})
-                                </span>
-                              </Fragment>
-                            ))}
-                          </p>
-                        ) : null}
-                      </div>
+                      <ExpandableModelCell
+                        modelLabel={row.modelLabel}
+                        modelIsUnknown={row.modelIsUnknown}
+                        ariaLabel={
+                          row.isUnknown ? row.modelLabel : `${row.modelLabel}, ${row.driverLabel}`
+                        }
+                        icon={icon}
+                        canExpand={canExpand}
+                        isExpanded={isExpanded}
+                        onToggle={() => onToggle(row.key)}
+                        singleEffort={singleEffort}
+                        meta={meta}
+                        summaryItems={
+                          canExpand
+                            ? row.efforts.map((effort) => ({
+                                key: effort.key,
+                                label: effort.effortLabel,
+                                count: effort.prs,
+                              }))
+                            : undefined
+                        }
+                        count={count}
+                      />
                     </td>
-                    <td className="py-2.5 pl-4 text-right text-foreground tabular-nums">
+                    <td
+                      className={cn(
+                        "py-2.5 pl-4 text-right tabular-nums",
+                        row.isUnknown ? "text-muted-foreground" : "text-foreground",
+                      )}
+                    >
                       {count(row.prs)}
                     </td>
                     <td className="py-2.5 pl-4 text-right text-muted-foreground tabular-nums">
@@ -744,7 +811,7 @@ function OutcomesByModelTable({
                           key={`${row.key}\0${effort.key}`}
                           className="border-b border-border/40 bg-muted/25 text-xs"
                         >
-                          <td className="py-2 pl-10 text-left text-muted-foreground">
+                          <td className="py-2 pl-10 text-left whitespace-normal text-muted-foreground">
                             {effort.effortLabel}
                           </td>
                           <td className="py-2 pl-4 text-right text-muted-foreground tabular-nums">
@@ -824,7 +891,7 @@ function PrecisionCell({
   if (!isLowSample) return content;
   return (
     <SharedTooltipTrigger
-      render={<span tabIndex={0} className="inline-flex outline-none" />}
+      render={<span tabIndex={0} className={cn("inline-flex", FOCUS_RING_CLASS)} />}
       label={lowSampleLabel}
     >
       {content}
@@ -835,8 +902,6 @@ function PrecisionCell({
 function ReviewFindingsTable({
   rows,
   columns,
-  expanded,
-  onToggle,
   count,
   locale,
   footer,
@@ -847,13 +912,13 @@ function ReviewFindingsTable({
     readonly showWorthFixing: boolean;
     readonly showRejected: boolean;
   };
-  readonly expanded: ReadonlySet<string>;
-  readonly onToggle: (key: string) => void;
   readonly count: (value: number) => string;
   readonly locale: string;
   readonly footer?: ReactNode;
 }) {
   const gt = useGT();
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const onToggle = (key: string) => setExpanded((current) => toggleExpandedKey(current, key));
   const lowSampleLabel = gt`Small sample: fewer than 10 judged findings.`;
   const columnCount =
     5 +
@@ -900,72 +965,46 @@ function ReviewFindingsTable({
                 row.efforts.length === 1 && !row.efforts[0]!.isUnknown
                   ? row.efforts[0]!.label
                   : null;
+              const meta = row.familyIsUnknown ? (
+                row.modelIsUnknown ? null : (
+                  <span className="text-xs text-muted-foreground/75">{row.familyLabel}</span>
+                )
+              ) : (
+                <span className="text-xs text-muted-foreground">{row.familyLabel}</span>
+              );
               return (
                 <Fragment key={row.key}>
                   <tr className="border-b border-border/50 transition-colors hover:bg-muted/50">
                     <td className="py-2.5 pl-2 text-left whitespace-normal">
-                      <div className="flex min-w-0 flex-col gap-0.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {row.canExpand ? (
-                            <button
-                              type="button"
-                              aria-expanded={isExpanded}
-                              onClick={() => onToggle(row.key)}
-                              className="group inline-flex cursor-pointer items-center gap-1.5 text-left outline-none focus-visible:underline"
-                            >
-                              <ChevronRightIcon
-                                className={cn(
-                                  "size-4 shrink-0 text-muted-foreground transition-transform group-hover:text-foreground",
-                                  isExpanded && "rotate-90",
-                                )}
-                                aria-hidden
-                              />
-                              <span
-                                className={cn(
-                                  "font-medium group-hover:underline",
-                                  row.modelIsUnknown ? "text-muted-foreground" : "text-foreground",
-                                )}
-                              >
-                                {row.modelLabel}
-                              </span>
-                            </button>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5">
-                              <span aria-hidden className="size-4 shrink-0" />
-                              <span
-                                className={cn(
-                                  "font-medium",
-                                  row.modelIsUnknown ? "text-muted-foreground" : "text-foreground",
-                                )}
-                              >
-                                {row.modelLabel}
-                              </span>
-                            </span>
-                          )}
-                          {singleEffort === null ? null : (
-                            <Badge variant="secondary" size="sm">
-                              {singleEffort}
-                            </Badge>
-                          )}
-                          {row.familyIsUnknown ? null : (
-                            <span className="text-xs text-muted-foreground">{row.familyLabel}</span>
-                          )}
-                        </div>
-                        {row.efforts.length > 1 ? (
-                          <p className="pl-5.5 text-xs text-muted-foreground">
-                            {row.efforts.map((effort, index) => (
-                              <Fragment key={effort.key}>
-                                {index > 0 ? <span aria-hidden> · </span> : null}
-                                <span className="tabular-nums">
-                                  {effort.label} ({count(effort.runs)})
-                                </span>
-                              </Fragment>
-                            ))}
-                          </p>
-                        ) : null}
-                      </div>
+                      <ExpandableModelCell
+                        modelLabel={row.modelLabel}
+                        modelIsUnknown={row.modelIsUnknown}
+                        ariaLabel={
+                          row.isUnknown ? row.modelLabel : `${row.modelLabel}, ${row.familyLabel}`
+                        }
+                        canExpand={row.canExpand}
+                        isExpanded={isExpanded}
+                        onToggle={() => onToggle(row.key)}
+                        singleEffort={singleEffort}
+                        meta={meta}
+                        summaryItems={
+                          row.efforts.length > 1
+                            ? row.efforts.map((effort) => ({
+                                key: effort.key,
+                                label: effort.label,
+                                count: effort.runs,
+                              }))
+                            : undefined
+                        }
+                        count={count}
+                      />
                     </td>
-                    <td className="py-2.5 pl-4 text-right text-foreground tabular-nums">
+                    <td
+                      className={cn(
+                        "py-2.5 pl-4 text-right tabular-nums",
+                        row.isUnknown ? "text-muted-foreground" : "text-foreground",
+                      )}
+                    >
                       {count(row.runs)}
                     </td>
                     <td className="py-2.5 pl-4 text-right text-muted-foreground tabular-nums">
@@ -1007,7 +1046,7 @@ function ReviewFindingsTable({
                           key={`${row.key}\0${breakdown.key}`}
                           className="border-b border-border/40 bg-muted/25 text-xs"
                         >
-                          <td className="py-2 pl-10 text-left text-muted-foreground">
+                          <td className="py-2 pl-10 text-left whitespace-normal text-muted-foreground">
                             {breakdown.effortIsUnknown
                               ? breakdown.lensLabel
                               : `${breakdown.effortLabel} · ${breakdown.lensLabel}`}
@@ -1114,8 +1153,12 @@ function RoutingTable({
                         driverKind={row.provider.driverKind}
                         displayName={row.provider.instanceLabel}
                         accentColor={row.provider.accentColor}
+                        acpRegistryIconUrl={row.provider.iconUrl}
+                        showBadge={Boolean(row.provider.accentColor)}
+                        {...(row.provider.accentColor
+                          ? { indicatorBackground: "var(--background)" }
+                          : {})}
                         size="compact"
-                        indicatorBackground="var(--background)"
                         className="size-4"
                         iconClassName="size-3.5"
                       />

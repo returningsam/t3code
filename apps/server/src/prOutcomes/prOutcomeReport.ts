@@ -5,6 +5,7 @@ import type {
   PrOutcomeReport,
   PrOutcomeReviewRow,
   PrOutcomeRoutingRow,
+  PrOutcomeStatusCounts,
 } from "@t3tools/contracts";
 
 type DispatchEvent = Extract<PrOutcomeEvent, { readonly type: "dispatch" }>;
@@ -12,12 +13,13 @@ type ReviewEvent = Extract<PrOutcomeEvent, { readonly type: "review" }>;
 type PullRequestEvent = Extract<PrOutcomeEvent, { readonly type: "pr_outcome" }>;
 
 const UNKNOWN = "unknown";
-const TRAILING_EFFORT_PATTERN = /^(.+)-(low|medium|high|xhigh|max)$/i;
+// Keep in sync with apps/web/src/components/usage/prOutcomesView.ts.
+const TRAILING_EFFORT_PATTERN = /^(.+?)-(extra-low|low|medium|high|xhigh|max)$/i;
 
 const orUnknown = (value: string | undefined) => (value ? value : UNKNOWN);
 const trimmed = (value: string | undefined) => value?.trim() ?? "";
 
-/** Strips trailing effort suffixes from model slugs while leaving `wt:` agent names intact. */
+/** Strips trailing effort suffixes when effort is absent or matches, leaving `wt:` names intact. */
 function splitModelEffort(
   rawModel: string | undefined,
   rawEffort: string | undefined,
@@ -29,8 +31,9 @@ function splitModelEffort(
   if (!modelInput.startsWith("wt:")) {
     const match = TRAILING_EFFORT_PATTERN.exec(modelInput);
     const prefix = match?.[1]?.trim();
-    if (prefix && match?.[2]) {
-      return { model: prefix, effort: explicitEffort ?? match[2].toLowerCase() };
+    const suffix = match?.[2]?.toLowerCase();
+    if (prefix && suffix && (explicitEffort === undefined || explicitEffort === suffix)) {
+      return { model: prefix, effort: suffix };
     }
   }
   return { model: modelInput, effort: explicitEffort ?? UNKNOWN };
@@ -131,6 +134,8 @@ interface PullRequestState {
   model: string;
   effort: string;
   authoritative: boolean;
+  closed: boolean;
+  touched: boolean;
   prUrl: string;
   threadId: string;
   prKey: string;
@@ -143,6 +148,8 @@ const mergeStates = (into: PullRequestState, from: PullRequestState) => {
   for (const event of from.events) into.events.add(event);
   for (const fallback of from.fallbacks) into.fallbacks.add(fallback);
   into.fixRounds = Math.max(into.fixRounds, from.fixRounds);
+  into.closed = into.closed || from.closed;
+  into.touched = into.touched || from.touched;
   if (!into.prUrl && from.prUrl) into.prUrl = from.prUrl;
   if (!into.threadId && from.threadId) into.threadId = from.threadId;
   if (!into.prKey && from.prKey) into.prKey = from.prKey;
@@ -160,12 +167,21 @@ const mergeStates = (into: PullRequestState, from: PullRequestState) => {
 
 const scopedKey = (repo: string, value: string) => JSON.stringify([repo, value]);
 
-function foldPullRequestStates(events: ReadonlyArray<PullRequestEvent>) {
+/**
+ * Folds prior and windowed `pr_outcome` events in one pass so reused keys and authoritative
+ * identity match an unbounded fold, while counting only events inside the window.
+ */
+function pullRequestStates(
+  events: ReadonlyArray<PullRequestEvent>,
+  priorOutcomes: ReadonlyArray<PullRequestEvent>,
+) {
+  const rateLimitsByProvider = new Map<string, number>();
+  if (events.length === 0) return { states: [] as PullRequestState[], rateLimitsByProvider };
+
   const states = new Map<number, PullRequestState>();
   const byUrl = new Map<string, number>();
   const byThread = new Map<string, number>();
   const byOpenKey = new Map<string, number>();
-  const rateLimitsByProvider = new Map<string, number>();
   let nextId = 0;
 
   const repoint = (from: number, to: number) => {
@@ -174,14 +190,14 @@ function foldPullRequestStates(events: ReadonlyArray<PullRequestEvent>) {
     }
   };
 
-  for (const event of events) {
+  const process = (event: PullRequestEvent, inWindow: boolean) => {
     const provider = orUnknown(event.provider);
     const { model, effort } = splitModelEffort(
       trimmed(event.implementer_model) || event.model,
       event.effort,
     );
     const kind = orUnknown(event.event);
-    if (kind === "rate_limited") increment(rateLimitsByProvider, provider);
+    if (inWindow && kind === "rate_limited") increment(rateLimitsByProvider, provider);
 
     const repo = event.repo ?? "";
     const threadId = trimmed(event.pr_thread_id);
@@ -197,11 +213,10 @@ function foldPullRequestStates(events: ReadonlyArray<PullRequestEvent>) {
     const keyMatch = prKey ? byOpenKey.get(scoped(prKey)) : undefined;
     const keyed = keyMatch === undefined ? undefined : states.get(keyMatch);
     if (keyMatch !== undefined && keyed !== undefined && !matched.includes(keyMatch)) {
-      const closed = keyed.events.has("merged") || keyed.events.has("dropped");
       const urlConflict = prUrl !== "" && keyed.prUrl !== "" && keyed.prUrl !== prUrl;
       const threadConflict =
         threadId !== "" && keyed.threadId !== "" && keyed.threadId !== threadId;
-      if (!closed && !urlConflict && !threadConflict) matched.push(keyMatch);
+      if (!keyed.closed && !urlConflict && !threadConflict) matched.push(keyMatch);
     }
 
     let id: number;
@@ -214,6 +229,8 @@ function foldPullRequestStates(events: ReadonlyArray<PullRequestEvent>) {
         model,
         effort,
         authoritative: false,
+        closed: false,
+        touched: false,
         prUrl,
         threadId,
         prKey,
@@ -241,9 +258,16 @@ function foldPullRequestStates(events: ReadonlyArray<PullRequestEvent>) {
       state.threadId = threadId;
       byThread.set(scoped(threadId), id);
     }
+    const closes = kind === "merged" || kind === "dropped";
+    if (closes) {
+      state.closed = true;
+      if (state.prKey && byOpenKey.get(scoped(state.prKey)) === id) {
+        byOpenKey.delete(scoped(state.prKey));
+      }
+    }
     if (prKey) {
       state.prKey = prKey;
-      if (kind === "merged" || kind === "dropped") {
+      if (state.closed) {
         if (byOpenKey.get(scoped(prKey)) === id) byOpenKey.delete(scoped(prKey));
       } else {
         byOpenKey.set(scoped(prKey), id);
@@ -263,6 +287,8 @@ function foldPullRequestStates(events: ReadonlyArray<PullRequestEvent>) {
     }
     if (authoritative) state.authoritative = true;
 
+    if (!inWindow) return;
+    state.touched = true;
     state.events.add(kind);
     for (const fallback of event.harness_fallbacks ?? []) {
       if (fallback) state.fallbacks.add(fallback);
@@ -272,59 +298,29 @@ function foldPullRequestStates(events: ReadonlyArray<PullRequestEvent>) {
     } else if (kind === "fix_round") {
       state.fixRounds += 1;
     }
-  }
-  return { states, byUrl, byThread, byOpenKey, rateLimitsByProvider };
+  };
+
+  for (const event of priorOutcomes) process(event, false);
+  for (const event of events) process(event, true);
+
+  return {
+    states: [...states.values()].filter((state) => state.touched),
+    rateLimitsByProvider,
+  };
 }
 
-/**
- * Folds `pr_outcome` events into one state per PR. Events name a PR by URL, by
- * its thread, or by the coordinator's key, which a later PR may reuse once the
- * first merges or is dropped, so a key only matches a PR that is still open.
- */
-function pullRequestStates(
-  events: ReadonlyArray<PullRequestEvent>,
-  priorOutcomes: ReadonlyArray<PullRequestEvent>,
-) {
-  const current = foldPullRequestStates(events);
-  if (priorOutcomes.length > 0) {
-    const prior = foldPullRequestStates(priorOutcomes);
-    for (const state of current.states.values()) {
-      if (state.provider !== UNKNOWN && state.model !== UNKNOWN && state.effort !== UNKNOWN) {
-        continue;
-      }
-      const scoped = (value: string) => scopedKey(state.repo, value);
-      let matchedId =
-        (state.prUrl ? prior.byUrl.get(scoped(state.prUrl)) : undefined) ??
-        (state.threadId ? prior.byThread.get(scoped(state.threadId)) : undefined);
-      if (matchedId === undefined && state.prKey) {
-        const keyId = prior.byOpenKey.get(scoped(state.prKey));
-        const keyed = keyId === undefined ? undefined : prior.states.get(keyId);
-        if (keyed !== undefined) {
-          const closed = keyed.events.has("merged") || keyed.events.has("dropped");
-          const urlConflict =
-            state.prUrl !== "" && keyed.prUrl !== "" && keyed.prUrl !== state.prUrl;
-          const threadConflict =
-            state.threadId !== "" && keyed.threadId !== "" && keyed.threadId !== state.threadId;
-          if (!closed && !urlConflict && !threadConflict) matchedId = keyId;
-        }
-      }
-      const priorState = matchedId === undefined ? undefined : prior.states.get(matchedId);
-      if (priorState === undefined) continue;
-      if (state.provider === UNKNOWN && priorState.provider !== UNKNOWN) {
-        state.provider = priorState.provider;
-      }
-      if (state.model === UNKNOWN && priorState.model !== UNKNOWN) {
-        state.model = priorState.model;
-      }
-      if (state.effort === UNKNOWN && priorState.effort !== UNKNOWN) {
-        state.effort = priorState.effort;
-      }
-    }
+function prStatusCounts(states: ReadonlyArray<PullRequestState>): PrOutcomeStatusCounts {
+  let merged = 0;
+  let dropped = 0;
+  let stopped = 0;
+  let open = 0;
+  for (const state of states) {
+    if (state.events.has("merged")) merged += 1;
+    else if (state.events.has("dropped")) dropped += 1;
+    else if (state.events.has("stopped")) stopped += 1;
+    else open += 1;
   }
-  return {
-    states: [...current.states.values()],
-    rateLimitsByProvider: current.rateLimitsByProvider,
-  };
+  return { merged, open, stopped, dropped };
 }
 
 function qualityRows(states: ReadonlyArray<PullRequestState>): PrOutcomeQualityRow[] {
@@ -527,6 +523,7 @@ export function buildPrOutcomeReport(
       reviews: reviews.length,
       prOutcomes: outcomes.length,
     },
+    statusCounts: prStatusCounts(states),
     routing: routingRows(dispatches),
     rateLimitsByProvider: namedCounts(rateLimitsByProvider),
     prQuality: qualityRows(states),

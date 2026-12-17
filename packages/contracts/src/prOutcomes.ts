@@ -318,6 +318,14 @@ export type PrOutcomeReviewRow = typeof PrOutcomeReviewRow.Type;
 
 const NamedCount = Schema.Struct({ name: Schema.String, count: NonNegativeInt });
 
+export const PrOutcomeStatusCounts = Schema.Struct({
+  merged: NonNegativeInt,
+  open: NonNegativeInt,
+  stopped: NonNegativeInt,
+  dropped: NonNegativeInt,
+});
+export type PrOutcomeStatusCounts = typeof PrOutcomeStatusCounts.Type;
+
 export const PrOutcomeReport = Schema.Struct({
   days: NonNegativeInt,
   repo: Schema.NullOr(Schema.String),
@@ -328,6 +336,8 @@ export const PrOutcomeReport = Schema.Struct({
     reviews: NonNegativeInt,
     prOutcomes: NonNegativeInt,
   }),
+  /** Mutually exclusive status per windowed PR, precedence merged, dropped, stopped, open. */
+  statusCounts: Schema.optionalKey(PrOutcomeStatusCounts),
   routing: Schema.Array(PrOutcomeRoutingRow),
   rateLimitsByProvider: Schema.Array(NamedCount),
   prQuality: Schema.Array(PrOutcomeQualityRow),

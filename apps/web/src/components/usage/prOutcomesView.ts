@@ -14,7 +14,7 @@ import {
 } from "@t3tools/shared/model";
 import { msg, type Msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import { getActiveLocale, m, type MessageResolver } from "../../i18n/messages";
 import type { ShareSegment } from "./UsageShareBar";
 import { PROVIDER_PRESENTATION, usageProviderKind } from "./usageProviders";
 
@@ -23,7 +23,9 @@ const MIN_REVIEWER_RUNS = 3;
 const MIN_PRECISION_JUDGED = 10;
 
 const UNKNOWN_KEY = "unknown";
-const TRAILING_EFFORT_PATTERN = /^(.+)-(low|medium|high|xhigh|max)$/i;
+const UNKNOWN_BAR_COLOR = "color-mix(in oklab, var(--muted-foreground) 45%, transparent)";
+// Keep in sync with apps/server/src/prOutcomes/prOutcomeReport.ts.
+const TRAILING_EFFORT_PATTERN = /^(.+?)-(extra-low|low|medium|high|xhigh|max)$/i;
 const SNAKE_CASE_PATTERN = /^[a-z0-9]+(?:_[a-z0-9]+)+$/i;
 const KEBAB_OR_SNAKE_PATTERN = /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/i;
 
@@ -32,6 +34,23 @@ const NOT_RECORDED = msg("Not recorded");
 const KNOWN_DRIVERS: readonly ProviderDriverKind[] = Object.keys(PROVIDER_DISPLAY_NAMES)
   .filter(isProviderDriverKind)
   .toSorted((left, right) => right.length - left.length);
+
+const DRIVER_BY_LOWER_KEY = new Map<string, ProviderDriverKind>();
+const DRIVER_BY_LOWER_LABEL = new Map<string, ProviderDriverKind>();
+for (const driver of KNOWN_DRIVERS) {
+  DRIVER_BY_LOWER_KEY.set(driver.toLowerCase(), driver);
+  const label = lookupOwn(PROVIDER_DISPLAY_NAMES, driver);
+  if (label) DRIVER_BY_LOWER_LABEL.set(label.toLowerCase(), driver);
+}
+for (const definition of providerClients.definitions) {
+  const driver = definition.driverKind;
+  if (!DRIVER_BY_LOWER_KEY.has(driver.toLowerCase())) {
+    DRIVER_BY_LOWER_KEY.set(driver.toLowerCase(), driver);
+  }
+  if (definition.label && !DRIVER_BY_LOWER_LABEL.has(definition.label.toLowerCase())) {
+    DRIVER_BY_LOWER_LABEL.set(definition.label.toLowerCase(), driver);
+  }
+}
 
 const FAMILY_BRAND_LABELS: Readonly<Record<string, string>> = {
   anthropic: "Anthropic",
@@ -52,6 +71,7 @@ const FAMILY_DRIVERS: Readonly<Record<string, readonly ProviderDriverKind[]>> = 
 };
 
 const EFFORT_LABELS: Readonly<Record<string, string | Msg>> = {
+  "extra-low": msg({ context: "effort level" })`Extra low`,
   low: msg({ context: "effort level" })`Low`,
   medium: msg({ context: "effort level" })`Medium`,
   high: msg({ context: "effort level" })`High`,
@@ -94,7 +114,7 @@ const HARNESS_FALLBACK_LABELS: Readonly<Record<string, string | Msg>> = {
 
 export type PrOutcomeProviderInfo = Pick<
   ServerProvider,
-  "instanceId" | "driver" | "displayName" | "accentColor"
+  "instanceId" | "driver" | "displayName" | "accentColor" | "iconUrl"
 > & {
   readonly models: ReadonlyArray<SelectableModelOption>;
 };
@@ -106,6 +126,7 @@ export interface ResolvedProvider {
   readonly driverLabel: string;
   readonly instanceLabel: string;
   readonly accentColor: string | undefined;
+  readonly iconUrl: string | undefined;
   readonly color: string;
   readonly matched: PrOutcomeProviderInfo | null;
 }
@@ -116,12 +137,17 @@ export interface ResolvedModel {
   readonly label: string;
 }
 
-export interface ModelEffortRow {
-  readonly key: string;
-  readonly effortLabel: string;
-  readonly effortIsUnknown: boolean;
+interface ModelOutcomeCounts {
+  prs: number;
+  merged: number;
+  stopped: number;
+  dropped: number;
+  rateLimited: number;
+  fixRoundsSum: number;
+}
+
+interface ModelOutcomeMetrics {
   readonly prs: number;
-  readonly opened: number;
   readonly merged: number;
   readonly stopped: number;
   readonly dropped: number;
@@ -131,25 +157,23 @@ export interface ModelEffortRow {
   readonly isLowSample: boolean;
 }
 
-export interface ModelOutcomeRow {
+export interface ModelEffortRow extends ModelOutcomeMetrics {
+  readonly key: string;
+  readonly effortLabel: string;
+  readonly effortIsUnknown: boolean;
+}
+
+export interface ModelOutcomeRow extends ModelOutcomeMetrics {
   readonly key: string;
   readonly isUnknown: boolean;
   readonly driverKind: ProviderDriverKind | null;
   readonly driverLabel: string;
   readonly providerIsUnknown: boolean;
   readonly instanceLabels: readonly string[];
+  readonly iconUrl: string | undefined;
   readonly color: string;
   readonly modelLabel: string;
   readonly modelIsUnknown: boolean;
-  readonly prs: number;
-  readonly opened: number;
-  readonly merged: number;
-  readonly stopped: number;
-  readonly dropped: number;
-  readonly rateLimited: number;
-  readonly avgFixRounds: number;
-  readonly mergeRate: number;
-  readonly isLowSample: boolean;
   readonly efforts: readonly ModelEffortRow[];
 }
 
@@ -205,6 +229,7 @@ export interface ImplementerLeaderEntry {
   readonly driverKind: ProviderDriverKind | null;
   readonly driverLabel: string;
   readonly driverIsUnknown: boolean;
+  readonly iconUrl: string | undefined;
   readonly modelLabel: string;
   readonly effortLabel: string;
   readonly effortIsUnknown: boolean;
@@ -250,16 +275,12 @@ export interface HarnessFallbackViewRow {
 export interface PrOutcomesView {
   readonly totals: {
     readonly prs: number;
-    readonly opened: number;
     readonly merged: number;
-    readonly open: number;
-    readonly stopped: number;
-    readonly dropped: number;
     readonly mergeRate: number;
     readonly dispatches: number;
     readonly reviews: number;
   };
-  readonly statusSegments: readonly ShareSegment[];
+  readonly statusSegments: readonly ShareSegment[] | null;
   readonly leaders: {
     readonly highestMergeRate: readonly ImplementerLeaderEntry[];
     readonly fewestFixRounds: readonly ImplementerLeaderEntry[];
@@ -296,8 +317,8 @@ function lookupOwn<T>(record: Readonly<Record<string, T>>, key: string): T | und
   return Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
-function compareText(left: string, right: string): number {
-  return left.localeCompare(right, undefined, { sensitivity: "base" });
+function compareText(left: string, right: string, locale: string): number {
+  return left.localeCompare(right, locale, { sensitivity: "base" });
 }
 
 function sentenceCase(text: string): string {
@@ -306,17 +327,25 @@ function sentenceCase(text: string): string {
 }
 
 function driverDisplayName(driverKind: ProviderDriverKind, fallback: string): string {
-  return PROVIDER_DISPLAY_NAMES[driverKind] ?? providerClients.get(driverKind)?.label ?? fallback;
+  return (
+    lookupOwn(PROVIDER_DISPLAY_NAMES, driverKind) ??
+    providerClients.get(driverKind)?.label ??
+    fallback
+  );
 }
 
 function driverAccentColor(driverKind: ProviderDriverKind | null): string {
-  if (driverKind === null) return "var(--foreground)";
+  if (driverKind === null) return UNKNOWN_BAR_COLOR;
   const kind = usageProviderKind(driverKind);
-  return kind ? PROVIDER_PRESENTATION[kind].color : "var(--foreground)";
+  const presentation = kind ? lookupOwn(PROVIDER_PRESENTATION, kind) : undefined;
+  return presentation ? presentation.color : "var(--foreground)";
 }
 
-/** Strips a trailing effort suffix from a model slug while keeping `wt:` agent names intact. */
-export function stripTrailingEffort(raw: string): {
+/** Strips a trailing effort suffix when effort is absent or matches, keeping `wt:` names intact. */
+export function stripTrailingEffort(
+  raw: string,
+  explicitEffort?: string | null,
+): {
   readonly slug: string;
   readonly suffixEffort: string | null;
 } {
@@ -324,8 +353,11 @@ export function stripTrailingEffort(raw: string): {
   if (!value || value.startsWith("wt:")) return { slug: value, suffixEffort: null };
   const match = TRAILING_EFFORT_PATTERN.exec(value);
   const prefix = match?.[1]?.trim();
-  if (!prefix || !match?.[2]) return { slug: value, suffixEffort: null };
-  return { slug: prefix, suffixEffort: match[2].toLowerCase() };
+  const suffix = match?.[2]?.toLowerCase();
+  if (!prefix || !suffix) return { slug: value, suffixEffort: null };
+  const explicit = isUnknownValue(explicitEffort) ? null : explicitEffort!.trim().toLowerCase();
+  if (explicit !== null && explicit !== suffix) return { slug: value, suffixEffort: null };
+  return { slug: prefix, suffixEffort: suffix };
 }
 
 export function resolveProvider(
@@ -342,7 +374,8 @@ export function resolveProvider(
       driverLabel: label,
       instanceLabel: label,
       accentColor: undefined,
-      color: "var(--foreground)",
+      iconUrl: undefined,
+      color: UNKNOWN_BAR_COLOR,
       matched: null,
     };
   }
@@ -351,43 +384,46 @@ export function resolveProvider(
   if (matched !== null) {
     const instanceLabel = resolveProviderInstanceDisplayName(matched);
     const driverKind = matched.driver;
+    const isAcpRegistry = driverKind === "acpRegistry";
     return {
       isUnknown: false,
       driverKind,
-      driverKey: driverKind,
-      driverLabel: driverDisplayName(driverKind, instanceLabel),
+      driverKey: isAcpRegistry ? `acp:${value}` : driverKind,
+      driverLabel: isAcpRegistry ? instanceLabel : driverDisplayName(driverKind, instanceLabel),
       instanceLabel,
       accentColor: matched.accentColor,
+      iconUrl: matched.iconUrl,
       color: driverAccentColor(driverKind),
       matched,
     };
   }
-  // ProviderDriverKind validates slug shape, not registry membership, so check known maps before accepting.
-  if (
-    isProviderDriverKind(value) &&
-    (PROVIDER_DISPLAY_NAMES[value] !== undefined || providerClients.get(value) !== undefined)
-  ) {
-    const label = driverDisplayName(value, value);
+  const lower = value.toLowerCase();
+  const knownDriver = DRIVER_BY_LOWER_KEY.get(lower) ?? DRIVER_BY_LOWER_LABEL.get(lower);
+  if (knownDriver !== undefined) {
+    const label = driverDisplayName(knownDriver, value);
     return {
       isUnknown: false,
-      driverKind: value,
-      driverKey: value,
+      driverKind: knownDriver,
+      driverKey: knownDriver === "acpRegistry" ? `acp:${value}` : knownDriver,
       driverLabel: label,
       instanceLabel: label,
       accentColor: undefined,
-      color: driverAccentColor(value),
+      iconUrl: undefined,
+      color: driverAccentColor(knownDriver),
       matched: null,
     };
   }
   for (const driver of KNOWN_DRIVERS) {
-    if (value.startsWith(`${driver}_`)) {
+    if (lower.startsWith(`${driver.toLowerCase()}_`)) {
+      const isAcpRegistry = driver === "acpRegistry";
       return {
         isUnknown: false,
         driverKind: driver,
-        driverKey: driver,
-        driverLabel: driverDisplayName(driver, driver),
+        driverKey: isAcpRegistry ? `acp:${value}` : driver,
+        driverLabel: isAcpRegistry ? value : driverDisplayName(driver, driver),
         instanceLabel: value,
         accentColor: undefined,
+        iconUrl: undefined,
         color: driverAccentColor(driver),
         matched: null,
       };
@@ -396,10 +432,11 @@ export function resolveProvider(
   return {
     isUnknown: false,
     driverKind: null,
-    driverKey: `raw:${value.toLowerCase()}`,
+    driverKey: `raw:${lower}`,
     driverLabel: value,
     instanceLabel: value,
     accentColor: undefined,
+    iconUrl: undefined,
     color: "var(--foreground)",
     matched: null,
   };
@@ -469,40 +506,36 @@ export function formatHarnessFallback(
   return value;
 }
 
-function candidateProvidersForModel(
-  providers: readonly PrOutcomeProviderInfo[],
-  matched: PrOutcomeProviderInfo | null,
-  driverKind: ProviderDriverKind | null,
-  family: string | null,
+function matchCatalogModel(
+  candidate: PrOutcomeProviderInfo,
   slug: string,
-): PrOutcomeProviderInfo[] {
-  const ordered: PrOutcomeProviderInfo[] = [];
-  const seen = new Set<string>();
-  const add = (provider: PrOutcomeProviderInfo | null) => {
-    if (provider === null || seen.has(provider.instanceId)) return;
-    seen.add(provider.instanceId);
-    ordered.push(provider);
-  };
+  slugLower: string,
+): SelectableModelOption | undefined {
+  const resolvedSlug = resolveSelectableModel(candidate.driver, slug, candidate.models);
+  if (resolvedSlug !== null) {
+    const model = candidate.models.find((option) => option.slug === resolvedSlug);
+    if (model !== undefined) return model;
+  }
+  return candidate.models.find(
+    (option) => option.name.toLowerCase().replace(/\s+/g, "-") === slugLower,
+  );
+}
 
-  add(matched);
-  if (driverKind !== null) {
-    for (const provider of providers) {
-      if (provider.driver === driverKind) add(provider);
+function findUniqueModelName(
+  candidates: readonly PrOutcomeProviderInfo[],
+  slug: string,
+  slugLower: string,
+): { readonly kind: "match"; readonly name: string } | { readonly kind: "none" | "conflict" } {
+  let matchedName: string | null = null;
+  for (const candidate of candidates) {
+    const model = matchCatalogModel(candidate, slug, slugLower);
+    if (model === undefined) continue;
+    if (matchedName !== null && matchedName.toLowerCase() !== model.name.toLowerCase()) {
+      return { kind: "conflict" };
     }
+    matchedName = model.name;
   }
-  if (family !== null) {
-    const familyDrivers = lookupOwn(FAMILY_DRIVERS, normalizeFamilyKey(family)) ?? [];
-    for (const familyDriver of familyDrivers) {
-      for (const provider of providers) {
-        if (provider.driver === familyDriver) add(provider);
-      }
-    }
-  }
-  const slugLower = slug.toLowerCase();
-  if (slugLower !== "default" && slugLower !== "auto") {
-    for (const provider of providers) add(provider);
-  }
-  return ordered;
+  return matchedName === null ? { kind: "none" } : { kind: "match", name: matchedName };
 }
 
 export function resolveModel(
@@ -512,6 +545,7 @@ export function resolveModel(
     readonly matchedProvider?: PrOutcomeProviderInfo | null;
     readonly driverKind?: ProviderDriverKind | null;
     readonly family?: string | null;
+    readonly effort?: string | null | undefined;
     readonly resolve?: MessageResolver;
   },
 ): ResolvedModel & { readonly suffixEffort: string | null } {
@@ -519,38 +553,80 @@ export function resolveModel(
   if (isUnknownValue(raw)) {
     return { isUnknown: true, key: UNKNOWN_KEY, label: resolve(NOT_RECORDED), suffixEffort: null };
   }
-  const { slug, suffixEffort } = stripTrailingEffort(raw!);
+  const { slug, suffixEffort } = stripTrailingEffort(raw!, options.effort);
   if (isUnknownValue(slug)) {
     return { isUnknown: true, key: UNKNOWN_KEY, label: resolve(NOT_RECORDED), suffixEffort };
   }
   const slugLower = slug.toLowerCase();
-  const candidates = candidateProvidersForModel(
-    options.providers,
-    options.matchedProvider ?? null,
-    options.driverKind ?? null,
-    options.family ?? null,
-    slug,
-  );
-  for (const candidate of candidates) {
-    const resolvedSlug = resolveSelectableModel(candidate.driver, slug, candidate.models);
-    if (resolvedSlug !== null) {
-      const model = candidate.models.find((option) => option.slug === resolvedSlug);
-      if (model !== undefined) {
-        return { isUnknown: false, key: model.name.toLowerCase(), label: model.name, suffixEffort };
-      }
+
+  const seen = new Set<string>();
+  const collect = (list: readonly (PrOutcomeProviderInfo | null | undefined)[]) => {
+    const group: PrOutcomeProviderInfo[] = [];
+    for (const provider of list) {
+      if (!provider || seen.has(provider.instanceId)) continue;
+      seen.add(provider.instanceId);
+      group.push(provider);
     }
-    const bySlugifiedName = candidate.models.find(
-      (option) => option.name.toLowerCase().replace(/\s+/g, "-") === slugLower,
-    );
-    if (bySlugifiedName !== undefined) {
-      return {
-        isUnknown: false,
-        key: bySlugifiedName.name.toLowerCase(),
-        label: bySlugifiedName.name,
-        suffixEffort,
-      };
+    return group;
+  };
+
+  const directCandidates = collect([
+    options.matchedProvider,
+    ...(options.driverKind
+      ? options.providers.filter((provider) => provider.driver === options.driverKind)
+      : []),
+  ]);
+  for (const candidate of directCandidates) {
+    const model = matchCatalogModel(candidate, slug, slugLower);
+    if (model !== undefined) {
+      return { isUnknown: false, key: model.name.toLowerCase(), label: model.name, suffixEffort };
     }
   }
+
+  // `default` is provider-scoped across multiple drivers; never guess it via family or another driver.
+  if (slugLower !== "default") {
+    const familyKey = options.family ? normalizeFamilyKey(options.family) : UNKNOWN_KEY;
+    const familyDrivers =
+      familyKey === UNKNOWN_KEY || familyKey === "other"
+        ? []
+        : (lookupOwn(FAMILY_DRIVERS, familyKey) ?? []);
+    const familyCandidates = collect(
+      familyDrivers.flatMap((driver) =>
+        options.providers.filter((provider) => provider.driver === driver),
+      ),
+    );
+    const remainingCandidates = collect(options.providers);
+
+    if (slugLower === "auto") {
+      // `auto` resolves only when matching providers agree on one display name; a conflict stops fallback.
+      const familyResult = findUniqueModelName(familyCandidates, slug, slugLower);
+      const uniqueResult =
+        familyResult.kind === "none"
+          ? findUniqueModelName(remainingCandidates, slug, slugLower)
+          : familyResult;
+      if (uniqueResult.kind === "match") {
+        return {
+          isUnknown: false,
+          key: uniqueResult.name.toLowerCase(),
+          label: uniqueResult.name,
+          suffixEffort,
+        };
+      }
+    } else {
+      for (const candidate of [...familyCandidates, ...remainingCandidates]) {
+        const model = matchCatalogModel(candidate, slug, slugLower);
+        if (model !== undefined) {
+          return {
+            isUnknown: false,
+            key: model.name.toLowerCase(),
+            label: model.name,
+            suffixEffort,
+          };
+        }
+      }
+    }
+  }
+
   const formatted = formatModelSlugName(slug);
   return { isUnknown: false, key: formatted.toLowerCase(), label: formatted, suffixEffort };
 }
@@ -578,37 +654,37 @@ function withQualifiers<
   }));
 }
 
-interface EffortAccumulator {
+interface EffortAccumulator extends ModelOutcomeCounts {
   readonly key: string;
   readonly effortLabel: string;
   readonly effortIsUnknown: boolean;
-  prs: number;
-  opened: number;
-  merged: number;
-  stopped: number;
-  dropped: number;
-  rateLimited: number;
-  fixRoundsSum: number;
 }
 
-interface ModelAccumulator {
+interface ModelAccumulator extends ModelOutcomeCounts {
   readonly key: string;
   readonly isUnknown: boolean;
   readonly driverKind: ProviderDriverKind | null;
   readonly driverLabel: string;
   readonly providerIsUnknown: boolean;
   readonly instanceLabels: Set<string>;
+  iconUrl: string | undefined;
   readonly color: string;
   readonly modelLabel: string;
   readonly modelIsUnknown: boolean;
-  prs: number;
-  opened: number;
-  merged: number;
-  stopped: number;
-  dropped: number;
-  rateLimited: number;
-  fixRoundsSum: number;
   readonly efforts: Map<string, EffortAccumulator>;
+}
+
+function outcomeMetricsFields(counts: ModelOutcomeCounts): ModelOutcomeMetrics {
+  return {
+    prs: counts.prs,
+    merged: counts.merged,
+    stopped: counts.stopped,
+    dropped: counts.dropped,
+    rateLimited: counts.rateLimited,
+    avgFixRounds: counts.prs > 0 ? counts.fixRoundsSum / counts.prs : 0,
+    mergeRate: counts.prs > 0 ? counts.merged / counts.prs : 0,
+    isLowSample: counts.prs > 0 && counts.prs < MIN_IMPLEMENTER_PRS,
+  };
 }
 
 interface ReviewCountsAccumulator {
@@ -628,15 +704,38 @@ interface ReviewBreakdownAccumulator extends ReviewCountsAccumulator {
   readonly lensIsUnknown: boolean;
 }
 
+interface FamilyVote {
+  readonly key: string;
+  readonly label: string;
+  runs: number;
+}
+
 interface ReviewModelAccumulator extends ReviewCountsAccumulator {
   readonly key: string;
-  readonly isUnknown: boolean;
-  readonly familyLabel: string;
-  readonly familyIsUnknown: boolean;
   readonly modelLabel: string;
   readonly modelIsUnknown: boolean;
+  readonly familyVotes: Map<string, FamilyVote>;
   readonly efforts: Map<string, { key: string; label: string; isUnknown: boolean; runs: number }>;
   readonly breakdowns: Map<string, ReviewBreakdownAccumulator>;
+}
+
+function pickPrimaryFamily(
+  votes: ReadonlyMap<string, FamilyVote>,
+  resolve: MessageResolver,
+  locale: string,
+): { readonly key: string; readonly label: string; readonly isUnknown: boolean } {
+  const rank = (vote: FamilyVote) => (vote.key === UNKNOWN_KEY ? 2 : vote.key === "other" ? 1 : 0);
+  const sorted = [...votes.values()].toSorted(
+    (left, right) =>
+      rank(left) - rank(right) ||
+      right.runs - left.runs ||
+      compareText(left.label, right.label, locale),
+  );
+  const winner = sorted[0];
+  if (winner === undefined || winner.key === UNKNOWN_KEY) {
+    return { key: UNKNOWN_KEY, label: resolve(NOT_RECORDED), isUnknown: true };
+  }
+  return { key: winner.key, label: winner.label, isUnknown: false };
 }
 
 function precisionFields(blocking: number, worthFixing: number, rejected: number) {
@@ -654,12 +753,11 @@ export function buildPrOutcomesView(
   report: PrOutcomeReport,
   providers: readonly PrOutcomeProviderInfo[],
   resolve: MessageResolver = m,
+  locale: string = getActiveLocale(),
 ): PrOutcomesView {
+  const cmp = (left: string, right: string) => compareText(left, right, locale);
   let totalPrs = 0;
-  let totalOpened = 0;
   let totalMerged = 0;
-  let totalStopped = 0;
-  let totalDropped = 0;
 
   const modelBuckets = new Map<string, ModelAccumulator>();
   const implementerBuckets = new Map<
@@ -669,6 +767,7 @@ export function buildPrOutcomesView(
       readonly driverKind: ProviderDriverKind | null;
       readonly driverLabel: string;
       readonly driverIsUnknown: boolean;
+      iconUrl: string | undefined;
       readonly modelLabel: string;
       readonly effortLabel: string;
       readonly effortIsUnknown: boolean;
@@ -680,16 +779,14 @@ export function buildPrOutcomesView(
 
   for (const row of report.prQuality) {
     totalPrs += row.prs;
-    totalOpened += row.opened;
     totalMerged += row.merged;
-    totalStopped += row.stopped;
-    totalDropped += row.dropped;
 
     const provider = resolveProvider(row.provider, providers, resolve);
     const model = resolveModel(row.model, {
       providers,
       matchedProvider: provider.matched,
       driverKind: provider.driverKind,
+      effort: row.effort,
       resolve,
     });
     const rawEffort = !isUnknownValue(row.effort) ? row.effort : (model.suffixEffort ?? row.effort);
@@ -707,11 +804,11 @@ export function buildPrOutcomesView(
         driverLabel: provider.driverLabel,
         providerIsUnknown: provider.isUnknown,
         instanceLabels: new Set(),
+        iconUrl: provider.iconUrl,
         color: provider.color,
         modelLabel: model.label,
         modelIsUnknown: model.isUnknown,
         prs: 0,
-        opened: 0,
         merged: 0,
         stopped: 0,
         dropped: 0,
@@ -721,10 +818,14 @@ export function buildPrOutcomesView(
       };
       modelBuckets.set(modelKey, bucket);
     }
+    if (bucket.iconUrl === undefined && provider.iconUrl !== undefined) {
+      bucket.iconUrl = provider.iconUrl;
+    }
     if (!provider.isUnknown) bucket.instanceLabels.add(provider.instanceLabel);
-    const rowFixSum = row.avgFixRounds * row.prs;
+    // Server rounds avgFixRounds to 2 decimals; for prs < 100 the error is < 0.5 so rounding recovers the exact integer sum.
+    const rowFixSum =
+      row.prs < 100 ? Math.round(row.avgFixRounds * row.prs) : row.avgFixRounds * row.prs;
     bucket.prs += row.prs;
-    bucket.opened += row.opened;
     bucket.merged += row.merged;
     bucket.stopped += row.stopped;
     bucket.dropped += row.dropped;
@@ -738,7 +839,6 @@ export function buildPrOutcomesView(
         effortLabel,
         effortIsUnknown,
         prs: 0,
-        opened: 0,
         merged: 0,
         stopped: 0,
         dropped: 0,
@@ -748,7 +848,6 @@ export function buildPrOutcomesView(
       bucket.efforts.set(effortKey, effortBucket);
     }
     effortBucket.prs += row.prs;
-    effortBucket.opened += row.opened;
     effortBucket.merged += row.merged;
     effortBucket.stopped += row.stopped;
     effortBucket.dropped += row.dropped;
@@ -764,6 +863,7 @@ export function buildPrOutcomesView(
           driverKind: provider.driverKind,
           driverLabel: provider.driverLabel,
           driverIsUnknown: provider.isUnknown,
+          iconUrl: provider.iconUrl,
           modelLabel: model.label,
           effortLabel,
           effortIsUnknown,
@@ -772,6 +872,9 @@ export function buildPrOutcomesView(
           fixRoundsSum: 0,
         };
         implementerBuckets.set(leaderKey, leader);
+      }
+      if (leader.iconUrl === undefined && provider.iconUrl !== undefined) {
+        leader.iconUrl = provider.iconUrl;
       }
       leader.prs += row.prs;
       leader.merged += row.merged;
@@ -786,48 +889,35 @@ export function buildPrOutcomesView(
       driverKind: bucket.driverKind,
       driverLabel: bucket.driverLabel,
       providerIsUnknown: bucket.providerIsUnknown,
-      instanceLabels: [...bucket.instanceLabels].toSorted(compareText),
+      instanceLabels: [...bucket.instanceLabels].toSorted(cmp),
+      iconUrl: bucket.iconUrl,
       color: bucket.color,
       modelLabel: bucket.modelLabel,
       modelIsUnknown: bucket.modelIsUnknown,
-      prs: bucket.prs,
-      opened: bucket.opened,
-      merged: bucket.merged,
-      stopped: bucket.stopped,
-      dropped: bucket.dropped,
-      rateLimited: bucket.rateLimited,
-      avgFixRounds: bucket.prs > 0 ? bucket.fixRoundsSum / bucket.prs : 0,
-      mergeRate: bucket.prs > 0 ? bucket.merged / bucket.prs : 0,
-      isLowSample: bucket.prs > 0 && bucket.prs < MIN_IMPLEMENTER_PRS,
+      ...outcomeMetricsFields(bucket),
       efforts: [...bucket.efforts.values()]
         .map((effort) => ({
           key: effort.key,
           effortLabel: effort.effortLabel,
           effortIsUnknown: effort.effortIsUnknown,
-          prs: effort.prs,
-          opened: effort.opened,
-          merged: effort.merged,
-          stopped: effort.stopped,
-          dropped: effort.dropped,
-          rateLimited: effort.rateLimited,
-          avgFixRounds: effort.prs > 0 ? effort.fixRoundsSum / effort.prs : 0,
-          mergeRate: effort.prs > 0 ? effort.merged / effort.prs : 0,
-          isLowSample: effort.prs > 0 && effort.prs < MIN_IMPLEMENTER_PRS,
+          ...outcomeMetricsFields(effort),
         }))
         .toSorted(
           (left, right) =>
             Number(left.effortIsUnknown) - Number(right.effortIsUnknown) ||
             right.prs - left.prs ||
             right.merged - left.merged ||
-            compareText(left.effortLabel, right.effortLabel),
+            cmp(left.effortLabel, right.effortLabel),
         ),
     }))
     .toSorted(
       (left, right) =>
+        Number(left.modelIsUnknown) - Number(right.modelIsUnknown) ||
         Number(left.isUnknown) - Number(right.isUnknown) ||
         right.prs - left.prs ||
         right.merged - left.merged ||
-        compareText(left.modelLabel, right.modelLabel),
+        cmp(left.modelLabel, right.modelLabel) ||
+        cmp(left.driverLabel, right.driverLabel),
     );
 
   const reviewBuckets = new Map<string, ReviewModelAccumulator>();
@@ -835,11 +925,10 @@ export function buildPrOutcomesView(
     string,
     {
       readonly key: string;
-      readonly familyLabel: string;
-      readonly familyIsUnknown: boolean;
       readonly modelLabel: string;
       readonly effortLabel: string;
       readonly effortIsUnknown: boolean;
+      readonly familyVotes: Map<string, FamilyVote>;
       runs: number;
       blocking: number;
       worthFixing: number;
@@ -850,9 +939,13 @@ export function buildPrOutcomesView(
 
   for (const row of report.reviews) {
     const familyKey = normalizeFamilyKey(row.family);
-    const familyIsUnknown = familyKey === UNKNOWN_KEY;
     const familyLabel = formatFamilyLabel(row.family, resolve);
-    const model = resolveModel(row.model, { providers, family: familyKey, resolve });
+    const model = resolveModel(row.model, {
+      providers,
+      family: familyKey,
+      effort: row.effort,
+      resolve,
+    });
     const rawEffort = !isUnknownValue(row.effort) ? row.effort : (model.suffixEffort ?? row.effort);
     const effortIsUnknown = isUnknownValue(rawEffort);
     const effortKey = effortIsUnknown ? UNKNOWN_KEY : rawEffort!.trim().toLowerCase();
@@ -861,16 +954,14 @@ export function buildPrOutcomesView(
     const lensKey = lensIsUnknown ? UNKNOWN_KEY : row.lens.trim().toLowerCase();
     const lensLabel = formatLensLabel(row.lens, resolve);
 
-    const parentKey = `${familyKey}\0${model.key}`;
+    const parentKey = model.isUnknown ? `${UNKNOWN_KEY}\0${familyKey}` : model.key;
     let parent = reviewBuckets.get(parentKey);
     if (parent === undefined) {
       parent = {
         key: parentKey,
-        isUnknown: model.isUnknown && familyIsUnknown,
-        familyLabel,
-        familyIsUnknown,
         modelLabel: model.label,
         modelIsUnknown: model.isUnknown,
+        familyVotes: new Map(),
         runs: 0,
         proposed: 0,
         blocking: 0,
@@ -882,6 +973,14 @@ export function buildPrOutcomesView(
       };
       reviewBuckets.set(parentKey, parent);
     }
+    const familyVote = parent.familyVotes.get(familyKey) ?? {
+      key: familyKey,
+      label: familyLabel,
+      runs: 0,
+    };
+    familyVote.runs += row.runs;
+    parent.familyVotes.set(familyKey, familyVote);
+
     parent.runs += row.runs;
     parent.proposed += row.proposed;
     parent.blocking += row.blocking;
@@ -924,16 +1023,15 @@ export function buildPrOutcomesView(
     breakdown.uniqueConfirmed += row.uniqueConfirmed;
 
     if (!model.isUnknown) {
-      const leaderKey = `${familyKey}\0${model.key}\0${effortKey}`;
+      const leaderKey = `${model.key}\0${effortKey}`;
       let leader = reviewerLeaderBuckets.get(leaderKey);
       if (leader === undefined) {
         leader = {
           key: leaderKey,
-          familyLabel,
-          familyIsUnknown,
           modelLabel: model.label,
           effortLabel,
           effortIsUnknown,
+          familyVotes: new Map(),
           runs: 0,
           blocking: 0,
           worthFixing: 0,
@@ -942,6 +1040,13 @@ export function buildPrOutcomesView(
         };
         reviewerLeaderBuckets.set(leaderKey, leader);
       }
+      const leaderFamilyVote = leader.familyVotes.get(familyKey) ?? {
+        key: familyKey,
+        label: familyLabel,
+        runs: 0,
+      };
+      leaderFamilyVote.runs += row.runs;
+      leader.familyVotes.set(familyKey, leaderFamilyVote);
       leader.runs += row.runs;
       leader.blocking += row.blocking;
       leader.worthFixing += row.worthFixing;
@@ -952,6 +1057,7 @@ export function buildPrOutcomesView(
 
   const reviews: ReviewModelRow[] = [...reviewBuckets.values()]
     .map((parent) => {
+      const family = pickPrimaryFamily(parent.familyVotes, resolve, locale);
       const breakdowns: ReviewBreakdownRow[] = [...parent.breakdowns.values()]
         .map((breakdown) => ({
           ...breakdown,
@@ -959,16 +1065,20 @@ export function buildPrOutcomesView(
         }))
         .toSorted(
           (left, right) =>
+            Number(left.effortIsUnknown && left.lensIsUnknown) -
+              Number(right.effortIsUnknown && right.lensIsUnknown) ||
+            Number(left.effortIsUnknown) - Number(right.effortIsUnknown) ||
+            Number(left.lensIsUnknown) - Number(right.lensIsUnknown) ||
             right.runs - left.runs ||
             right.proposed - left.proposed ||
-            compareText(left.effortLabel, right.effortLabel) ||
-            compareText(left.lensLabel, right.lensLabel),
+            cmp(left.effortLabel, right.effortLabel) ||
+            cmp(left.lensLabel, right.lensLabel),
         );
       return {
         key: parent.key,
-        isUnknown: parent.isUnknown,
-        familyLabel: parent.familyLabel,
-        familyIsUnknown: parent.familyIsUnknown,
+        isUnknown: parent.modelIsUnknown && family.isUnknown,
+        familyLabel: family.label,
+        familyIsUnknown: family.isUnknown,
         modelLabel: parent.modelLabel,
         modelIsUnknown: parent.modelIsUnknown,
         runs: parent.runs,
@@ -982,7 +1092,7 @@ export function buildPrOutcomesView(
           (left, right) =>
             Number(left.isUnknown) - Number(right.isUnknown) ||
             right.runs - left.runs ||
-            compareText(left.label, right.label),
+            cmp(left.label, right.label),
         ),
         breakdowns,
         canExpand:
@@ -991,10 +1101,12 @@ export function buildPrOutcomesView(
     })
     .toSorted(
       (left, right) =>
+        Number(left.modelIsUnknown) - Number(right.modelIsUnknown) ||
         Number(left.isUnknown) - Number(right.isUnknown) ||
         right.runs - left.runs ||
         right.proposed - left.proposed ||
-        compareText(left.modelLabel, right.modelLabel),
+        cmp(left.modelLabel, right.modelLabel) ||
+        cmp(left.familyLabel, right.familyLabel),
     );
 
   const qualifiedImplementers = [...implementerBuckets.values()]
@@ -1016,9 +1128,9 @@ export function buildPrOutcomesView(
           right.merged - left.merged ||
           right.prs - left.prs ||
           left.avgFixRounds - right.avgFixRounds ||
-          compareText(left.modelLabel, right.modelLabel) ||
-          compareText(left.effortLabel, right.effortLabel) ||
-          compareText(left.driverLabel, right.driverLabel),
+          cmp(left.modelLabel, right.modelLabel) ||
+          cmp(left.effortLabel, right.effortLabel) ||
+          cmp(left.driverLabel, right.driverLabel),
       )
       .slice(0, 3),
     implementerQualifier,
@@ -1031,9 +1143,9 @@ export function buildPrOutcomesView(
           left.avgFixRounds - right.avgFixRounds ||
           right.prs - left.prs ||
           right.merged - left.merged ||
-          compareText(left.modelLabel, right.modelLabel) ||
-          compareText(left.effortLabel, right.effortLabel) ||
-          compareText(left.driverLabel, right.driverLabel),
+          cmp(left.modelLabel, right.modelLabel) ||
+          cmp(left.effortLabel, right.effortLabel) ||
+          cmp(left.driverLabel, right.driverLabel),
       )
       .slice(0, 3),
     implementerQualifier,
@@ -1046,9 +1158,9 @@ export function buildPrOutcomesView(
           right.prs - left.prs ||
           right.merged - left.merged ||
           left.avgFixRounds - right.avgFixRounds ||
-          compareText(left.modelLabel, right.modelLabel) ||
-          compareText(left.effortLabel, right.effortLabel) ||
-          compareText(left.driverLabel, right.driverLabel),
+          cmp(left.modelLabel, right.modelLabel) ||
+          cmp(left.effortLabel, right.effortLabel) ||
+          cmp(left.driverLabel, right.driverLabel),
       )
       .slice(0, 3),
     implementerQualifier,
@@ -1056,10 +1168,20 @@ export function buildPrOutcomesView(
 
   const qualifiedReviewers = [...reviewerLeaderBuckets.values()]
     .filter((entry) => entry.runs >= MIN_REVIEWER_RUNS)
-    .map((entry) => ({
-      ...entry,
-      ...precisionFields(entry.blocking, entry.worthFixing, entry.rejected),
-    }));
+    .map((entry) => {
+      const family = pickPrimaryFamily(entry.familyVotes, resolve, locale);
+      return {
+        key: entry.key,
+        familyLabel: family.label,
+        familyIsUnknown: family.isUnknown,
+        modelLabel: entry.modelLabel,
+        effortLabel: entry.effortLabel,
+        effortIsUnknown: entry.effortIsUnknown,
+        runs: entry.runs,
+        uniqueConfirmed: entry.uniqueConfirmed,
+        ...precisionFields(entry.blocking, entry.worthFixing, entry.rejected),
+      };
+    });
 
   const reviewerQualifier = (entry: (typeof qualifiedReviewers)[number]) =>
     entry.familyIsUnknown ? null : entry.familyLabel;
@@ -1072,9 +1194,9 @@ export function buildPrOutcomesView(
           (right.precision ?? 0) - (left.precision ?? 0) ||
           right.judged - left.judged ||
           right.runs - left.runs ||
-          compareText(left.modelLabel, right.modelLabel) ||
-          compareText(left.effortLabel, right.effortLabel) ||
-          compareText(left.familyLabel, right.familyLabel),
+          cmp(left.modelLabel, right.modelLabel) ||
+          cmp(left.effortLabel, right.effortLabel) ||
+          cmp(left.familyLabel, right.familyLabel),
       )
       .slice(0, 3),
     reviewerQualifier,
@@ -1086,9 +1208,9 @@ export function buildPrOutcomesView(
         (left, right) =>
           right.uniqueConfirmed - left.uniqueConfirmed ||
           right.runs - left.runs ||
-          compareText(left.modelLabel, right.modelLabel) ||
-          compareText(left.effortLabel, right.effortLabel) ||
-          compareText(left.familyLabel, right.familyLabel),
+          cmp(left.modelLabel, right.modelLabel) ||
+          cmp(left.effortLabel, right.effortLabel) ||
+          cmp(left.familyLabel, right.familyLabel),
       )
       .slice(0, 3),
     reviewerQualifier,
@@ -1112,45 +1234,50 @@ export function buildPrOutcomesView(
     })
     .toSorted(
       (left, right) =>
+        Number(left.provider.isUnknown) - Number(right.provider.isUnknown) ||
         Number(left.isUnknown) - Number(right.isUnknown) ||
         right.dispatches - left.dispatches ||
-        compareText(left.provider.instanceLabel, right.provider.instanceLabel) ||
-        compareText(left.reasonLabel, right.reasonLabel),
+        cmp(left.provider.instanceLabel, right.provider.instanceLabel) ||
+        cmp(left.reasonLabel, right.reasonLabel),
     );
 
-  const totalOpen = Math.max(0, totalPrs - totalMerged - totalStopped - totalDropped);
-  const statusSegments: ShareSegment[] = [
-    {
-      label: msg({ context: "pull request state" })`Merged`,
-      value: totalMerged,
-      color: "var(--success)",
-    },
-    {
-      label: msg({ context: "pull request state" })`Open`,
-      value: totalOpen,
-      color: "color-mix(in oklab, var(--foreground) 40%, var(--background))",
-    },
-    {
-      label: msg({ context: "pull request state" })`Stopped`,
-      value: totalStopped,
-      color: "var(--warning)",
-    },
-    {
-      label: msg({ context: "pull request state" })`Dropped`,
-      value: totalDropped,
-      color: "var(--destructive)",
-    },
-  ];
+  const statusCounts = report.statusCounts;
+  const kpiPrs =
+    statusCounts === undefined
+      ? totalPrs
+      : statusCounts.merged + statusCounts.open + statusCounts.stopped + statusCounts.dropped;
+  const kpiMerged = statusCounts === undefined ? totalMerged : statusCounts.merged;
+  const statusSegments: readonly ShareSegment[] | null =
+    statusCounts === undefined
+      ? null
+      : [
+          {
+            label: msg({ context: "pull request state" })`Merged`,
+            value: statusCounts.merged,
+            color: "var(--success)",
+          },
+          {
+            label: msg({ context: "pull request state" })`Open`,
+            value: statusCounts.open,
+            color: "color-mix(in oklab, var(--foreground) 40%, var(--background))",
+          },
+          {
+            label: msg({ context: "pull request state" })`Stopped`,
+            value: statusCounts.stopped,
+            color: "var(--warning)",
+          },
+          {
+            label: msg({ context: "pull request state" })`Dropped`,
+            value: statusCounts.dropped,
+            color: "var(--destructive)",
+          },
+        ];
 
   return {
     totals: {
-      prs: totalPrs,
-      opened: totalOpened,
-      merged: totalMerged,
-      open: totalOpen,
-      stopped: totalStopped,
-      dropped: totalDropped,
-      mergeRate: totalPrs > 0 ? totalMerged / totalPrs : 0,
+      prs: kpiPrs,
+      merged: kpiMerged,
+      mergeRate: kpiPrs > 0 ? kpiMerged / kpiPrs : 0,
       dispatches: report.counts.dispatches,
       reviews: report.counts.reviews,
     },
