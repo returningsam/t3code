@@ -63,6 +63,7 @@ import { matchComposerModelItems } from "./composerModelMentions";
 import type { ModelEsque } from "./providerIconUtils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import {
+  playbookCommandMatchesQuery,
   searchSlashCommandItems,
   slashCommandItemsForPromptPosition,
 } from "./composerSlashCommandSearch";
@@ -254,13 +255,7 @@ export function useComposerMenuItems({
     for (const entry of entries) {
       if (!entry.enabled) continue;
       const command = PLAYBOOKS[entry.id].command;
-      if (
-        query !== undefined &&
-        (query === "" ||
-          (!command.startsWith(query) &&
-            !command.split("-").some((segment) => segment.startsWith(query))))
-      )
-        continue;
+      if (query !== undefined && !playbookCommandMatchesQuery(command, query)) continue;
       items.push({
         id: `playbook:${entry.id}`,
         type: "playbook",

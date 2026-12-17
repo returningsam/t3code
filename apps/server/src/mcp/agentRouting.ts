@@ -1,11 +1,13 @@
 import { resolveAgentRoutingPolicy } from "@t3tools/agent-routing/policy";
 import {
+  isCoordinatedAntigravityInstance,
   resolveAgentRoute,
   routingModelOptions,
   type AgentRoute,
 } from "@t3tools/agent-routing/resolve";
 import {
   type AgentRoutingChoice,
+  type AgentRoutingMixedReview,
   type AgentRoutingReport,
   type AgentRoutingRole,
   type ModelSelection,
@@ -45,15 +47,30 @@ const advertisedSlug = (provider: ServerProvider | undefined, model: string) =>
       candidate.aliases?.some((alias) => alias.toLowerCase() === model.toLowerCase()),
   )?.slug ?? model;
 
-function routeAgentRole(role: AgentRoutingRole, context: AgentRoutingContext): AgentRoute {
+function routeAgentRole(
+  role: AgentRoutingRole,
+  context: AgentRoutingContext,
+  coordinatedDispatch: boolean,
+  mixedReview?: AgentRoutingMixedReview,
+): { readonly route: AgentRoute; readonly hardFloorPercent: number } {
   const { parent, settings } = context;
   const caller = parent?.modelSelection;
-  return resolveAgentRoute({
+  const policy = resolveAgentRoutingPolicy(settings.agentRouting);
+  const defaultAntigravity = context.providers.find(
+    (provider) =>
+      provider.driver === "antigravityCli" &&
+      provider.instanceId === "antigravityCli" &&
+      provider.enabled,
+  );
+  const defaultAntigravityUsage =
+    defaultAntigravity === undefined ? undefined : context.usageOf?.(defaultAntigravity);
+  const route = resolveAgentRoute({
     role,
-    policy: resolveAgentRoutingPolicy(settings.agentRouting),
+    policy,
     providers: context.providers.map((provider) => ({
       providerInstanceId: provider.instanceId,
       driverKind: provider.driver,
+      ...(provider.displayName === undefined ? {} : { displayName: provider.displayName }),
       eligible:
         (parent === undefined ||
           resolveProjectProviderInstanceEnabled(settings, parent.projectId, provider.instanceId)) &&
@@ -62,7 +79,15 @@ function routeAgentRole(role: AgentRoutingRole, context: AgentRoutingContext): A
         id: model.slug,
         options: routingModelOptions(model.capabilities?.optionDescriptors),
       })),
-      usage: context.usageOf?.(provider),
+      usage:
+        context.usageOf?.(provider) ??
+        (isCoordinatedAntigravityInstance({
+          driverKind: provider.driver,
+          providerInstanceId: provider.instanceId,
+          displayName: provider.displayName,
+        })
+          ? defaultAntigravityUsage
+          : undefined),
     })),
     caller:
       caller === undefined
@@ -75,7 +100,10 @@ function routeAgentRole(role: AgentRoutingRole, context: AgentRoutingContext): A
             ),
           },
     now: context.now,
+    coordinatedDispatch,
+    ...(mixedReview === undefined ? {} : { mixedReview }),
   });
+  return { route, hardFloorPercent: policy.floors.hardFloorPercent };
 }
 
 function routingReport(role: AgentRoutingRole, route: Routed): AgentRoutingReport {
@@ -96,6 +124,8 @@ function routingReport(role: AgentRoutingRole, route: Routed): AgentRoutingRepor
   return {
     role,
     reason: route.reason,
+    ...(route.family === undefined ? {} : { family: route.family }),
+    ...(route.mixed === undefined ? {} : { mixed: route.mixed }),
     ...(known
       ? {
           headroom: {
@@ -108,10 +138,9 @@ function routingReport(role: AgentRoutingRole, route: Routed): AgentRoutingRepor
   };
 }
 
-function noRouteMessage(role: AgentRoutingRole, route: Unrouted) {
-  const next = "Ask the user, or pass target.providerInstanceId and model.";
+function noRouteMessage(role: AgentRoutingRole, route: Unrouted, hardFloorPercent: number) {
   if (route.candidates.length === 0) {
-    return `No provider in the ${role} routing policy can run a child task here. ${next}`;
+    return `No provider in the ${role} routing policy can run a child task here. Stop and ask the user before continuing.`;
   }
   const listed = route.candidates
     .map(({ providerInstanceId, model, leftPercent }) =>
@@ -120,16 +149,23 @@ function noRouteMessage(role: AgentRoutingRole, route: Unrouted) {
         : `${providerInstanceId} ${model} (${leftPercent}% left)`,
     )
     .join(", ");
-  return `Every ${role} candidate is at or under the routing usage floor: ${listed}. ${next}`;
+  const scope =
+    route.scopedProvider === undefined
+      ? `Every eligible ${role} pool`
+      : `Every ${route.scopedProvider} pool for ${role}`;
+  return `${scope} is at or below the ${hardFloorPercent}% usage floor: ${listed}. Stop and ask the user before continuing. Do not retry without routingRole or override with an explicit target.`;
 }
 
-/** The pick `orchestrator_capabilities` reports for a `routingRole`. */
+/** The pick `orchestrator_capabilities` reports for a `routingRole` (new-thread dispatch mode for `implementer-*`). */
 export function routingChoice(
   role: AgentRoutingRole,
   context: AgentRoutingContext,
+  mixedReview?: AgentRoutingMixedReview,
 ): AgentRoutingChoice {
-  const route = routeAgentRole(role, context);
-  if (route.type === "no_route") return { role, error: noRouteMessage(role, route) };
+  const { route, hardFloorPercent } = routeAgentRole(role, context, true, mixedReview);
+  if (route.type === "no_route") {
+    return { role, error: noRouteMessage(role, route, hardFloorPercent) };
+  }
   const { providerInstanceId, model, options } = route.chosen;
   return {
     ...routingReport(role, route),
@@ -147,6 +183,7 @@ export function routedDelegationTarget(
   role: AgentRoutingRole,
   target: OrchestratorMcpTarget | undefined,
   context: AgentRoutingContext,
+  mixedReview?: AgentRoutingMixedReview,
 ):
   | { readonly target: OrchestratorMcpTarget | undefined; readonly routing: AgentRoutingReport }
   | { readonly error: string } {
@@ -157,8 +194,8 @@ export function routedDelegationTarget(
   ) {
     return { target, routing: { role, reason: "explicit_target" } };
   }
-  const route = routeAgentRole(role, context);
-  if (route.type === "no_route") return { error: noRouteMessage(role, route) };
+  const { route, hardFloorPercent } = routeAgentRole(role, context, false, mixedReview);
+  if (route.type === "no_route") return { error: noRouteMessage(role, route, hardFloorPercent) };
   const given = target?.options;
   const routed = route.chosen.options ?? [];
   const options =

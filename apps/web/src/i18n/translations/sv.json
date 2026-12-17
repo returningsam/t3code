@@ -15952,11 +15952,7 @@
   "dba32cb5a125346e": "Modellens standard",
   "95e2dbc011342486": ["Minska ", ["label"]],
   "878dfa56ffa95ed2": ["Öka ", ["label"]],
-  "a7e77b28c0eaba20": [
-    "Routningen läser användningsgränser bara medan agenter får se dem (",
-    ["setting"],
-    ")."
-  ],
+  "38c66db8a46c8638": "Routningen läser användningsgränser bara när den här servern låter agenter se dem. Det är av som standard och ställs in i serverns inställningsfil, som beskrivs i användningsdokumentationen.",
   "ced2db740cccebd7": ["Återställ routning för ", ["role"], " till standard"],
   "3e3af548c10c529b": ["Leverantör för kandidat ", ["position"]],
   "f5fc98c76ec1e8b1": ["Modell för kandidat ", ["position"]],
@@ -17656,6 +17652,7 @@
   "186789c94ac9930b": "Användning: period: 7 dagar",
   "c84b603e23d52495": "Användning: period: 30 dagar",
   "503511783615a85c": "Användning: period: 90 dagar",
+  "16d641702b7cfe51": "Användning: period: Hela perioden",
   "b9dfc7a0e0eda610": "Öppna stängd flik igen",
   "e18fd44f484b3828": "Förhandsvisning: fokusera URL",
   "12d674360d35e41c": "Förhandsvisning: sök på sidan",
@@ -21366,7 +21363,7 @@
   "625f25278bc683ba": "Vald miljö (inte tillgänglig)",
   "e69e34d4f44d4136": "Inbyggd",
   "ebc22f728cf4c02e": "Worktree-arbetsflöde",
-  "4dd63d7f517da831": "Rollbaserad agentroutning, containerlayout för worktrees, den delade tunga jobbköns funktion, PR-resultat på sidan Användning samt åtgärderna Implement, /herd-review, /screenshots och /coordinate. Av behåller standardbeteendet.",
+  "e99c81f7f5ca49f7": "Rollbaserad agentroutning, containerlayout för worktrees, den delade tunga jobbköns funktion, PR-resultat på sidan Användning samt kommandona /implement, /herd-review, /screenshots och /coordinate. Av behåller standardbeteendet.",
   "6f8581c081cc2162": "Verktyg för worktree-arbetsflöde",
   "cddc988a3dec56bf": "Använder den senaste commiten i basgrenens spårade fjärrgren, även om namnet skiljer sig. Annars används grenen med samma namn på origin. Använder din lokala gren om fjärrgrenen saknas.",
   "16c4d5f3c37666d0": "Återställ nya worktrees startar från fjärr till standard",
@@ -22523,6 +22520,7 @@
     }
   ],
   "982fab1ffc4881b4": [["label"], " (", ["shortcut"], ")"],
+  "3ab4f889a53e08cf": "Hela perioden",
   "8b0f4fd2fc72dc41": [["start"], " till ", ["end"]],
   "40093c0b46900f0d": "Sökväg i användning",
   "5adbe01453656c71": "Användningsperiod",
