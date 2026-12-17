@@ -57,6 +57,72 @@ describe("parseContainerFile", () => {
       project: "nwk/3",
     });
   });
+
+  it("parses screenshots config leniently without breaking other container keys", () => {
+    const valid = parseContainerFile(
+      JSON.stringify({
+        containerLayout: true,
+        projectBoard: "org/4",
+        screenshots: {
+          devCommand: "pnpm dev --port 3740",
+          url: "http://localhost:3740",
+          readyPattern: "Ready",
+          readyTimeoutMs: 45_000,
+          installCommand: "pnpm install",
+          lockfiles: ["pnpm-lock.yaml"],
+          env: { PORT: "3740" },
+          worktreeName: "shots-runner",
+          unknownTopKey: 123,
+          screens: [
+            {
+              name: "home",
+              path: "/",
+              viewport: { width: 1280, height: 800 },
+              dpr: 1,
+              colorScheme: "dark",
+              reducedMotion: "reduce",
+              fullPage: false,
+              waitForSelector: "main",
+              settleMs: 100,
+              capMs: 5_000,
+              maskSelectors: [".clock"],
+              unknownScreenKey: true,
+            },
+          ],
+        },
+      }),
+    );
+    assert.equal(valid.settings.containerLayout, true);
+    assert.equal(valid.settings.projectBoard, "org/4");
+    assert.equal(valid.settings.screenshots?.devCommand, "pnpm dev --port 3740");
+    assert.equal(valid.settings.screenshots?.screens?.[0]?.name, "home");
+
+    const malformed = parseContainerFile(
+      JSON.stringify({
+        containerLayout: true,
+        worktreeBranchPrefix: "t3",
+        screenshots: { devCommand: 42, url: null },
+      }),
+    );
+    assert.equal(malformed.settings.containerLayout, true);
+    assert.equal(malformed.settings.worktreeBranchPrefix, "t3");
+    assert.equal(malformed.settings.screenshots, undefined);
+
+    const partialBadOptional = parseContainerFile(
+      JSON.stringify({
+        containerLayout: true,
+        screenshots: {
+          devCommand: "pnpm dev",
+          url: "http://localhost:3740",
+          readyTimeoutMs: "not-a-number",
+          unknownKey: "ignored",
+        },
+      }),
+    );
+    assert.equal(partialBadOptional.settings.containerLayout, true);
+    assert.equal(partialBadOptional.settings.screenshots?.devCommand, "pnpm dev");
+    assert.equal(partialBadOptional.settings.screenshots?.readyTimeoutMs, undefined);
+  });
 });
 
 describe("resolveContainerSettings", () => {

@@ -66,6 +66,7 @@ export interface SettingsSearchItem {
   /** Shown only where the Labs MCP gateway is on. */
   readonly mcpGatewayOnly?: boolean;
   readonly playbooksOnly?: boolean;
+  readonly screenshotsOnly?: boolean;
   readonly coordinateOnly?: boolean;
   readonly heavyQueueOnly?: boolean;
   readonly containerLayoutConvertOnly?: boolean;
@@ -104,6 +105,7 @@ export interface SettingsSearchAvailability {
   readonly hasSecretProvidersEnvironment?: boolean;
   readonly hasMcpGatewayEnvironment?: boolean;
   readonly hasPlaybooksEnvironment?: boolean;
+  readonly hasScreenshotsEnvironment?: boolean;
   readonly hasCoordinateEnvironment?: boolean;
   readonly hasHeavyQueueEnvironment?: boolean;
   readonly hasContainerLayoutConvertEnvironment?: boolean;
@@ -591,6 +593,20 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
   },
   {
+    id: "screenshots",
+    title: msg("Screenshots"),
+    to: "/settings/labs",
+    searchTerms: [
+      msg(
+        "playbook skill pull request screenshots capture diff attach runner cache retention instructions",
+      ),
+    ],
+    environmentOnly: true,
+    screenshotsOnly: true,
+    worktreeWorkflowOnly: true,
+    scope: "environment-defaults",
+  },
+  {
     id: "coordinate",
     title: msg("Coordinate"),
     to: "/settings/labs",
@@ -698,7 +714,7 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
     searchTerms: [
       msg(
-        "wt worktree workflow agent routing roles delegate implement review coordinate container layout pr outcomes",
+        "wt worktree workflow agent routing roles delegate implement review screenshots coordinate container layout pr outcomes",
       ),
     ],
   },
@@ -1894,6 +1910,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
       (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true) &&
       (!item.playbooksOnly || availability.hasPlaybooksEnvironment === true) &&
+      (!item.screenshotsOnly || availability.hasScreenshotsEnvironment === true) &&
       (!item.coordinateOnly || availability.hasCoordinateEnvironment === true) &&
       (!item.heavyQueueOnly || availability.hasHeavyQueueEnvironment === true) &&
       (!item.containerLayoutConvertOnly ||

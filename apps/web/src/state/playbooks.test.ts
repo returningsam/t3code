@@ -4,7 +4,13 @@ import { DEFAULT_SERVER_SETTINGS, EnvironmentId, type ServerConfig } from "@t3to
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { implementOfferedAtom, playbookSettingsAvailable, reviewOfferedAtom } from "./playbooks";
+import {
+  implementOfferedAtom,
+  playbookSettingsAvailable,
+  reviewOfferedAtom,
+  screenshotsOfferedAtom,
+  screenshotsSettingsAvailable,
+} from "./playbooks";
 import { environmentPresentations } from "./presentation";
 import { serverEnvironment } from "./server";
 
@@ -35,9 +41,11 @@ const ENV_ID = EnvironmentId.make("env-1");
 
 function makeConfig(overrides?: {
   readonly playbooksCapability?: boolean;
+  readonly screenshotsCapability?: boolean;
   readonly worktreeWorkflowEnabled?: boolean;
   readonly implementEnabled?: boolean;
   readonly reviewEnabled?: boolean;
+  readonly screenshotsEnabled?: boolean;
 }): Pick<ServerConfig, "environment" | "settings"> {
   return {
     environment: {
@@ -48,6 +56,7 @@ function makeConfig(overrides?: {
       capabilities: {
         repositoryIdentity: true,
         ...(overrides?.playbooksCapability === false ? {} : { playbooks: true }),
+        ...(overrides?.screenshotsCapability === false ? {} : { screenshots: true }),
       },
     },
     settings: {
@@ -62,6 +71,10 @@ function makeConfig(overrides?: {
         review: {
           ...DEFAULT_SERVER_SETTINGS.playbooks.review,
           enabled: overrides?.reviewEnabled ?? true,
+        },
+        screenshots: {
+          ...DEFAULT_SERVER_SETTINGS.playbooks.screenshots,
+          enabled: overrides?.screenshotsEnabled ?? true,
         },
       },
     },
@@ -81,31 +94,44 @@ describe("playbooks state", () => {
     expect(playbookSettingsAvailable(offConfig)).toBe(false);
     expect(playbookSettingsAvailable(makeConfig({ playbooksCapability: false }))).toBe(false);
     expect(playbookSettingsAvailable(makeConfig())).toBe(true);
+    expect(screenshotsSettingsAvailable(offConfig)).toBe(false);
+    expect(screenshotsSettingsAvailable(makeConfig({ screenshotsCapability: false }))).toBe(false);
+    expect(screenshotsSettingsAvailable(makeConfig())).toBe(true);
 
     registry.set(serverConfigsAtom, new Map([[ENV_ID, offConfig]]));
     registry.set(permissionAtom, true);
     expect(registry.get(implementOfferedAtom(ENV_ID))).toBe(false);
     expect(registry.get(reviewOfferedAtom(ENV_ID))).toBe(false);
+    expect(registry.get(screenshotsOfferedAtom(ENV_ID))).toBe(false);
   });
 
-  it("gates Implement and Review independently by their own switch and permission", () => {
+  it("gates Implement, Review, and Screenshots independently by capability, switch, and permission", () => {
     const registry = AtomRegistry.make();
     const serverConfigsAtom = environmentPresentations.serverConfigsAtom;
     const permissionAtom = serverEnvironment.preparePlaybook.permissionAtom(ENV_ID);
     NodeAssert.ok(Atom.isWritable(serverConfigsAtom));
     NodeAssert.ok(Atom.isWritable(permissionAtom));
 
-    registry.set(serverConfigsAtom, new Map([[ENV_ID, makeConfig({ reviewEnabled: false })]]));
+    registry.set(
+      serverConfigsAtom,
+      new Map([[ENV_ID, makeConfig({ reviewEnabled: false, screenshotsCapability: false })]]),
+    );
     registry.set(permissionAtom, true);
 
     expect(registry.get(implementOfferedAtom(ENV_ID))).toBe(true);
     expect(registry.get(reviewOfferedAtom(ENV_ID))).toBe(false);
+    expect(registry.get(screenshotsOfferedAtom(ENV_ID))).toBe(false);
+
+    registry.set(serverConfigsAtom, new Map([[ENV_ID, makeConfig({ screenshotsEnabled: false })]]));
+    expect(registry.get(reviewOfferedAtom(ENV_ID))).toBe(true);
+    expect(registry.get(screenshotsOfferedAtom(ENV_ID))).toBe(false);
 
     registry.set(serverConfigsAtom, new Map([[ENV_ID, makeConfig()]]));
-    expect(registry.get(reviewOfferedAtom(ENV_ID))).toBe(true);
+    expect(registry.get(screenshotsOfferedAtom(ENV_ID))).toBe(true);
 
     registry.set(permissionAtom, false);
     expect(registry.get(implementOfferedAtom(ENV_ID))).toBe(false);
     expect(registry.get(reviewOfferedAtom(ENV_ID))).toBe(false);
+    expect(registry.get(screenshotsOfferedAtom(ENV_ID))).toBe(false);
   });
 });

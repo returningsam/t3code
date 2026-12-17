@@ -171,6 +171,29 @@ describe("searchSettings", () => {
     }
   });
 
+  it("finds Screenshots only when an environment advertises screenshots with worktree workflow on", () => {
+    for (const [hasScreenshotsEnvironment, hasWorktreeWorkflowEnvironment, expected] of [
+      [false, false, false],
+      [true, false, false],
+      [false, true, false],
+      [true, true, true],
+    ] as const) {
+      const available = filterAvailableSettingsSearchItems({
+        hasCloudPublicConfig: false,
+        hasEnvironment: true,
+        hasProviderSettingsEnvironment: true,
+        canManageLocalBackend: false,
+        isWslSettingsRowVisible: false,
+        hasThreadAutoSettlement: false,
+        hasScreenshotsEnvironment,
+        hasWorktreeWorkflowEnvironment,
+      });
+      expect(
+        searchSettings("screenshots", available).some((item) => item.id === "screenshots"),
+      ).toBe(expected);
+    }
+  });
+
   it("finds Heavy queue and Convert to container layout only when server capabilities and worktree workflow are on", () => {
     for (const [hasCapability, hasWorktreeWorkflowEnvironment, expected] of [
       [false, false, false],
@@ -270,6 +293,7 @@ describe("searchSettings", () => {
       hasTextGeneratorsEnvironment: true,
       hasSecretProvidersEnvironment: true,
       hasMcpGatewayEnvironment: true,
+      hasScreenshotsEnvironment: true,
       hasHeavyQueueEnvironment: true,
       hasContainerLayoutConvertEnvironment: true,
       hasWorktreeWorkflowEnvironment: true,

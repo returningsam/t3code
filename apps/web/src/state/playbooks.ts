@@ -17,11 +17,20 @@ export const playbookSettingsAvailable = (
 ): config is PlaybookServerConfig =>
   config?.environment.capabilities.playbooks === true && config.settings.worktreeWorkflowEnabled;
 
+/** Whether a machine shows its Screenshots settings: it advertises screenshots and has the Labs worktree workflow on. */
+export const screenshotsSettingsAvailable = (
+  config: PlaybookServerConfig | null | undefined,
+): config is PlaybookServerConfig =>
+  config?.environment.capabilities.screenshots === true && config.settings.worktreeWorkflowEnabled;
+
 /** Whether the composer offers `playbook` on a machine. */
 const playbookOffered = (
   config: PlaybookServerConfig | null | undefined,
   playbook: PlaybookId,
-): boolean => playbookSettingsAvailable(config) && playbookAvailable(config.settings, playbook);
+): boolean =>
+  playbookSettingsAvailable(config) &&
+  (playbook !== "screenshots" || screenshotsSettingsAvailable(config)) &&
+  playbookAvailable(config.settings, playbook);
 
 const makePlaybookOfferedAtom = (playbook: PlaybookId) =>
   Atom.family((environmentId: EnvironmentId) =>
@@ -39,3 +48,6 @@ export const implementOfferedAtom = makePlaybookOfferedAtom("implement");
 
 /** Whether `environmentId` offers Review and this client may start it there. */
 export const reviewOfferedAtom = makePlaybookOfferedAtom("review");
+
+/** Whether `environmentId` offers Screenshots and this client may start it there. */
+export const screenshotsOfferedAtom = makePlaybookOfferedAtom("screenshots");

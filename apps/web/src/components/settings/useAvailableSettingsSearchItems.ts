@@ -10,7 +10,7 @@ import { coordinateSettingsAvailable } from "~/state/coordinate";
 import { desktopWslStateAtom } from "~/state/desktopWslState";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { usePeerLinkHosts } from "~/state/peerLinks";
-import { playbookSettingsAvailable } from "~/state/playbooks";
+import { playbookSettingsAvailable, screenshotsSettingsAvailable } from "~/state/playbooks";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { isWslSettingsRowVisible } from "./ConnectionsSettings.logic";
@@ -74,6 +74,12 @@ export function useAvailableSettingsSearchItems() {
       (environment) =>
         environment.connection.phase === "connected" &&
         playbookSettingsAvailable(environment.serverConfig),
+    ) === true;
+  const hasScreenshotsEnvironment =
+    environments.some(
+      (environment) =>
+        environment.connection.phase === "connected" &&
+        screenshotsSettingsAvailable(environment.serverConfig),
     ) === true;
   const hasCoordinateEnvironment =
     environments.some(
@@ -141,6 +147,7 @@ export function useAvailableSettingsSearchItems() {
     hasSecretProvidersEnvironment,
     hasMcpGatewayEnvironment,
     hasPlaybooksEnvironment,
+    hasScreenshotsEnvironment,
     hasCoordinateEnvironment,
     hasHeavyQueueEnvironment,
     hasContainerLayoutConvertEnvironment,

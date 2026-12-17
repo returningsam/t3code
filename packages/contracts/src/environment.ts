@@ -220,6 +220,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   triage: Schema.optionalKey(Schema.Boolean),
   /** Server answers server.preparePlaybook. */
   playbooks: Schema.optionalKey(Schema.Boolean),
+  /** Server supports the Screenshots playbook, runner CLI, and cache cleanup. */
+  screenshots: Schema.optionalKey(Schema.Boolean),
   /** Server answers workflows.start. */
   workflowsStart: Schema.optionalKey(Schema.Boolean),
   /** Server answers workspace.heavyQueueStatus. */

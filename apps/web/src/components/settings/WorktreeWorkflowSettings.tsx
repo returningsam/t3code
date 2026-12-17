@@ -7,6 +7,7 @@ import { ImplementSettings } from "./ImplementSettings";
 import { ProjectContainerLayoutSettings } from "./ProjectContainerLayoutSettings";
 import { ReviewSettings } from "./ReviewSettings";
 import { ScopedSwitch } from "./ScopedSwitch";
+import { ScreenshotsSettings } from "./ScreenshotsSettings";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
@@ -28,7 +29,7 @@ export function WorktreeWorkflowSettings() {
         serverScoped
         {...searchableSetting("worktree-workflow-tools")}
         settingKeys={["worktreeWorkflowEnabled"]}
-        description={gt`Role-based agent routing, built-in workflows including Coordinate, the container worktree layout, the shared heavy-job queue, PR outcomes on the Usage page, and the Implement and /herd-review actions. Off keeps the standard behavior.`}
+        description={gt`Role-based agent routing, built-in workflows including Coordinate, the container worktree layout, the shared heavy-job queue, PR outcomes on the Usage page, and the Implement, /herd-review, and /screenshots actions. Off keeps the standard behavior.`}
         control={
           <ScopedSwitch
             settingKeys={["worktreeWorkflowEnabled"]}
@@ -51,6 +52,7 @@ export function WorktreeWorkflowSettings() {
               <>
                 <ImplementSettings />
                 <ReviewSettings />
+                <ScreenshotsSettings />
                 <CoordinateSettings />
               </>
             ) : null}

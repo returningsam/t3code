@@ -59,7 +59,15 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { storageCleanupPullRequestMerged, storageCleanupThreadIdle } from "./storageCleanup.ts";
+import {
+  parseOriginGhRepo,
+  ScreenshotCacheGhRunner,
+  storageCleanupPullRequestMerged,
+  storageCleanupThreadIdle,
+  type ScreenshotCacheGhRunInput,
+  type ScreenshotCacheGhRunResult,
+} from "./storageCleanup.ts";
+import { resolveFallbackScreenshotsCacheDir } from "./screenshots/config.ts";
 
 const NOW_MS = Date.parse("2026-06-10T12:00:00.000Z");
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -3969,6 +3977,380 @@ describe("container-layout worktree and tracking-branch cleanup", () => {
               }),
             ]),
           );
+        }),
+      ),
+  );
+});
+
+describe("screenshot cache cleanup", () => {
+  it("parses origin URLs into gh -R host/owner/repo flags and ignores local remotes", () => {
+    expect(parseOriginGhRepo("https://github.com/pingdotgg/t3code.git")).toBe(
+      "github.com/pingdotgg/t3code",
+    );
+    expect(parseOriginGhRepo("git@github.com:pingdotgg/t3code.git")).toBe(
+      "github.com/pingdotgg/t3code",
+    );
+    expect(parseOriginGhRepo("ssh://git@ghe.example.com:22/org/sub/repo.git")).toBe(
+      "ghe.example.com/org/sub/repo",
+    );
+    expect(parseOriginGhRepo("/tmp/origin.git")).toBeNull();
+    expect(parseOriginGhRepo("file:///tmp/origin.git")).toBeNull();
+  });
+
+  const screenshotCacheFixture = (options?: {
+    readonly worktreeWorkflowEnabled?: boolean;
+    readonly screenshotCacheAfterDays?: number | null;
+    readonly wtShotsDir?: string;
+    readonly legacyWtName?: string;
+    readonly ghHandler?: (input: ScreenshotCacheGhRunInput) => ScreenshotCacheGhRunResult;
+    readonly originRemoteUrl?: string;
+  }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig.ServerConfig;
+      let settings: import("@t3tools/contracts").ServerSettings = {
+        ...DEFAULT_SERVER_SETTINGS,
+        worktreeWorkflowEnabled: options?.worktreeWorkflowEnabled ?? true,
+        storageCleanup: {
+          ...DEFAULT_SERVER_SETTINGS.storageCleanup,
+          worktreeAfterDays: null,
+          worktreeSettledAfterDays: null,
+          worktreeOnMerge: false,
+          worktreeOnDelete: false,
+          worktreeUnchanged: false,
+          browserArtifactsAfterDays: null,
+          logsAfterDays: null,
+          screenshotCacheAfterDays:
+            options?.screenshotCacheAfterDays === undefined ? 3 : options.screenshotCacheAfterDays,
+        },
+      };
+
+      const gitLayer = Layer.fresh(GitVcsDriver.layer).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(
+              ContainerLayoutEnabled,
+              Effect.sync(() => settings.worktreeWorkflowEnabled),
+            ),
+            Layer.succeed(ServerConfig.ServerConfig, config),
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      );
+      const gitContext = yield* Layer.build(gitLayer);
+      const git = Context.get(gitContext, GitVcsDriver.GitVcsDriver);
+      const command = (cwd: string, args: ReadonlyArray<string>) =>
+        git.execute({ operation: "shots-cache-test", cwd, args });
+
+      const root = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "cleanup-shots-" }),
+      );
+      const container = path.join(root, "demo-repo");
+      const mainDir = path.join(container, "main");
+      const originDir = path.join(root, "origin.git");
+      yield* fs.makeDirectory(mainDir, { recursive: true });
+      yield* fs.makeDirectory(originDir, { recursive: true });
+      yield* fs.writeFileString(path.join(container, "t3.json"), '{"containerLayout":true}\n');
+      if (options?.legacyWtName !== undefined) {
+        yield* fs.writeFileString(
+          path.join(container, ".wt"),
+          `[wt]\n\tname = ${options.legacyWtName}\n`,
+        );
+      }
+
+      yield* command(mainDir, ["init", "-b", "main"]);
+      yield* command(mainDir, ["config", "user.email", "cleanup@example.test"]);
+      yield* command(mainDir, ["config", "user.name", "Cleanup test"]);
+      yield* fs.writeFileString(path.join(mainDir, "file.txt"), "v1\n");
+      yield* command(mainDir, ["add", "."]);
+      yield* command(mainDir, ["commit", "-m", "old commit"]);
+      const oldSha = (yield* command(mainDir, ["rev-parse", "HEAD"])).stdout.trim();
+
+      yield* fs.writeFileString(path.join(mainDir, "file.txt"), "v2\n");
+      yield* command(mainDir, ["add", "."]);
+      yield* command(mainDir, ["commit", "-m", "merge base commit"]);
+      const baseSha = (yield* command(mainDir, ["rev-parse", "HEAD"])).stdout.trim();
+
+      yield* command(originDir, ["init", "--bare", "-b", "main"]);
+      yield* command(mainDir, ["remote", "add", "origin", originDir]);
+      yield* command(mainDir, ["push", "-u", "origin", "main"]);
+
+      // Create an open PR branch with a distinct head commit off baseSha.
+      yield* command(mainDir, ["checkout", "-b", "feat/open-pr"]);
+      yield* fs.writeFileString(path.join(mainDir, "pr.txt"), "open pr\n");
+      yield* command(mainDir, ["add", "."]);
+      yield* command(mainDir, ["commit", "-m", "open pr head"]);
+      const prHeadSha = (yield* command(mainDir, ["rev-parse", "HEAD"])).stdout.trim();
+      yield* command(mainDir, ["checkout", "main"]);
+
+      // Optional: override remote URL (e.g. GitHub URL) while preserving local refs for merge-base.
+      if (options?.originRemoteUrl !== undefined) {
+        yield* command(mainDir, ["remote", "set-url", "origin", options.originRemoteUrl]);
+      }
+
+      const ghCalls: Array<ScreenshotCacheGhRunInput> = [];
+      const ghHandler =
+        options?.ghHandler ??
+        (() => ({
+          code: 0,
+          stdout: JSON.stringify([{ number: 42, headRefOid: prHeadSha, baseRefName: "main" }]),
+          stderr: "",
+        }));
+
+      const activated = yield* Deferred.make<void>();
+      const context = yield* Layer.build(StorageCleanup.layer).pipe(
+        Effect.provideService(GitVcsDriver.GitVcsDriver, git),
+        Effect.provideService(Settings.ServerSettingsService, {
+          getSettings: Effect.sync(() => settings),
+          subscribeChanges: Effect.succeed(Stream.empty),
+        } as unknown as Settings.ServerSettingsService["Service"]),
+        Effect.provideService(ProjectStore.ProjectStoreV2, {
+          list: () => Effect.sync(() => [{ workspaceRoot: mainDir }]),
+          listShells: () =>
+            Effect.sync(() => [{ id: ProjectId.make("project-shots"), workspaceRoot: mainDir }]),
+        } as unknown as ProjectStore.ProjectStoreV2["Service"]),
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, {
+          getShellSnapshot: () => Effect.succeed({ threads: [], archivedThreads: [] }),
+          getThreadWorktreePaths: () => Effect.succeed([]),
+          getThreadShell: () => Effect.succeed(null),
+        } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
+        Effect.provideService(ThreadManagement.ThreadManagementService, {
+          getShellSnapshot: () => Effect.succeed({ threads: [], archivedThreads: [] }),
+          dispatch: () => Effect.succeed({ sequence: 0, storedEvents: [] }),
+        } as unknown as ThreadManagement.ThreadManagementService["Service"]),
+        Effect.provideService(GitWorkflowService.GitWorkflowService, {
+          currentBranch: () => Effect.succeed("main"),
+        } as unknown as GitWorkflowService.GitWorkflowService["Service"]),
+        Effect.provideService(ProviderSessionManager.ProviderSessionManagerV2, {
+          isLive: () => Effect.succeed(false),
+        } as unknown as ProviderSessionManager.ProviderSessionManagerV2["Service"]),
+        Effect.provideService(Orchestrator.OrchestratorV2, {
+          streamDomainEvents: Stream.empty,
+        } as unknown as Orchestrator.OrchestratorV2["Service"]),
+        Effect.provideService(SqlClient.SqlClient, (() =>
+          Effect.succeed([])) as unknown as SqlClient.SqlClient),
+        Effect.provideService(GitManager.GitManager, {
+          invalidateStatus: () => Effect.void,
+          branchPullRequest: () => Effect.succeed(null),
+        } as unknown as GitManager.GitManager["Service"]),
+        Effect.provideService(TerminalManager.TerminalManager, {
+          listMetadata: Effect.succeed([]),
+        } as unknown as TerminalManager.TerminalManager["Service"]),
+        Effect.provideService(PendingSettleScripts.PendingSettleScripts, {
+          has: () => false,
+          track: () => (effect) => effect,
+          unstarted: [],
+          enqueue: () => Effect.void,
+          settle: () => Effect.void,
+        }),
+        Effect.provideService(ServerActivation, Deferred.await(activated)),
+        Effect.provideService(TaskFolders.TaskFolders, {
+          find: () => Effect.succeed(null),
+          remove: () => Effect.succeed({ removed: [], kept: [], branches: [] }),
+        } as unknown as TaskFolders.TaskFolders["Service"]),
+        Effect.provideService(ScreenshotCacheGhRunner, {
+          run: (input) =>
+            Effect.sync(() => {
+              ghCalls.push(input);
+              return ghHandler(input);
+            }),
+        }),
+        Effect.provideService(
+          HostProcess.Environment,
+          options?.wtShotsDir !== undefined ? { WT_SHOTS_DIR: options.wtShotsDir } : {},
+        ),
+      );
+
+      const fallbackCache = resolveFallbackScreenshotsCacheDir(config.stateDir, mainDir, path);
+
+      const writeFolder = (dirPath: string, expired: boolean) =>
+        Effect.gen(function* () {
+          yield* fs.makeDirectory(dirPath, { recursive: true });
+          const filePath = path.join(dirPath, "shot.png");
+          yield* fs.writeFileString(filePath, "png-data");
+          if (expired) {
+            yield* fs.utimes(filePath, 1, 1);
+            yield* fs.utimes(dirPath, 1, 1);
+          }
+        });
+
+      return {
+        service: Context.get(context, StorageCleanup.StorageCleanup),
+        fs,
+        path,
+        root,
+        container,
+        mainDir,
+        oldSha,
+        baseSha,
+        prHeadSha,
+        fallbackCache,
+        ghCalls,
+        writeFolder,
+        setSettings: (next: Partial<typeof settings>) => {
+          settings = { ...settings, ...next };
+        },
+      };
+    });
+
+  it.live(
+    "prunes expired tmp and unused SHA folders across all four cache locations while preserving active PR SHAs, runner, fresh, and unrecognized folders",
+    () =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const wtShotsRoot = yield* fs.realPath(
+            yield* fs.makeTempDirectoryScoped({ prefix: "wt-shots-dir-" }),
+          );
+          const fx = yield* screenshotCacheFixture({
+            wtShotsDir: wtShotsRoot,
+            legacyWtName: "custom-wt-name",
+            originRemoteUrl: "git@github.com:pingdotgg/t3code.git",
+          });
+
+          const t3Cache = fx.path.join(fx.container, ".t3-shots");
+          const wtCache = fx.path.join(fx.container, ".wt-shots");
+          const envCache = fx.path.join(wtShotsRoot, "custom-wt-name");
+          const old7 = fx.oldSha.slice(0, 7);
+          const base7 = fx.baseSha.slice(0, 7);
+          const head7 = fx.prHeadSha.slice(0, 7);
+
+          // .t3-shots: expired unused SHA + noise, active PR head & merge base, runner, tmp, fresh, unrecognized, non-commit hex
+          yield* fx.writeFolder(fx.path.join(t3Cache, old7), true);
+          yield* fx.writeFolder(fx.path.join(t3Cache, `${old7}-noise`), true);
+          yield* fx.writeFolder(fx.path.join(t3Cache, base7), true);
+          yield* fx.writeFolder(fx.path.join(t3Cache, `${head7}-dark`), true);
+          yield* fx.writeFolder(fx.path.join(t3Cache, "runner"), true);
+          yield* fx.writeFolder(fx.path.join(t3Cache, "notes"), true);
+          yield* fx.writeFolder(fx.path.join(t3Cache, "deadbeef"), true); // hex but not a commit
+          yield* fx.writeFolder(fx.path.join(t3Cache, `${old7}-fresh`), false);
+          yield* fx.writeFolder(fx.path.join(t3Cache, "tmp", "run-expired"), true);
+          yield* fx.writeFolder(fx.path.join(t3Cache, "tmp", "run-fresh"), false);
+
+          // Legacy .wt-shots, $WT_SHOTS_DIR/<wt.name>, and fallback <stateDir>/screenshots/<repo-hash>
+          yield* fx.writeFolder(fx.path.join(wtCache, old7), true);
+          yield* fx.writeFolder(fx.path.join(envCache, "tmp", "env-expired"), true);
+          yield* fx.writeFolder(fx.path.join(fx.fallbackCache, old7), true);
+
+          const report = yield* fx.service.runNow;
+          const shotEntries = report.entries.filter((e) => e.kind === "screenshot-cache");
+          expect(shotEntries.every((e) => e.outcome === "removed")).toBe(true);
+          expect(shotEntries).toHaveLength(6);
+          expect(report.bytesFreed).toBeGreaterThan(0);
+
+          // Verify -R <host>/<owner>/<repo> passed to gh.
+          expect(fx.ghCalls).toHaveLength(1);
+          expect(fx.ghCalls[0]?.args).toEqual(
+            expect.arrayContaining(["-R", "github.com/pingdotgg/t3code", "--limit", "1000"]),
+          );
+
+          // Expired unused folders removed across all 4 locations.
+          expect(yield* fx.fs.exists(fx.path.join(t3Cache, old7))).toBe(false);
+          expect(yield* fx.fs.exists(fx.path.join(t3Cache, `${old7}-noise`))).toBe(false);
+          expect(yield* fx.fs.exists(fx.path.join(t3Cache, "tmp", "run-expired"))).toBe(false);
+          expect(yield* fx.fs.exists(fx.path.join(wtCache, old7))).toBe(false);
+          expect(yield* fx.fs.exists(fx.path.join(envCache, "tmp", "env-expired"))).toBe(false);
+          expect(yield* fx.fs.exists(fx.path.join(fx.fallbackCache, old7))).toBe(false);
+
+          // Preserved folders remain untouched.
+          expect(yield* fx.fs.exists(fx.path.join(t3Cache, base7))).toBe(true);
+          expect(yield* fx.fs.exists(fx.path.join(t3Cache, `${head7}-dark`))).toBe(true);
+          expect(yield* fx.fs.exists(fx.path.join(t3Cache, "runner"))).toBe(true);
+          expect(yield* fx.fs.exists(fx.path.join(t3Cache, "tmp"))).toBe(true);
+          expect(yield* fx.fs.exists(fx.path.join(t3Cache, "tmp", "run-fresh"))).toBe(true);
+          expect(yield* fx.fs.exists(fx.path.join(t3Cache, "notes"))).toBe(true);
+          expect(yield* fx.fs.exists(fx.path.join(t3Cache, "deadbeef"))).toBe(true);
+          expect(yield* fx.fs.exists(fx.path.join(t3Cache, `${old7}-fresh`))).toBe(true);
+        }),
+      ),
+  );
+
+  it.live.each([
+    {
+      label: "gh fails",
+      ghHandler: () => ({ code: 1, stdout: "", stderr: "gh auth required" }),
+      expectedReason: "gh auth required",
+    },
+    {
+      label: "1000 or more open PRs",
+      ghHandler: () => ({
+        code: 0,
+        stdout: JSON.stringify(
+          Array.from({ length: 1000 }, (_, i) => ({
+            number: i + 1,
+            headRefOid: "0000000000000000000000000000000000000000",
+            baseRefName: "main",
+          })),
+        ),
+        stderr: "",
+      }),
+      expectedReason: "1000 or more open PRs",
+    },
+    {
+      label: "open PR merge base unavailable",
+      ghHandler: () => ({
+        code: 0,
+        stdout: JSON.stringify([
+          {
+            number: 99,
+            headRefOid: "1111111111111111111111111111111111111111",
+            baseRefName: "main",
+          },
+        ]),
+        stderr: "",
+      }),
+      expectedReason: "PR #99",
+    },
+  ])(
+    "fails safe on SHA pruning when $label while still pruning expired tmp",
+    ({ ghHandler, expectedReason }) =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          const fx = yield* screenshotCacheFixture({ ghHandler });
+          const t3Cache = fx.path.join(fx.container, ".t3-shots");
+          const old7 = fx.oldSha.slice(0, 7);
+          yield* fx.writeFolder(fx.path.join(t3Cache, old7), true);
+          yield* fx.writeFolder(fx.path.join(t3Cache, "tmp", "run-expired"), true);
+
+          const report = yield* fx.service.runNow;
+          expect(yield* fx.fs.exists(fx.path.join(t3Cache, "tmp", "run-expired"))).toBe(false);
+          expect(yield* fx.fs.exists(fx.path.join(t3Cache, old7))).toBe(true);
+          expect(report.entries).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                kind: "screenshot-cache",
+                outcome: "kept",
+                reason: expect.stringContaining(expectedReason),
+              }),
+            ]),
+          );
+        }),
+      ),
+  );
+
+  it.live(
+    "does nothing when worktreeWorkflowEnabled is off or screenshotCacheAfterDays is null",
+    () =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          for (const opts of [
+            { worktreeWorkflowEnabled: false, screenshotCacheAfterDays: 3 },
+            { worktreeWorkflowEnabled: true, screenshotCacheAfterDays: null },
+          ]) {
+            const fx = yield* screenshotCacheFixture(opts);
+            const t3Cache = fx.path.join(fx.container, ".t3-shots");
+            const old7 = fx.oldSha.slice(0, 7);
+            yield* fx.writeFolder(fx.path.join(t3Cache, old7), true);
+            yield* fx.writeFolder(fx.path.join(t3Cache, "tmp", "run-expired"), true);
+
+            const report = yield* fx.service.runNow;
+            expect(report.entries.filter((e) => e.kind === "screenshot-cache")).toEqual([]);
+            expect(fx.ghCalls).toEqual([]);
+            expect(yield* fx.fs.exists(fx.path.join(t3Cache, old7))).toBe(true);
+            expect(yield* fx.fs.exists(fx.path.join(t3Cache, "tmp", "run-expired"))).toBe(true);
+          }
         }),
       ),
   );

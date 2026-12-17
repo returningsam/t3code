@@ -115,16 +115,18 @@ export function WorktreesDirectoryRow() {
 
 type SaveOptions = Parameters<ReturnType<typeof useUpdateScopedSettings>>[1];
 
-function RetentionControl({
+export function RetentionControl({
   label,
   value,
   onChange,
   minimum = 1,
+  defaultDays = 8,
 }: {
   label: string;
   value: number | null;
   onChange: (value: number | null, onFailed: () => void) => void;
   minimum?: number;
+  defaultDays?: number;
 }) {
   const gt = useGT();
   const [draft, setDraft] = useState(value);
@@ -289,7 +291,7 @@ function RetentionControl({
         onMouseDown={(event) => event.preventDefault()}
         onCheckedChange={(enabled) => {
           if (enabled) {
-            setDraft(8);
+            setDraft(defaultDays);
             setEnabling("draft");
           } else switchOff();
         }}
@@ -339,7 +341,9 @@ function CleanupResults({
               ? (entry.branch ?? gt`Branch`)
               : entry.kind === "logs"
                 ? gt`Rotated logs`
-                : gt`Browser artifacts`;
+                : entry.kind === "screenshot-cache"
+                  ? gt`Screenshot cache`
+                  : gt`Browser artifacts`;
         const controlText = [
           entry.kind !== "worktree" && entry.kind !== "branch" && entry.files !== null
             ? gt`${plural(
@@ -497,6 +501,8 @@ function CleanupSection() {
     return (
       settings.storageCleanup.browserArtifactsAfterDays !== null ||
       settings.storageCleanup.logsAfterDays !== null ||
+      (settings.worktreeWorkflowEnabled &&
+        settings.storageCleanup.screenshotCacheAfterDays !== null) ||
       enabled(resolveWorktreeCleanup(settings, null)) ||
       Object.values(settings.projectSettingsOverrides).some(
         (override) =>
