@@ -1,5 +1,5 @@
 import {
-  implementAvailable,
+  playbookAvailable,
   ServerPreparePlaybookError,
   type ServerPreparePlaybookInput,
   type ServerPreparePlaybookResult,
@@ -42,11 +42,15 @@ const make = Effect.gen(function* () {
       const fail = (cause: unknown) =>
         new ServerPreparePlaybookError({ playbook: playbook.id, reason: "failed", cause });
       const settings = yield* serverSettings.getSettings.pipe(Effect.mapError(fail));
-      if (!implementAvailable(settings)) {
+      if (!playbookAvailable(settings, playbook.id)) {
         return yield* new ServerPreparePlaybookError({ playbook: playbook.id, reason: "disabled" });
       }
-      const instructions = settings.playbooks.implement.instructions ?? playbook.text;
-      const text = `${instructions.trimEnd()}\n\n${reviewSettingsSection(settings.playbooks.reviewers)}`;
+      const instructions = settings.playbooks[playbook.id].instructions ?? playbook.text;
+      const reviewSection = reviewSettingsSection(
+        settings.playbooks.reviewers,
+        playbook.id === "review" ? { sizing: "risk" } : undefined,
+      );
+      const text = `${instructions.trimEnd()}\n\n${reviewSection}`;
       const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text));
       // In the state dir, never the project: nothing T3-specific may land in the agent's repo.
       // Named by content, so a thread that linked an older version keeps its file.

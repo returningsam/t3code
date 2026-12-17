@@ -50,5 +50,16 @@ Start it in a new thread that runs in a worktree. Pick **Implement** from the `/
 Implement needs **Settings → Labs → Worktree workflow tools** turned on. Its settings sit under that switch, for each machine:
 
 - **Offer Implement** adds it to the composer menus. It is on by default. When Implement is missing from the menus, check this setting and the Labs switch on the thread's machine.
-- **Reviewers** sets how many reviews run, from one to five. An automatic reviewer gets its model from the routing roles above. To pin a reviewer, pick a provider and model for it.
+- **Reviewers** sets the reviewer slots shared by Implement and Review, from one to five. An automatic slot follows agent routing, and Review mixes top-tier model families on three or more reviewers or risk-flag changes. To pin a slot, pick a provider and model for it.
 - **Playbook** holds the instructions the agent follows. Your edited copy is saved in the machine's T3 Code settings, never in the repository. Reset it to go back to the built-in text.
+
+## Review a change
+
+Review is a skill built into T3 Code, offered as `/herd-review` and `$herd-review` so it does not collide with providers' built-in `/review` command. It sizes a branch diff or pull request by risk, runs one to five independent read-only reviewers as subagents, and triages their findings against the code. It asks before editing anything, and never commits, pushes, or posts to GitHub without your confirmation in the thread.
+
+Pick `/herd-review` from the `/` menu or `$herd-review` from the `$` menu in the composer. It adds a line that links the playbook. Send it as-is to review the current branch against its base, or follow it with a pull request reference, a worktree path, or a reviewer count from one to five.
+
+Review needs **Settings → Labs → Worktree workflow tools** turned on. Its settings sit under that switch, right after Implement:
+
+- **Offer `/herd-review`** adds it to the composer menus. It is on by default.
+- **Playbook** holds the instructions Review follows, with the shared **Reviewers** slots above added at the end. Your edited copy is saved in the machine's T3 Code settings, never in the repository. Reset it to go back to the built-in text.

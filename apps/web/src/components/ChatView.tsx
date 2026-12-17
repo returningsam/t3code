@@ -60,7 +60,7 @@ import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
-import { linkedPlaybook } from "@t3tools/playbooks/prompt";
+import { linkedPlaybooks } from "@t3tools/playbooks/prompt";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
@@ -783,7 +783,8 @@ export default function ChatView(props: ChatViewProps) {
     return (draft?.images.length ?? 0) > 0 || (draft?.files.length ?? 0) > 0;
   });
   const composerLinksPlaybook = useComposerDraftStore(
-    (store) => linkedPlaybook(store.getComposerDraft(composerDraftTarget)?.prompt ?? "") !== null,
+    (store) =>
+      linkedPlaybooks(store.getComposerDraft(composerDraftTarget)?.prompt ?? "").length > 0,
   );
   const referencedThreadContexts = useComposerDraftStore(
     useShallow((store) => {

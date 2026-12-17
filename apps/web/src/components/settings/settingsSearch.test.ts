@@ -121,6 +121,35 @@ describe("searchSettings", () => {
     }
   });
 
+  it("finds Implement and Review only when an environment serves playbooks with worktree workflow on", () => {
+    for (const [hasPlaybooksEnvironment, hasWorktreeWorkflowEnvironment, expected] of [
+      [false, false, false],
+      [true, false, false],
+      [false, true, false],
+      [true, true, true],
+    ] as const) {
+      const available = filterAvailableSettingsSearchItems({
+        hasCloudPublicConfig: false,
+        hasEnvironment: true,
+        hasProviderSettingsEnvironment: true,
+        canManageLocalBackend: false,
+        isWslSettingsRowVisible: false,
+        hasThreadAutoSettlement: false,
+        hasPlaybooksEnvironment,
+        hasWorktreeWorkflowEnvironment,
+      });
+      expect(searchSettings("review", available).some((item) => item.id === "review")).toBe(
+        expected,
+      );
+      expect(searchSettings("herd-review", available).some((item) => item.id === "review")).toBe(
+        expected,
+      );
+      expect(searchSettings("implement", available).some((item) => item.id === "implement")).toBe(
+        expected,
+      );
+    }
+  });
+
   it("matches query words across fields and ranks the strongest result first", () => {
     expect(searchSettings("pairing remote", ITEMS).map((item) => item.id)).toEqual([
       "network-access",

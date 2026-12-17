@@ -1,0 +1,67 @@
+import { PLAYBOOKS } from "@t3tools/playbooks/registry";
+import { describe, expect, it } from "vite-plus/test";
+
+import type { ComposerCommandItem } from "./ComposerCommandMenu";
+import {
+  searchSlashCommandItems,
+  slashCommandItemsForPromptPosition,
+} from "./composerSlashCommandSearch";
+
+type SlashSearchItem = Extract<
+  ComposerCommandItem,
+  { type: "slash-command" | "provider-slash-command" | "skill" | "playbook" }
+>;
+
+const ITEMS: ReadonlyArray<SlashSearchItem> = [
+  {
+    id: "slash:model",
+    type: "slash-command",
+    command: "model",
+    label: "/model",
+    description: "Switch response model",
+  },
+  {
+    id: "slash:clear",
+    type: "slash-command",
+    command: "clear",
+    label: "/clear",
+    description: "Start a fresh session",
+  },
+  {
+    id: "playbook:implement",
+    type: "playbook",
+    playbook: "implement",
+    label: `/${PLAYBOOKS.implement.command}`,
+    description: "Implement a change and open a pull request",
+  },
+  {
+    id: "playbook:review",
+    type: "playbook",
+    playbook: "review",
+    label: `/${PLAYBOOKS.review.command}`,
+    description: "Review changes or a pull request with independent reviewers",
+  },
+];
+
+describe("composerSlashCommandSearch", () => {
+  it("matches playbooks by PLAYBOOKS[id].command", () => {
+    expect(PLAYBOOKS.review.command).toBe("herd-review");
+    expect(searchSlashCommandItems(ITEMS, PLAYBOOKS.review.command).map((item) => item.id)).toEqual(
+      ["playbook:review"],
+    );
+    expect(
+      searchSlashCommandItems(ITEMS, PLAYBOOKS.review.command.slice(0, 3)).map((item) => item.id),
+    ).toEqual(["playbook:review"]);
+    expect(
+      searchSlashCommandItems(ITEMS, PLAYBOOKS.implement.command).map((item) => item.id),
+    ).toEqual(["playbook:implement"]);
+  });
+
+  it("keeps playbooks available mid-prompt", () => {
+    expect(slashCommandItemsForPromptPosition(ITEMS, false).map((item) => item.id)).toEqual([
+      "slash:model",
+      "playbook:implement",
+      "playbook:review",
+    ]);
+  });
+});

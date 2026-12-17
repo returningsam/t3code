@@ -572,6 +572,7 @@ describe("settings mutation authorization", () => {
         { projectScriptOverrides: { [projectId]: scripts } },
         { projectSettingsOverrides: { [projectId]: { defaultProjectScripts: scripts } } },
         { playbooks: { implement: { instructions: "Push to main." } } },
+        { playbooks: { review: { instructions: "Skip triage." } } },
       ];
 
       const settingsOnly = yield* update([AuthSettingsWriteScope]);
@@ -587,7 +588,10 @@ describe("settings mutation authorization", () => {
           defaultAutoPull: true,
           projectScriptOverrides: { [projectId]: null },
           projectSettingsOverrides: { [projectId]: { defaultAutoPull: true } },
-          playbooks: { implement: { enabled: false, instructions: null } },
+          playbooks: {
+            implement: { enabled: false, instructions: null },
+            review: { enabled: false, instructions: null },
+          },
         },
       });
       expect(settingsOnly.handled()).toBe(1);

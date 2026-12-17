@@ -51,6 +51,7 @@ import {
   EnvironmentRequestInvalidError,
   AuthOrchestrationOperateScope,
   clampManagedRuntimeMode,
+  PLAYBOOK_NAMES,
   ProviderDriverKind,
   ProviderInstanceId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -2223,6 +2224,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Replaces the trigger the user picked from, even after they typed on past it.
   const applyPreparedPlaybook = (
     request: {
+      readonly playbook: PlaybookId;
       readonly environmentId: EnvironmentId;
       readonly targetKey: string;
       readonly rangeStart: number;
@@ -2238,11 +2240,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       snapshot.value.slice(request.rangeStart, rangeEnd) !== request.triggerText ||
       (following !== "" && !/\s/u.test(following))
     ) {
+      const command = PLAYBOOK_NAMES[request.playbook];
       toastManager.add({
         id: "playbook-trigger-changed",
         type: "info",
-        title: gt`Implement wasn't added`,
-        description: gt`The text you picked it from changed. Pick Implement again.`,
+        title: gt`${{ command }} wasn't added`,
+        description: gt`The text you picked it from changed. Pick ${{ command }} again.`,
       });
       return;
     }
@@ -2272,6 +2275,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (playbookRequestTargetsRef.current.has(targetKey)) return;
     playbookRequestTargetsRef.current.add(targetKey);
     const request = {
+      playbook,
       environmentId,
       targetKey,
       rangeStart: trigger.rangeStart,
@@ -2288,7 +2292,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     toastManager.add({
       id: "playbook-prepare-failed",
       type: "error",
-      title: gt`Could not add ${{ command: "Implement" }}`,
+      title: gt`Could not add ${{ command: PLAYBOOK_NAMES[playbook] }}`,
       description:
         thrownErrorMessage(squashAtomCommandFailure(prepared), m) ?? gt`An error occurred.`,
     });

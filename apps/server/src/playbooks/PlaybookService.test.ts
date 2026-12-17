@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { type PlaybookId, ProviderInstanceId } from "@t3tools/contracts";
 import { PLAYBOOKS } from "@t3tools/playbooks/registry";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import * as Effect from "effect/Effect";
@@ -20,20 +20,23 @@ const TestLayer = PlaybookService.layer.pipe(
 );
 
 // The file the prompt links, found among the written versions.
-const prepareAndRead = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const config = yield* ServerConfig.ServerConfig;
-  const { prompt } = yield* (yield* PlaybookService.PlaybookService).prepare({
-    playbook: "implement",
+const prepareAndRead = (playbook: PlaybookId = "implement") =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const config = yield* ServerConfig.ServerConfig;
+    const { prompt } = yield* (yield* PlaybookService.PlaybookService).prepare({
+      playbook,
+    });
+    const playbooksDir = path.join(config.stateDir, "playbooks");
+    const filePath = (yield* fs.readDirectory(playbooksDir))
+      .map((folder) => path.join(playbooksDir, folder, PLAYBOOKS[playbook].fileName))
+      .find(
+        (candidate) => prompt === `Read ${serializeComposerFileLink(candidate)} and follow it. `,
+      );
+    assert.isDefined(filePath);
+    return { filePath: filePath!, text: yield* fs.readFileString(filePath!) };
   });
-  const playbooksDir = path.join(config.stateDir, "playbooks");
-  const filePath = (yield* fs.readDirectory(playbooksDir))
-    .map((folder) => path.join(playbooksDir, folder, PLAYBOOKS.implement.fileName))
-    .find((candidate) => prompt === `Read ${serializeComposerFileLink(candidate)} and follow it. `);
-  assert.isDefined(filePath);
-  return { filePath: filePath!, text: yield* fs.readFileString(filePath!) };
-});
 
 it.effect("writes the playbook and its review settings once per content", () =>
   Effect.gen(function* () {
@@ -43,15 +46,15 @@ it.effect("writes the playbook and its review settings once per content", () =>
     const settings = yield* ServerSettingsService;
     yield* settings.updateSettings({ worktreeWorkflowEnabled: true });
 
-    const first = yield* prepareAndRead;
-    const again = yield* prepareAndRead;
+    const first = yield* prepareAndRead("implement");
+    const again = yield* prepareAndRead("implement");
     assert.equal(again.filePath, first.filePath);
     assert.lengthOf(yield* fs.readDirectory(path.join(config.stateDir, "playbooks")), 1);
     assert.isTrue(first.text.startsWith(PLAYBOOKS.implement.text.trimEnd()));
     assert.include(first.text, "Run 3 reviewers, one per slot:");
 
     yield* fs.writeFileString(first.filePath, first.text.slice(0, 10));
-    assert.equal((yield* prepareAndRead).text, first.text);
+    assert.equal((yield* prepareAndRead("implement")).text, first.text);
 
     yield* settings.updateSettings({
       playbooks: {
@@ -62,7 +65,7 @@ it.effect("writes the playbook and its review settings once per content", () =>
         implement: { instructions: "# My playbook\n" },
       },
     });
-    const edited = yield* prepareAndRead;
+    const edited = yield* prepareAndRead("implement");
     assert.notEqual(edited.filePath, first.filePath);
     assert.equal(
       edited.text,
@@ -83,6 +86,39 @@ it.effect("writes the playbook and its review settings once per content", () =>
   }).pipe(Effect.provide(TestLayer)),
 );
 
+it.effect(
+  "writes the review playbook with risk-sizing slot overrides and custom instructions",
+  () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettingsService;
+      yield* settings.updateSettings({ worktreeWorkflowEnabled: true });
+
+      const builtIn = yield* prepareAndRead("review");
+      assert.isTrue(builtIn.filePath.endsWith(`/${PLAYBOOKS.review.fileName}`));
+      assert.isTrue(builtIn.text.startsWith(PLAYBOOKS.review.text.trimEnd()));
+      assert.include(builtIn.text, "Size the review from 1 to 5 by risk");
+      assert.include(builtIn.text, "slots 1 to 3");
+      assert.notInclude(builtIn.text, "Run 3 reviewers, one per slot:");
+
+      yield* settings.updateSettings({
+        playbooks: {
+          reviewers: [
+            { provider: null, model: null },
+            { provider: ProviderInstanceId.make("codex"), model: "gpt-5.5" },
+          ],
+          review: { instructions: "# Custom review\n" },
+        },
+      });
+      const edited = yield* prepareAndRead("review");
+      assert.notEqual(edited.filePath, builtIn.filePath);
+      assert.isTrue(edited.text.startsWith("# Custom review\n\n## Review settings\n"));
+      assert.include(
+        edited.text,
+        '2. Pass `target: { providerInstanceId: "codex", model: "gpt-5.5" }` and no `routingRole`.',
+      );
+    }).pipe(Effect.provide(TestLayer)),
+);
+
 it.effect("refuses while Implement is turned off", () =>
   Effect.gen(function* () {
     yield* (yield* ServerSettingsService).updateSettings({
@@ -96,11 +132,28 @@ it.effect("refuses while Implement is turned off", () =>
   }).pipe(Effect.provide(TestLayer)),
 );
 
-it.effect("refuses while the Labs worktree workflow is off", () =>
+it.effect("refuses Review while Review is turned off without blocking Implement", () =>
   Effect.gen(function* () {
+    yield* (yield* ServerSettingsService).updateSettings({
+      worktreeWorkflowEnabled: true,
+      playbooks: { review: { enabled: false } },
+    });
     const error = yield* (yield* PlaybookService.PlaybookService)
-      .prepare({ playbook: "implement" })
+      .prepare({ playbook: "review" })
       .pipe(Effect.flip);
     assert.equal(error.reason, "disabled");
+    const implement = yield* prepareAndRead("implement");
+    assert.isTrue(implement.filePath.endsWith(`/${PLAYBOOKS.implement.fileName}`));
+  }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect("refuses while the Labs worktree workflow is off", () =>
+  Effect.gen(function* () {
+    for (const playbook of ["implement", "review"] as const) {
+      const error = yield* (yield* PlaybookService.PlaybookService)
+        .prepare({ playbook })
+        .pipe(Effect.flip);
+      assert.equal(error.reason, "disabled");
+    }
   }).pipe(Effect.provide(TestLayer)),
 );

@@ -1,6 +1,6 @@
 import { ReadAloudPreference, ReadAloudSettings } from "./readAloud.ts";
 import { AgentRoutingSettings, AgentRoutingSettingsPatch } from "./agentRouting.ts";
-import { PlaybookSettings, PlaybookSettingsPatch } from "./playbooks.ts";
+import { PlaybookId, PlaybookSettings, PlaybookSettingsPatch } from "./playbooks.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
   AuthOrchestrationOperateScope,
@@ -2425,8 +2425,9 @@ export function requiredScopesForServerSettingsPatch(
     ...(changesProviders ? [AuthProvidersManageScope] : []),
     ...(changesAccess ? [AuthAccessWriteScope] : []),
     // Saving a script is choosing a command for the host to run, wherever the patch carries it.
-    // Playbook text likewise instructs an agent that pushes and opens pull requests.
-    ...(carriesProjectScripts(patch) || typeof patch.playbooks?.implement?.instructions === "string"
+    // Playbook text likewise instructs agents that run commands, push, or open pull requests.
+    ...(carriesProjectScripts(patch) ||
+    PlaybookId.literals.some((id) => typeof patch.playbooks?.[id]?.instructions === "string")
       ? [AuthOrchestrationOperateScope]
       : []),
   ];
