@@ -1649,7 +1649,7 @@ it.effect("offers record_pr_outcome only while the worktree workflow is on", () 
 
       yield* settings.updateSettings({ worktreeWorkflowEnabled: true });
       expect(yield* listed).toEqual(["record_pr_outcome"]);
-      // wt's logging template sends null for every reviewer's unused `fallback`.
+      // Tool callers may send null for an unused optional `fallback` field.
       expect(
         yield* rpc("tools/call", {
           name: "record_pr_outcome",

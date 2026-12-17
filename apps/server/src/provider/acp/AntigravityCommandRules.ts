@@ -203,7 +203,7 @@ export function parseAntigravityCommandRules(settingsJson: string): AntigravityC
 }
 
 const WRAPPERS = new Set(["env", "lockf", "nice", "nohup", "timeout"]);
-/** The lock `wt heavy` takes. Agents also take it with `lockf` themselves. */
+/** The lock `t3 run --queue heavy` takes. Agents also take it with `lockf` themselves. */
 const HEAVY_JOBS_LOCK = "/tmp/heavy-jobs.lock";
 const NICE_ADJUSTMENT = /^(?:-n|--adjustment=|-)[+-]?\d+$/;
 const TIMEOUT_DURATION = /^\d+(?:\.\d+)?[smhd]?$/;
@@ -288,7 +288,6 @@ function isT3HeavyStatusCommand(words: ReadonlyArray<string>): boolean {
 
 const isWrapper = (program: string, words: ReadonlyArray<string>) =>
   WRAPPERS.has(program) ||
-  (program === "wt" && words[1] === "heavy") ||
   (program === "t3" && findT3RunSubcommand(words) !== undefined && !isT3HeavyStatusCommand(words));
 
 /** The command a wrapper runs, or undefined when the wrapper's options aren't ones it knows. */
@@ -335,13 +334,6 @@ function unwrap(
       if (!TIMEOUT_DURATION.test(at())) return undefined;
       index += 1;
       break;
-    case "wt":
-      index += 1;
-      while (at() === "--fg") index += 1;
-      if (at() === "--") index += 1;
-      // `wt heavy` is a zsh script, and zsh builtins such as printf run a quoted `x[$(cmd)]`.
-      if (words.slice(index).some((word) => /[$`]/.test(word))) return undefined;
-      break;
     case "t3": {
       const found = findT3RunSubcommand(words);
       if (found === undefined || found.unknownLeading) return undefined;
@@ -354,6 +346,8 @@ function unwrap(
           break;
         }
         if (current === "--fg") {
+          // effect/cli reads a following boolean literal (such as `true`) as `--fg`'s value.
+          if (!at(1).startsWith("-")) return undefined;
           index += 1;
         } else if (current === "--queue") {
           if (at(1) !== "heavy") return undefined;
@@ -492,6 +486,9 @@ function runsOtherProgram(command: ReadonlyArray<string>): boolean {
       const found = findT3RunSubcommand(command);
       return found !== undefined && !isT3HeavyStatusCommand(command);
     }
+    case "wt":
+      // `wt heavy` runs arbitrary inner commands, so a `command(wt)` rule cannot allow it.
+      return args[0] === "heavy";
     default:
       return false;
   }

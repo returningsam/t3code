@@ -22,7 +22,7 @@ export class PrOutcomeStore extends Context.Service<
     readonly append: (event: PrOutcomeEvent) => Effect.Effect<void, PrOutcomeStoreError>;
     /**
      * Events recorded at or after `since` (every event when it is undefined), in the order they
-     * were appended. Events without a `ts` that parses are kept, as wt keeps them.
+     * were appended. Events without a `ts` that parses are kept.
      */
     readonly readSince: (
       since: DateTime.Utc | undefined,

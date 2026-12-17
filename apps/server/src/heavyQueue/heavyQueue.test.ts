@@ -119,7 +119,7 @@ describe("heavy queue core", () => {
           )
           .toBe(true);
 
-        // Verify wt heavy's exact parent-process check recognizes T3's holder file.
+        // Verify the parent-process check recognizes T3's holder file as running under lockf/flock.
         const holderLine = NodeFS.readFileSync(fixture.holderPath, "utf8").trim();
         const [pidStr] = holderLine.split(/\s+/, 2);
         const ppid = NodeChildProcess.execFileSync("ps", ["-o", "ppid=", "-p", pidStr!], {
@@ -211,7 +211,7 @@ describe("heavy queue core", () => {
   );
 
   it.skipIf(!hasLockTool)(
-    "shares mutual exclusion and holder visibility with a wt heavy lock holder",
+    "shares mutual exclusion and holder visibility with an external lockf/flock holder",
     async () => {
       const fixture = makeTempFixture("t3-heavy-wt-interop-");
       const lockTool = resolveLockTool(hostPlatform)!;
@@ -220,7 +220,7 @@ describe("heavy queue core", () => {
         const gateFile = NodePath.join(fixture.root, "release-wt");
         const env = cleanEnv();
 
-        // Simulate wt heavy holding the shared lock and writing "<pid> <who>" under lockf/flock.
+        // Simulate an external lockf/flock process holding the shared lock and writing "<pid> <who>".
         const wtHolderScript = [
           `printf '%s %s\\n' "$$" "demo on feat/x: pnpm test" > "${fixture.holderPath}"`,
           `printf 'WT:start\\n' >> "${eventsFile}"`,

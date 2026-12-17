@@ -91,7 +91,7 @@ export const ProjectContainerLayout = Schema.Struct({
   containerLayout: Schema.Boolean,
   branchPrefix: Schema.String,
   projectBoard: Schema.NullOr(Schema.String),
-  /** A `.wt` file from the wt plugin sits in the container. */
+  /** A legacy `.wt` file sits in the container. */
   legacyWtFile: Schema.Boolean,
 });
 export type ProjectContainerLayout = typeof ProjectContainerLayout.Type;

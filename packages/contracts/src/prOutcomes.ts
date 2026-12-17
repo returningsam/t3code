@@ -34,7 +34,7 @@ interface InputField extends Struct.Lambda {
     : never;
 }
 
-/** An optional tool input that also takes `null`, as wt's logging template sends; null is absent. */
+/** An optional tool input that also takes `null`; null is treated as absent. */
 const inputField = Struct.lambda<InputField>((schema) =>
   Schema.optionalKey(Schema.NullOr(schema)).pipe(
     Schema.decodeTo(
@@ -57,7 +57,7 @@ export const PrOutcomeEventKind = Schema.Literals([
 ]);
 export type PrOutcomeEventKind = typeof PrOutcomeEventKind.Type;
 
-// Caps for what agents send. Stored events have none, so every old wt line still decodes.
+// Caps for what agents send. Stored events have none, so older stored lines still decode.
 const Name = Schema.String.check(Schema.isMaxLength(200));
 const Names = Schema.Array(Name).check(Schema.isMaxLength(16));
 

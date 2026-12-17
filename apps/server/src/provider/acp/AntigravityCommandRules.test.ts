@@ -92,24 +92,29 @@ describe("antigravityCommandRulesAllow", () => {
 
   const pushRules = parseAntigravityCommandRules(
     settings({
-      allow: ["command(git push)", "command(printf)", "command(GIT_SSH=/bin/ssh git push)"],
+      allow: [
+        "command(git push)",
+        "command(printf)",
+        "command(true)",
+        "command(yes)",
+        "command(GIT_SSH=/bin/ssh git push)",
+      ],
     }),
   );
   const lock = "lockf -k /tmp/heavy-jobs.lock";
   it.each([
-    ["wt heavy -- git -C /repo/main push origin HEAD:topic", true],
-    ["wt heavy git push", true],
-    ["wt heavy --fg -- nice -n 5 git push", true],
     ["t3 run --queue heavy -- git -C /repo/main push origin HEAD:topic", true],
     ["t3 --log-level info run --queue heavy -- git push", true],
     ["t3 --log-level=debug run --queue=heavy -- git push", true],
     ["t3 run --queue=heavy --fg --base-dir /tmp/t3 -- nice -n 5 git push", true],
     ["t3 run --fg --base-dir=/tmp/t3 --queue heavy -- git push", true],
+    ["t3 run --queue heavy --fg -- git push", true],
     ["t3 run --queue heavy git push", true],
     [`${lock} env HEAVY_JOBS_LOCKED=1 VITEST_MAX_WORKERS=2 git push origin HEAD:topic`, true],
-    [`${lock} env HEAVY_JOBS_LOCKED=1 wt heavy -- git push`, true],
     [`${lock} env HEAVY_JOBS_LOCKED=1 t3 run --queue heavy -- git push`, true],
-    ["wt heavy", false],
+    ["wt heavy -- git push", false],
+    ["wt heavy git push", false],
+    [`${lock} env HEAVY_JOBS_LOCKED=1 wt heavy -- git push`, false],
     ["t3 run --queue heavy", false],
     ["t3 run -- git push", false],
     ["t3 run --queue other -- git push", false],
@@ -118,28 +123,24 @@ describe("antigravityCommandRulesAllow", () => {
     ["t3 --log-level info run --queue heavy -- rm -rf x", false],
     ["t3 run --queue heavy --bogus -- git push", false],
     ["t3 run --queue heavy --base-dir -- git push", false],
+    ["t3 run --queue heavy --fg true -- rm -rf x", false],
+    ["t3 run --queue heavy --fg yes -- rm -rf x", false],
+    ["t3 run --queue heavy --fg git push", false],
     ["t3 run --queue heavy -- rm -rf x", false],
+    ["t3 run --queue heavy -- zsh script.sh", false],
+    ["t3 run --queue heavy -- zsh -c 'git push'", false],
+    ["t3 run --queue heavy -- git push > out.txt", false],
     ["t3 run --queue heavy -- LANG=/evil git push", false],
     ["t3 run --queue heavy -- GIT_SSH=/bin/ssh git push", false],
+    ["LANG='path[$(sh)]' t3 run --queue heavy --fg -- printf %d LANG", false],
     ["./t3 run --queue heavy -- git push", false],
     ["t3 worktree new -- git push", false],
-    ["wt heavy --bogus -- git push", false],
-    ["wt heavy -- rm -rf x", false],
-    ["wt heavy -- zsh script.sh", false],
-    ["wt heavy -- zsh -c 'git push'", false],
-    ["wt heavy -- git push > out.txt", false],
-    ["wt new -- git push", false],
-    ["./wt heavy -- git push", false],
     ["lockf /tmp/heavy-jobs.lock git push", false],
     ["lockf -k /tmp/other.lock git push", false],
     [`${lock} rm -rf x`, false],
     [`${lock} env HEAVY_JOBS_LOCKED=x git push`, false],
     [`${lock} env VITEST_MAX_WORKERS= git push`, false],
     [`${lock} env VITEST_MAX_WORKERS=2 GIT_SSH_COMMAND=sh git push`, false],
-    ["wt heavy -- LANG=/evil git push", false],
-    ["wt heavy -- GIT_SSH=/bin/ssh git push", false],
-    ["wt heavy --fg -- printf %d 'path[$(sh)]'", false],
-    ["LANG='path[$(sh)]' wt heavy --fg -- printf %d LANG", false],
     ["'LANG=/evil' git push", false],
     ["git -C a -C b push", true],
     ["git -C repo status", false],
@@ -161,7 +162,6 @@ describe("antigravityCommandRulesAllow", () => {
     );
     expect(antigravityCommandRulesAllow(denied, "gh pr view 1")).toBe(true);
     expect(antigravityCommandRulesAllow(denied, "git -C . push")).toBe(false);
-    expect(antigravityCommandRulesAllow(denied, "wt heavy -- git status")).toBe(false);
     expect(antigravityCommandRulesAllow(denied, "t3 run --queue heavy -- git status")).toBe(false);
     expect(
       antigravityCommandRulesAllow(denied, "t3 --log-level info run --queue heavy -- git status"),
@@ -196,16 +196,25 @@ describe("antigravityCommandRulesAllow", () => {
       settings({ allow: ["command(gh)"], ask: ["command(gh pr merge)"] }),
     );
     expect(antigravityCommandRulesAllow(asked, "gh pr view 1")).toBe(false);
-    const wrapperDenied = parseAntigravityCommandRules(
-      settings({ allow: ["command(git)"], deny: ["command(wt)"] }),
-    );
-    expect(antigravityCommandRulesAllow(wrapperDenied, "nice wt heavy -- git push")).toBe(false);
     const t3WrapperDenied = parseAntigravityCommandRules(
       settings({ allow: ["command(git)"], deny: ["command(t3)"] }),
     );
     expect(
       antigravityCommandRulesAllow(t3WrapperDenied, "nice t3 run --queue heavy -- git push"),
     ).toBe(false);
+    const trueAllowed = parseAntigravityCommandRules(
+      settings({ allow: ["command(true)"], deny: ["command(rm)"] }),
+    );
+    expect(
+      antigravityCommandRulesAllow(trueAllowed, "t3 run --queue heavy --fg true -- rm -rf x"),
+    ).toBe(false);
+    const wtAllowed = parseAntigravityCommandRules(
+      settings({ allow: ["command(wt)"], deny: ["command(rm)"] }),
+    );
+    expect(antigravityCommandRulesAllow(wtAllowed, "wt heavy -- rm -rf x")).toBe(false);
+    expect(antigravityCommandRulesAllow(wtAllowed, "wt track")).toBe(true);
+    const wtHeavyAllowed = parseAntigravityCommandRules(settings({ allow: ["command(wt heavy)"] }));
+    expect(antigravityCommandRulesAllow(wtHeavyAllowed, "wt heavy -- rm -rf x")).toBe(false);
   });
 
   it.each([

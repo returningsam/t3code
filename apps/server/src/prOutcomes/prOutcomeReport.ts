@@ -1,4 +1,4 @@
-// Summarizes recorded PR outcome events the way `wt metrics report` does, which this replaces.
+// Summarizes recorded PR outcome events into routing, review, and quality tables.
 import type {
   PrOutcomeEvent,
   PrOutcomeQualityRow,

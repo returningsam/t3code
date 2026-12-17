@@ -61,7 +61,7 @@ interface RichHolderRecord {
 }
 
 // Inner script runs directly under lockf/flock so its PID ($$) has lockf/flock as its parent,
-// which matches wt heavy's `ps` parent check on /tmp/heavy-jobs.holder.
+// letting `ps` parent checks validate /tmp/heavy-jobs.holder.
 const INNER_LOCK_SCRIPT = [
   'printf \'%s\\n\' "$$" > "$_T3_HEAVY_PID_FILE" 2>/dev/null || true',
   ': > "$_T3_HEAVY_MARK" 2>/dev/null || true',
@@ -908,7 +908,7 @@ export async function runHeavyJob(options: RunHeavyJobOptions): Promise<HeavyQue
   const maxOutputBytes = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
   const foreground = options.foreground === true;
 
-  // Match wt heavy: an ancestor already holds the lock, so run directly to avoid deadlocking.
+  // An ancestor already holds the lock, so run directly to avoid deadlocking.
   if (baseEnv[HEAVY_JOBS_LOCKED_ENV] === "1") {
     const result = await spawnCommand({
       executable: options.command[0],
