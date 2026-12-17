@@ -57,7 +57,7 @@ export function parseWorktreeListPorcelain(stdout: string): ReadonlyArray<GitWor
   return entries;
 }
 
-/** Written by the wt plugin's `/wt:setup` in git-config format. Read, never written. */
+/** Legacy `.wt` container file in git-config format. Read, never written. */
 const LEGACY_WT_FILE_NAME = ".wt";
 
 export interface LegacyWtFile {
@@ -262,8 +262,8 @@ export function branchPrefixPaths(prefix: string): ReadonlyArray<string> {
 }
 
 /**
- * The prefixes worktree branches may carry: the layout's and the `wt` that T3 and the wt CLI used
- * before, longest first.
+ * The prefixes worktree branches may carry: the layout's and the legacy `wt` prefix,
+ * longest first.
  */
 export function worktreeBranchPrefixes(layout: ContainerLayout | null): ReadonlyArray<string> {
   return [

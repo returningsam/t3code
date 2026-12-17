@@ -22,15 +22,14 @@ is the verification command and any full test suite, typecheck, lint, build, or 
 queue so they don't sit behind long-running jobs. Never wrap a dev server, since it holds the
 queue until it stops.
 
-T3 Code's heavy queue and \`wt heavy\` share the same lock. Use \`t3_heavy_run\` when the MCP tool
-is available; otherwise run \`t3 run --queue heavy -- <command>\` when \`command -v t3\` finds
-\`t3\`, or \`wt heavy -- <command>\` when \`command -v wt\` finds \`wt\`. Wrap a shell command that
-has \`&&\` or \`;\` whole, as \`t3 run --queue heavy -- sh -c '<command>'\` or
-\`wt heavy -- zsh -c '<command>'\`, or only its first part waits. The wait can outlast a command
-timeout, so run it in the background and wait for it to finish. If it times out while waiting,
-run it again through the heavy queue, never without it.
+Use \`t3_heavy_run\` when the MCP tool is available; otherwise run
+\`t3 run --queue heavy -- <command>\` when \`command -v t3\` finds \`t3\`. Wrap a shell command
+that has \`&&\` or \`;\` whole, as \`t3 run --queue heavy -- sh -c '<command>'\`, or only its
+first part waits. The wait can outlast a command timeout, so run it in the background and wait
+for it to finish. If it times out while waiting, run it again through the heavy queue, never
+without it.
 
-When none of \`t3_heavy_run\`, \`t3\`, or \`wt\` is available, run the same commands directly.
+When neither \`t3_heavy_run\` nor \`t3\` is available, run the same commands directly.
 
 ## 1. Understand the task
 
@@ -91,7 +90,7 @@ without \`routingRole\` and say so in the report. If \`delegate_task\` is missin
 change yourself by the same instructions and say so in the report.
 
 The \`task\` is these instructions with the placeholders filled in. Drop the heavy-queue bullet
-when none of \`t3_heavy_run\`, \`t3\`, or \`wt\` is available.
+when neither \`t3_heavy_run\` nor \`t3\` is available.
 
 \`\`\`
 You implement one change in an existing git worktree. \`cd <worktree path>\` first and confirm
@@ -116,12 +115,12 @@ Verification command: <the command>
   repo's commit message convention; with none, use a plain imperative subject saying what
   changed and where. No Co-Authored-By trailer.
 - Run the verification command, and any other full test, check, lint, build, or install, through
-  the shared heavy queue (\`t3_heavy_run\` when available, else \`t3 run --queue heavy --\` or
-  \`wt heavy --\`), so heavy jobs run one at a time. Wrap a shell command with \`&&\` or \`;\` whole,
-  as \`t3 run --queue heavy -- sh -c '<command>'\` or \`wt heavy -- zsh -c '<command>'\`. Keep
-  targeted runs of one or two test files and other light commands outside the heavy queue. The
-  wait can outlast a command timeout, so run it in the background and wait for it. If it times
-  out while waiting, run it again through the heavy queue, never without it.
+  the shared heavy queue (\`t3_heavy_run\` when available, else \`t3 run --queue heavy --\`), so
+  heavy jobs run one at a time. Wrap a shell command with \`&&\` or \`;\` whole, as
+  \`t3 run --queue heavy -- sh -c '<command>'\`. Keep targeted runs of one or two test files and
+  other light commands outside the heavy queue. The wait can outlast a command timeout, so run
+  it in the background and wait for it. If it times out while waiting, run it again through the
+  heavy queue, never without it.
 
 Stop without committing and report why when no real defect matches the report, when the code
 already does what was asked or contradicts what the issue assumes, when the diff grows into a

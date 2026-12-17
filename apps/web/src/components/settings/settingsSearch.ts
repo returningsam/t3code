@@ -620,7 +620,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "heavy-queue",
     title: msg("Heavy queue"),
     to: "/settings/labs",
-    searchTerms: [msg("heavy jobs queue lock status wt heavy t3 run tests typecheck build")],
+    searchTerms: [msg("heavy jobs queue lock status t3 run tests typecheck build")],
     environmentOnly: true,
     heavyQueueOnly: true,
     worktreeWorkflowOnly: true,
@@ -714,7 +714,7 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
     searchTerms: [
       msg(
-        "wt worktree workflow agent routing roles delegate implement review screenshots coordinate container layout pr outcomes",
+        "worktree workflow agent routing roles delegate implement review screenshots coordinate container layout pr outcomes",
       ),
     ],
   },

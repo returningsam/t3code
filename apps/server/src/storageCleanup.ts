@@ -2685,7 +2685,7 @@ const make = Effect.gen(function* () {
       }
       if (existingCaches.length === 0) continue;
 
-      // 1. Prune expired subdirs in tmp/ regardless of gh availability (matches wt gc).
+      // 1. Prune expired subdirs in tmp/ regardless of gh availability.
       for (const cacheRoot of existingCaches) {
         const tmpRoot = path.join(cacheRoot, "tmp");
         const validTmp = yield* resolveValidCacheDir(tmpRoot);

@@ -42,7 +42,7 @@ export class WorktreeCliError extends Schema.TaggedError<WorktreeCliError>()("Wo
   }
 }
 
-/** Exit code 3 matches `wt new` when a repository is not in the container layout yet. */
+/** Exits with code 3 when a repository is not in the container layout yet. */
 export class WorktreeLayoutRequiredError extends Schema.TaggedError<WorktreeLayoutRequiredError>()(
   "WorktreeLayoutRequiredError",
   { detail: Schema.String },

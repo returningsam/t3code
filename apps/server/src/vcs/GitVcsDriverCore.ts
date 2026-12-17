@@ -2149,8 +2149,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     );
 
   // `<name>` in the main checkout tracks `<prefix>/<name>` so `git pull` there picks up the
-  // worktree's commits, as `wt track` leaves it. An existing `<name>` is linked only when it has no
-  // upstream or already tracks the branch, and only while the branch contains it.
+  // worktree's commits. An existing `<name>` is linked only when it has no upstream or already
+  // tracks the branch, and only while the branch contains it.
   const linkTrackingBranch = Effect.fn("linkTrackingBranch")(function* (
     cwd: string,
     branch: string,
@@ -2269,7 +2269,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
 
   // New work in the container layout goes on `<prefix>/<name>`, and Git refuses one that already
   // exists, as outside the layout. Starting on an existing branch `<name>` checks out
-  // `<prefix>/<name>` as `wt new` does: reused when it exists, else made from `<name>`.
+  // `<prefix>/<name>`: reused when it exists, else made from `<name>`.
   const containerLayoutWorktreeInput = Effect.fn("containerLayoutWorktreeInput")(function* (
     input: VcsCreateWorktreeInput,
     options: GitVcsDriver.CreateWorktreeOptions,

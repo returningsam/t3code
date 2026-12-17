@@ -203,7 +203,7 @@ export function parseAntigravityCommandRules(settingsJson: string): AntigravityC
 }
 
 const WRAPPERS = new Set(["env", "lockf", "nice", "nohup", "timeout"]);
-/** The lock `wt heavy` takes. Agents also take it with `lockf` themselves. */
+/** The lock `t3 run --queue heavy` takes. Agents also take it with `lockf` themselves. */
 const HEAVY_JOBS_LOCK = "/tmp/heavy-jobs.lock";
 const NICE_ADJUSTMENT = /^(?:-n|--adjustment=|-)[+-]?\d+$/;
 const TIMEOUT_DURATION = /^\d+(?:\.\d+)?[smhd]?$/;
@@ -288,7 +288,6 @@ function isT3HeavyStatusCommand(words: ReadonlyArray<string>): boolean {
 
 const isWrapper = (program: string, words: ReadonlyArray<string>) =>
   WRAPPERS.has(program) ||
-  (program === "wt" && words[1] === "heavy") ||
   (program === "t3" && findT3RunSubcommand(words) !== undefined && !isT3HeavyStatusCommand(words));
 
 /** The command a wrapper runs, or undefined when the wrapper's options aren't ones it knows. */
@@ -334,13 +333,6 @@ function unwrap(
       }
       if (!TIMEOUT_DURATION.test(at())) return undefined;
       index += 1;
-      break;
-    case "wt":
-      index += 1;
-      while (at() === "--fg") index += 1;
-      if (at() === "--") index += 1;
-      // `wt heavy` is a zsh script, and zsh builtins such as printf run a quoted `x[$(cmd)]`.
-      if (words.slice(index).some((word) => /[$`]/.test(word))) return undefined;
       break;
     case "t3": {
       const found = findT3RunSubcommand(words);

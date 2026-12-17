@@ -28,3 +28,20 @@ it("registers the screenshots playbook with required guardrails", () => {
   expect(playbook.text).toContain("<container>/t3.json");
   expect(playbook.text).not.toContain("wt shots-");
 });
+
+it("does not reference retired wt plugin commands", () => {
+  const retiredReferences = [
+    "wt heavy",
+    "/wt:",
+    "wt track",
+    "wt metrics",
+    "wt gc",
+    "wt new",
+    "wt rm",
+  ];
+  for (const playbook of Object.values(PLAYBOOKS)) {
+    for (const ref of retiredReferences) {
+      expect(playbook.text, `${playbook.id} should not reference ${ref}`).not.toContain(ref);
+    }
+  }
+});
