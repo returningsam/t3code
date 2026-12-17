@@ -17839,6 +17839,7 @@
   "186789c94ac9930b": "Nutzung: Zeitraum: 7 Tage",
   "c84b603e23d52495": "Nutzung: Zeitraum: 30 Tage",
   "503511783615a85c": "Nutzung: Zeitraum: 90 Tage",
+  "16d641702b7cfe51": "Nutzung: Zeitraum: Gesamtzeit",
   "b9dfc7a0e0eda610": "Geschlossenen Tab wieder öffnen",
   "e18fd44f484b3828": "Vorschau: URL fokussieren",
   "12d674360d35e41c": "Vorschau: Auf Seite suchen",
@@ -22743,6 +22744,7 @@
     }
   ],
   "982fab1ffc4881b4": [["label"], " (", ["shortcut"], ")"],
+  "3ab4f889a53e08cf": "Gesamtzeit",
   "8b0f4fd2fc72dc41": [["start"], " bis ", ["end"]],
   "40093c0b46900f0d": "Navigationspfad der Nutzung",
   "5adbe01453656c71": "Nutzungszeitraum",

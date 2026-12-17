@@ -4,12 +4,22 @@ import { describe, expect, it } from "vite-plus/test";
 import { reviewSettingsSection } from "./reviewSettings.ts";
 
 describe("reviewSettingsSection", () => {
-  it("formats fixed sizing by default", () => {
+  it("formats risk sizing by default and supports explicit fixed sizing", () => {
+    const defaultMulti = reviewSettingsSection([
+      { provider: null, model: null },
+      { provider: ProviderInstanceId.make("codex"), model: "gpt-5.5" },
+    ]);
+    expect(defaultMulti).toContain("Size the review from 1 to 5 by risk");
+    expect(defaultMulti).not.toContain("Run 2 reviewers");
+
     expect(
-      reviewSettingsSection([
-        { provider: null, model: null },
-        { provider: ProviderInstanceId.make("codex"), model: "gpt-5.5" },
-      ]),
+      reviewSettingsSection(
+        [
+          { provider: null, model: null },
+          { provider: ProviderInstanceId.make("codex"), model: "gpt-5.5" },
+        ],
+        { sizing: "fixed" },
+      ),
     ).toBe(
       [
         "## Review settings",
@@ -30,7 +40,7 @@ describe("reviewSettingsSection", () => {
   it("formats risk sizing as slot overrides without forcing a fixed count", () => {
     const single = reviewSettingsSection([{ provider: null, model: null }], { sizing: "risk" });
     expect(single).toContain(
-      "Size the review from 1 to 5 by risk, or use a count from the message. Apply slot 1 to the first reviewer, and run any additional reviewers as automatic slots.",
+      "Size the review from 1 to 5 by risk, or use an explicit count from the message that linked this file. Apply slot 1 to the first reviewer, and run any additional reviewers as automatic slots.",
     );
     expect(single).not.toContain("Run 1 reviewer");
 
@@ -45,9 +55,9 @@ describe("reviewSettingsSection", () => {
       [
         "## Review settings",
         "",
-        "Size the review from 1 to 5 by risk, or use a count from the message. Apply slots 1 to 2 in order up to the chosen reviewer count; ignore unused slots when running fewer reviewers, and run any reviewers past slot 2 as automatic slots.",
+        "Size the review from 1 to 5 by risk, or use an explicit count from the message that linked this file. Apply slots 1 to 2 in order up to the chosen reviewer count; ignore unused slots when running fewer reviewers, and run any reviewers past slot 2 as automatic slots.",
         "",
-        "1. Automatic: route automatically by lens using `routingRole`, mixing top-tier model families on 3+ and risk-flag reviews.",
+        "1. Automatic: route automatically by lens using the review rules, mixing top-tier model families on 3+ and risk-flag reviews.",
         '2. Pass `target: { providerInstanceId: "codex", model: "gpt-5.5" }` and no `routingRole`.',
         "",
       ].join("\n"),
