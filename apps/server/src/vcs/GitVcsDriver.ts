@@ -587,6 +587,14 @@ export class GitVcsDriver extends Context.Service<
      * Undoes a link while `trackingBranch` still tracks `branch`: a branch T3 made is deleted with
      * `-d`, which keeps one the main checkout committed to, and one T3 linked loses its upstream.
      */
+    /**
+     * Makes the main checkout's `<name>` track `branch` (`<prefix>/<name>`) and catch up to it, as
+     * `t3 worktree track` does. Does nothing outside the container layout.
+     */
+    readonly linkTrackingBranch: (input: {
+      readonly cwd: string;
+      readonly branch: string;
+    }) => Effect.Effect<void, GitCommandError>;
     readonly unlinkTrackingBranch: (
       input: { readonly cwd: string } & TrackingBranchLink,
     ) => Effect.Effect<void, GitCommandError>;

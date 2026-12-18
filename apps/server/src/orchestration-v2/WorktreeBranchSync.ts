@@ -45,6 +45,15 @@ export const makeReconcile = Effect.gen(function* () {
     if (sharing.length === 0) return;
     // Status events may queue behind a generated rename or another checkout.
     if ((yield* git.currentBranch(input.cwd)) !== input.refName) return;
+    // A rename in the shell (`git branch -m`) skips T3's own rename, which links `<name>` in main/.
+    yield* git.linkTrackingBranch({ cwd: input.cwd, branch: input.refName }).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not link the main checkout's tracking branch", {
+          cwd: input.cwd,
+          cause,
+        }),
+      ),
+    );
     for (const thread of sharing) {
       yield* threads
         .dispatch({

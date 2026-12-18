@@ -22,6 +22,7 @@ it.effect.each([true])(
   (conflict) => {
     const reconciled = Deferred.makeUnsafe<void>();
     const commands: OrchestrationV2ServerCommand[] = [];
+    const links: Array<{ readonly cwd: string; readonly branch: string }> = [];
     const thread = (id: string, branch: string, worktreePath: string | null) =>
       ({ id: ThreadId.make(id), branch, worktreePath }) as OrchestrationV2ThreadShell;
     const snapshot = {
@@ -56,6 +57,7 @@ it.effect.each([true])(
           ["archived", "union", "t3/bfc349ae", "/worktree"],
         ],
       );
+      assert.deepEqual(links, [{ cwd: "/worktree", branch: "union" }]);
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -83,6 +85,7 @@ it.effect.each([true])(
           }),
           Layer.mock(GitWorkflowService.GitWorkflowService)({
             currentBranch: () => Effect.succeed("union"),
+            linkTrackingBranch: (input) => Effect.sync(() => void links.push(input)),
           }),
           Layer.mock(ThreadManagement.ThreadManagementService)({
             getShellSnapshot: () => Effect.succeed(snapshot),

@@ -238,15 +238,6 @@ function CheckoutContainerLayout({
               )}`}
             </p>
           ) : null}
-          <p className="mt-1 text-muted-foreground">
-            <T>
-              Claude Code's per-project folder (memory and sessions) is still keyed to the old path{" "}
-              <code className="font-mono">
-                <Var>{convertedResult.previousWorkspaceRoot}</Var>
-              </code>
-              , so move it if you want to keep that history under the new path.
-            </T>
-          </p>
         </div>
       ) : null}
       <SettingsRow
@@ -362,10 +353,10 @@ function CheckoutContainerLayout({
                   <Var>{targetMainPath}</Var>
                 </code>
                 , creates sibling <code className="font-mono">worktrees/</code> and{" "}
-                <code className="font-mono">t3.json</code>, repairs linked worktrees, and updates
-                this project's path in T3 Code. Every worktree must be clean with no running
-                threads, and you should close editors, terminals, and dev servers open on the old
-                path first.
+                <code className="font-mono">t3.json</code>, and repairs linked worktrees. The
+                project stays at this folder, so its worktrees are inside it. Every worktree must be
+                clean with no running threads, and you should close editors, terminals, and dev
+                servers open on the old path first.
               </T>
             </AlertDialogDescription>
           </AlertDialogHeader>

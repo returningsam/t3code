@@ -186,7 +186,7 @@ it.effect(
 
       // Project root updated while keeping original title.
       const updatedProject = Option.getOrThrow(yield* projects.getById(projectId));
-      assert.equal(updatedProject.workspaceRoot, path.join(repoDir, "main"));
+      assert.equal(updatedProject.workspaceRoot, repoDir);
       assert.equal(updatedProject.title, "Demo App");
 
       // Both linked worktrees still work after repair.

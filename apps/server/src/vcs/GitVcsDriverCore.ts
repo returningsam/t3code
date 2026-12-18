@@ -2149,8 +2149,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     );
 
   // `<name>` in the main checkout tracks `<prefix>/<name>` so `git pull` there picks up the
-  // worktree's commits. An existing `<name>` is linked only when it has no upstream or already
-  // tracks the branch, and only while the branch contains it.
+  // worktree's commits. An existing `<name>` is relinked when it has no upstream, already tracks
+  // the branch, or tracks `origin/<name>`, which unlinking restores, never when it is the default
+  // branch. It catches up only while the branch contains it and no checkout has it.
   const linkTrackingBranch = Effect.fn("linkTrackingBranch")(function* (
     cwd: string,
     branch: string,
@@ -2175,21 +2176,25 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       ).pipe(Effect.andThen(report(true)), Effect.uninterruptible);
       return;
     }
+    const remotes = yield* listRemoteNames(cwd).pipe(
+      Effect.orElseSucceed((): ReadonlyArray<string> => []),
+    );
+    const primaryRemote = remotes.includes("origin") ? "origin" : (remotes[0] ?? null);
+    const defaultBranch =
+      primaryRemote === null
+        ? null
+        : yield* resolveDefaultBranchName(cwd, primaryRemote).pipe(
+            Effect.orElseSucceed(() => null),
+          );
+    if (isProtectedDefaultBranchName(trackingBranch, defaultBranch)) return;
     const [remote, merge] = yield* Effect.all([
       readConfigValue(cwd, `branch.${trackingBranch}.remote`),
       readConfigValue(cwd, `branch.${trackingBranch}.merge`),
     ]);
     const tracksBranch = remote === "." && merge === branchRef;
-    if (!tracksBranch && (remote !== null || merge !== null)) return;
-    // Read once and reused below, so a commit that lands on `<name>` meanwhile fails the swap.
-    const [trackingCommit, branchCommit] = yield* Effect.forEach([trackingRef, branchRef], (ref) =>
-      runGitStdout("GitVcsDriver.linkTrackingBranch.commit", cwd, [
-        "rev-parse",
-        "--verify",
-        `${ref}^{commit}`,
-      ]).pipe(Effect.map(trimAsciiWhitespace)),
-    );
-    if (!(yield* isAncestorRef(cwd, trackingCommit!, branchCommit!))) return;
+    const tracksOwnOrigin = remote === "origin" && merge === trackingRef;
+    const untracked = remote === null && merge === null;
+    if (!tracksBranch && !tracksOwnOrigin && !untracked) return;
     if (!tracksBranch) {
       yield* runGit(
         "GitVcsDriver.linkTrackingBranch.setUpstream",
@@ -2198,7 +2203,16 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         { writesSharedConfig: true },
       ).pipe(Effect.andThen(report(false)), Effect.uninterruptible);
     }
+    // Read once and reused below, so a commit that lands on `<name>` meanwhile fails the swap.
+    const [trackingCommit, branchCommit] = yield* Effect.forEach([trackingRef, branchRef], (ref) =>
+      runGitStdout("GitVcsDriver.linkTrackingBranch.commit", cwd, [
+        "rev-parse",
+        "--verify",
+        `${ref}^{commit}`,
+      ]).pipe(Effect.map(trimAsciiWhitespace)),
+    );
     if (trackingCommit === branchCommit) return;
+    if (!(yield* isAncestorRef(cwd, trackingCommit!, branchCommit!))) return;
     const worktrees = yield* executeWorktreeList(
       "GitVcsDriver.linkTrackingBranch.worktrees",
       cwd,
@@ -2255,10 +2269,25 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         }
         return;
       }
+      // A link may have replaced `origin/<name>`, which `t3 worktree rm` restores too.
+      const ownOrigin = yield* executeGit(
+        "GitVcsDriver.unlinkTrackingBranch.ownOrigin",
+        input.cwd,
+        ["show-ref", "--verify", "--quiet", `refs/remotes/origin/${input.trackingBranch}`],
+        { timeoutMs: 10_000, allowNonZeroExit: true },
+      );
       yield* executeGit(
         "GitVcsDriver.unlinkTrackingBranch",
         input.cwd,
-        ["branch", "--quiet", "--unset-upstream", "--", input.trackingBranch],
+        ownOrigin.exitCode === 0
+          ? [
+              "branch",
+              "--quiet",
+              `--set-upstream-to=origin/${input.trackingBranch}`,
+              "--",
+              input.trackingBranch,
+            ]
+          : ["branch", "--quiet", "--unset-upstream", "--", input.trackingBranch],
         {
           timeoutMs: 10_000,
           fallbackErrorDetail: "git branch failed",
@@ -11422,6 +11451,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }),
     containerLayout: Effect.fn("GitVcsDriver.containerLayout")(function* (cwd) {
       return yield* readContainerLayout(cwd);
+    }),
+    linkTrackingBranch: Effect.fnUntraced(function* (input) {
+      return yield* withListRefsInvalidation(
+        input.cwd,
+        linkTrackingBranch(input.cwd, input.branch),
+      );
     }),
     unlinkTrackingBranch: Effect.fnUntraced(function* (input) {
       if (!(yield* containerLayoutEnabled)) return;

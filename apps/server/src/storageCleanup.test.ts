@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Sqlite from "./persistence/Sqlite.ts";
@@ -24,6 +25,7 @@ import {
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerConfig from "./config.ts";
+import * as ProcessRunner from "./processRunner.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
 import { ContainerLayoutEnabled } from "./vcs/ContainerLayoutEnabled.ts";
@@ -62,7 +64,6 @@ import * as DateTime from "effect/DateTime";
 import {
   parseOriginGhRepo,
   ScreenshotCacheGhRunner,
-  storageCleanupPullRequestMerged,
   storageCleanupThreadIdle,
   type ScreenshotCacheGhRunInput,
   type ScreenshotCacheGhRunResult,
@@ -260,56 +261,6 @@ describe("V2 storage cleanup eligibility", () => {
   }
 });
 
-describe("merged pull request cleanup", () => {
-  const HEAD_SHA = "a".repeat(40);
-  const integrated = {
-    branch: "feature",
-    defaultBranch: "main",
-    headSha: HEAD_SHA,
-    integrated: true,
-  };
-  const squashed = { ...integrated, integrated: false };
-  const pullRequest = (
-    overrides: Partial<NonNullable<Parameters<typeof storageCleanupPullRequestMerged>[0]>> = {},
-  ) => ({
-    state: "merged" as const,
-    headRef: "feature",
-    baseRef: "main",
-    headSha: HEAD_SHA,
-    ...overrides,
-  });
-
-  it("removes a worktree whose head reached the default branch through a merged pull request", () => {
-    expect(storageCleanupPullRequestMerged(pullRequest({ headSha: null }), integrated)).toBe(true);
-  });
-
-  it("removes a squash-merged worktree when the pull request names its exact head", () => {
-    expect(storageCleanupPullRequestMerged(pullRequest(), squashed)).toBe(true);
-    expect(
-      storageCleanupPullRequestMerged(pullRequest({ headRef: "feature" }), {
-        ...squashed,
-        branch: "wt/feature",
-        publishedBranch: "feature",
-      }),
-    ).toBe(true);
-  });
-
-  it.each([
-    ["has a later commit than the merged head", { headSha: "c".repeat(40) }],
-    ["was merged into a release branch", { baseRef: "release" }],
-    ["belongs to a different branch", { headRef: "other" }],
-    ["is still open", { state: "open" }],
-  ] as const)("keeps a squash worktree whose pull request %s", (_name, overrides) => {
-    expect(storageCleanupPullRequestMerged(pullRequest(overrides), squashed)).toBe(false);
-  });
-
-  it("keeps a worktree with no pull request, or one that is not merged", () => {
-    expect(storageCleanupPullRequestMerged(null, squashed)).toBe(false);
-    expect(storageCleanupPullRequestMerged(null, integrated)).toBe(false);
-    expect(storageCleanupPullRequestMerged(pullRequest({ state: "open" }), integrated)).toBe(false);
-  });
-});
-
 const allocatedBytes = (fs: FileSystem.FileSystem, file: string) =>
   fs.stat(file).pipe(
     Effect.map((stat) =>
@@ -466,6 +417,7 @@ const cleanupFixture = (
           command(cwd, ["branch", "--show-current"]).pipe(
             Effect.map((result) => result.stdout.trim() || null),
           ),
+        linkTrackingBranch: () => Effect.void,
       } as unknown as GitWorkflowService.GitWorkflowService["Service"]),
       Effect.provideService(ProviderSessionManager.ProviderSessionManagerV2, {
         isLive: () =>
@@ -678,9 +630,28 @@ const pausedMeasurementFixture = (storageCleanup?: StorageCleanupSettings) =>
     measuredPath = yield* fs.realPath(fixture.worktree);
     return { ...fixture, measuring, resume };
   });
+// Cleanup asks lsof which processes run inside a merged worktree; tests answer for it.
+let lsofCwds: ReadonlyArray<{ readonly command: string; readonly cwd: string }> = [];
+const fakeLsof = ProcessRunner.ProcessRunner.of({
+  run: () =>
+    Effect.sync(() => ({
+      stdout: [{ command: "node", cwd: "/" }, ...lsofCwds]
+        .map(({ command, cwd }) => `p1\nc${command}\nn${cwd}\n`)
+        .join(""),
+      stderr: "",
+      code: ChildProcessSpawner.ExitCode(0),
+      timedOut: false,
+      stdoutTruncated: false,
+      stderrTruncated: false,
+      stdoutInvalidUtf8: false,
+      stderrInvalidUtf8: false,
+    })),
+});
+
 const cleanupTestLayer = GitVcsDriver.layer.pipe(
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "storage-cleanup-" })),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  Layer.provideMerge(Layer.succeed(ProcessRunner.ProcessRunner, fakeLsof)),
 );
 const annexWorktree = Effect.fnUntraced(function* (
   fixture: Effect.Success<ReturnType<typeof cleanupFixture>>,
@@ -701,6 +672,8 @@ const runCleanupTest = <A, E>(
     | GitVcsDriver.GitVcsDriver
     | Path.Path
     | Scope.Scope
+    | ChildProcessSpawner.ChildProcessSpawner
+    | ProcessRunner.ProcessRunner
   >,
 ) => effect.pipe(Effect.provide(cleanupTestLayer));
 
@@ -3175,6 +3148,7 @@ describe("container-layout worktree and tracking-branch cleanup", () => {
             command(cwd, ["branch", "--show-current"]).pipe(
               Effect.map((result) => result.stdout.trim() || null),
             ),
+          linkTrackingBranch: git.linkTrackingBranch,
         } as unknown as GitWorkflowService.GitWorkflowService["Service"]),
         Effect.provideService(ProviderSessionManager.ProviderSessionManagerV2, {
           isLive: () => Effect.succeed(false),
@@ -3536,15 +3510,15 @@ describe("container-layout worktree and tracking-branch cleanup", () => {
           "wt/feat/pulled-unpushed",
         ]);
 
-        // 4. Unrelated branch not tracking wt/<branch>.
+        // 4. Unrelated branch pointed back at its own upstream after the worktree linked it.
         yield* fx.command(fx.mainDir, ["branch", "feat/unrelated"]);
+        const unrelated = yield* fx.createContainerWorktree("feat/unrelated");
         yield* fx.command(fx.mainDir, ["config", "branch.feat/unrelated.remote", "origin"]);
         yield* fx.command(fx.mainDir, [
           "config",
           "branch.feat/unrelated.merge",
           "refs/heads/feat/unrelated",
         ]);
-        const unrelated = yield* fx.createContainerWorktree("feat/unrelated");
 
         fx.setThreads([
           shell({
@@ -3851,6 +3825,194 @@ describe("container-layout worktree and tracking-branch cleanup", () => {
           ]),
         );
         expect(yield* fx.branchList(fx.mainDir)).toEqual(["main"]);
+      }),
+    ),
+  );
+
+  it.live(
+    "removes a thread worktree inside any merged pull request's head, but not one that only reached the default branch",
+    () =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          const fx = yield* containerCleanupFixture({
+            worktreeWorkflowEnabled: true,
+            storageCleanup: { worktreeOnMerge: true, worktreeUnchanged: false },
+          });
+          const commit = (cwd: string, message: string) =>
+            Effect.gen(function* () {
+              yield* fx.command(cwd, ["commit", "--allow-empty", "-m", message]);
+              return (yield* fx.command(cwd, ["rev-parse", "HEAD"])).stdout.trim();
+            });
+          // The pull request kept going after this worktree's last commit, and merged into a
+          // release branch.
+          const shipped = yield* fx.createContainerWorktree("feat/later-head");
+          yield* commit(shipped.path, "work");
+          const laterHead = yield* commit(shipped.path, "review fix");
+          yield* fx.command(shipped.path, ["reset", "--hard", "HEAD~1"]);
+          // This one has a commit its pull request never got.
+          const ahead = yield* fx.createContainerWorktree("feat/ahead");
+          const aheadHead = yield* commit(ahead.path, "work");
+          yield* commit(ahead.path, "after the merge");
+          // Its commit reached the default branch without a pull request.
+          const direct = yield* fx.createContainerWorktree("feat/direct");
+          const directHead = yield* commit(direct.path, "pushed to main");
+          yield* fx.command(fx.mainDir, ["push", "origin", `${directHead}:refs/heads/main`]);
+          yield* fx.command(fx.mainDir, ["fetch", "origin"]);
+          const merged = (number: number, headRef: string, headSha: string, baseRef: string) =>
+            ({
+              number,
+              title: headRef,
+              url: `https://github.com/org/repo/pull/${number}`,
+              baseRef,
+              headRef,
+              state: "merged",
+              closedAt: null,
+              mergedAt: "2026-06-10T11:00:00.000Z",
+              updatedAt: "2026-06-10T11:00:00.000Z",
+              headSha,
+              repositoryKey: "github.com/org/repo",
+            }) satisfies GitManager.GitBranchPullRequest;
+          fx.setBranchPullRequests({
+            "feat/later-head": merged(21, "feat/later-head", laterHead, "release"),
+            "feat/ahead": merged(22, "feat/ahead", aheadHead, "main"),
+          });
+          fx.setThreads([
+            shell({ branch: shipped.refName, worktreePath: shipped.path }),
+            shell({
+              id: ThreadId.make("thread-ahead"),
+              branch: ahead.refName,
+              worktreePath: ahead.path,
+            }),
+            shell({
+              id: ThreadId.make("thread-direct"),
+              branch: direct.refName,
+              worktreePath: direct.path,
+            }),
+          ]);
+
+          const report = yield* fx.service.runNow;
+          expect(yield* fx.fs.exists(shipped.path)).toBe(false);
+          expect(report.entries).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                path: shipped.path,
+                outcome: "removed",
+                reason: "Pull request #21 was merged",
+              }),
+              expect.objectContaining({ path: ahead.path, outcome: "kept", reason: "Not merged" }),
+              expect.objectContaining({ path: direct.path, outcome: "kept", reason: "Not merged" }),
+            ]),
+          );
+          expect(yield* fx.branchList(fx.mainDir)).toEqual([
+            "feat/ahead",
+            "feat/direct",
+            "main",
+            "wt/feat/ahead",
+            "wt/feat/direct",
+          ]);
+        }),
+      ),
+  );
+
+  it.live("cleans merged worktrees no thread owns in a project rooted at the container", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const fx = yield* containerCleanupFixture({
+          worktreeWorkflowEnabled: true,
+          storageCleanup: { worktreeOnMerge: true, worktreeUnchanged: false },
+        });
+        fx.setProjectRoots([fx.container]);
+        const settle = (worktreePath: string, branch: string) =>
+          Effect.gen(function* () {
+            const own = (yield* fx.command(worktreePath, [
+              "rev-parse",
+              "--path-format=absolute",
+              "--git-path",
+              "index",
+              "--git-path",
+              "logs/HEAD",
+            ])).stdout;
+            const reflog = (yield* fx.command(fx.mainDir, [
+              "rev-parse",
+              "--path-format=absolute",
+              "--git-path",
+              `logs/refs/heads/${branch}`,
+            ])).stdout;
+            for (const file of [...own.split("\n"), reflog.trim(), worktreePath]) {
+              if (file !== "") yield* fx.fs.utimes(file, 1, 1);
+            }
+          });
+        // As `t3 worktree new` leaves them. The driver's own creation refreshes the index later.
+        const made = (name: string) =>
+          Effect.gen(function* () {
+            const worktree = {
+              path: fx.path.join(fx.container, "worktrees", `wt-${name.replace("/", "-")}`),
+              refName: `wt/${name}`,
+            };
+            yield* fx.command(fx.mainDir, [
+              "worktree",
+              "add",
+              "-b",
+              worktree.refName,
+              worktree.path,
+              "main",
+            ]);
+            yield* fx.command(fx.mainDir, ["branch", "--track", name, worktree.refName]);
+            yield* fx.command(worktree.path, ["commit", "--allow-empty", "-m", name]);
+            return worktree;
+          });
+        const merged = yield* made("feat/done");
+        const busy = yield* made("feat/busy");
+        const unmerged = yield* made("feat/open");
+        for (const worktree of [merged, busy]) {
+          yield* fx.command(fx.mainDir, ["merge", "--no-ff", "-m", "merge", worktree.refName]);
+        }
+        yield* fx.command(fx.mainDir, ["push", "origin", "main"]);
+        const runner = fx.path.join(fx.container, "worktrees", "wt-shots-runner");
+        yield* fx.command(fx.mainDir, ["worktree", "add", "--detach", runner, "main"]);
+        for (const worktree of [merged, busy, unmerged]) {
+          yield* settle(worktree.path, worktree.refName);
+        }
+        yield* fx.fs.utimes(runner, 1, 1);
+        lsofCwds = [{ command: "vim", cwd: fx.path.join(busy.path, "src") }];
+
+        const report = yield* Effect.ensuring(
+          fx.service.runNow,
+          Effect.sync(() => {
+            lsofCwds = [];
+          }),
+        );
+        expect(yield* fx.fs.exists(merged.path)).toBe(false);
+        expect(yield* fx.fs.exists(busy.path)).toBe(true);
+        expect(yield* fx.fs.exists(runner)).toBe(true);
+        expect(report.entries).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              path: merged.path,
+              outcome: "removed",
+              reason: "Merged into main",
+            }),
+            expect.objectContaining({
+              path: busy.path,
+              outcome: "kept",
+              reason: "Merged into main, but in use by vim",
+            }),
+            expect.objectContaining({
+              path: unmerged.path,
+              outcome: "kept",
+              reason: "No thread uses this worktree",
+            }),
+          ]),
+        );
+        expect(report.entries.filter((entry) => entry.path === busy.path)).toHaveLength(1);
+        expect(report.entries.some((entry) => entry.path === runner)).toBe(false);
+        expect(yield* fx.branchList(fx.mainDir)).toEqual([
+          "feat/busy",
+          "feat/open",
+          "main",
+          "wt/feat/busy",
+          "wt/feat/open",
+        ]);
       }),
     ),
   );

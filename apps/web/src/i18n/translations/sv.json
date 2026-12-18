@@ -18126,22 +18126,10 @@
     },
     "."
   ],
-  "d8cd0ae1a2919b11": [
-    "Claude Codes projektspecifika mapp (minne och sessioner) är fortfarande kopplad till den gamla sökvägen ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    ", så flytta den om du vill behålla historiken under den nya sökvägen."
-  ],
   "d8bd2423afa95f11": "Konvertera…",
   "8c6833052682e9bf": "Den här anslutningen kan inte ändra repositoriets inställningar.",
   "ef9145f9d697a91d": "Konvertera till containerlayout?",
-  "d7a9ade26276ed0c": [
+  "bf0ff9aece0600c7": [
     "Det här flyttar ",
     {
       "t": "code",
@@ -18172,7 +18160,7 @@
       "i": 6,
       "c": "t3.json"
     },
-    ", reparerar länkade worktrees och uppdaterar projektets sökväg i T3 Code. Alla worktrees måste vara rena utan körande trådar, och du bör först stänga redigerare, terminaler och utvecklingsservrar som är öppna på den gamla sökvägen."
+    " och reparerar länkade worktrees. Projektet ligger kvar i den här mappen, så dess worktrees hamnar inuti den. Alla worktrees måste vara rena utan körande trådar, och du bör först stänga redigerare, terminaler och utvecklingsservrar som är öppna på den gamla sökvägen."
   ],
   "3a87f8c40f3b8065": "Konvertera",
   "7802c1a28d81ded4": "Leverantören är inte tillgänglig i den här miljön.",

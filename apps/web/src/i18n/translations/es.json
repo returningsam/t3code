@@ -18236,22 +18236,10 @@
     },
     "."
   ],
-  "d8cd0ae1a2919b11": [
-    "La carpeta por proyecto de Claude Code (memoria y sesiones) sigue asociada a la ruta anterior ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    ", así que muévela si quieres conservar ese historial en la nueva ruta."
-  ],
   "d8bd2423afa95f11": "Convertir…",
   "8c6833052682e9bf": "Esta conexión no puede cambiar la configuración del repositorio.",
   "ef9145f9d697a91d": "¿Convertir al diseño de contenedor?",
-  "d7a9ade26276ed0c": [
+  "bf0ff9aece0600c7": [
     "Esto mueve ",
     {
       "t": "code",
@@ -18282,7 +18270,7 @@
       "i": 6,
       "c": "t3.json"
     },
-    " al mismo nivel, repara los worktrees enlazados y actualiza la ruta de este proyecto en T3 Code. Cada worktree debe estar limpio y sin hilos activos, y conviene cerrar antes editores, terminales y servidores de desarrollo abiertos en la ruta anterior."
+    " al mismo nivel y repara los worktrees enlazados. El proyecto se queda en esta carpeta, así que sus worktrees quedan dentro. Cada worktree debe estar limpio y sin hilos activos, y conviene cerrar antes editores, terminales y servidores de desarrollo abiertos en la ruta anterior."
   ],
   "3a87f8c40f3b8065": "Convertir",
   "7802c1a28d81ded4": "Este proveedor no está disponible en este entorno.",

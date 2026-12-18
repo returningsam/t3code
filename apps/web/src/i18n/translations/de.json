@@ -18321,22 +18321,10 @@
     },
     " verschoben."
   ],
-  "d8cd0ae1a2919b11": [
-    "Der projektbezogene Ordner von Claude Code (Speicher und Sitzungen) ist weiterhin dem alten Pfad ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " zugeordnet. Verschiebe ihn, wenn du diesen Verlauf unter dem neuen Pfad behalten möchtest."
-  ],
   "d8bd2423afa95f11": "Konvertieren…",
   "8c6833052682e9bf": "Über diese Verbindung lassen sich keine Repository-Einstellungen ändern.",
   "ef9145f9d697a91d": "In Container-Layout konvertieren?",
-  "d7a9ade26276ed0c": [
+  "bf0ff9aece0600c7": [
     "Dadurch wird ",
     {
       "t": "code",
@@ -18367,7 +18355,7 @@
       "i": 6,
       "c": "t3.json"
     },
-    " werden erstellt, verknüpfte Worktrees werden repariert und der Projektpfad in T3 Code wird aktualisiert. Alle Worktrees müssen sauber und ohne laufende Threads sein; schließe vorher Editoren, Terminals und Dev-Server auf dem alten Pfad."
+    " werden erstellt und verknüpfte Worktrees werden repariert. Das Projekt bleibt in diesem Ordner, sodass seine Worktrees darin liegen. Alle Worktrees müssen sauber und ohne laufende Threads sein; schließe vorher Editoren, Terminals und Dev-Server auf dem alten Pfad."
   ],
   "3a87f8c40f3b8065": "Konvertieren",
   "7802c1a28d81ded4": "Dieser Anbieter ist in dieser Umgebung nicht verfügbar.",

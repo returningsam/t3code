@@ -18017,23 +18017,10 @@
     },
     "."
   ],
-  "d8cd0ae1a2919b11": [
-    "Claude Code's per-project folder (memory and sessions) is still keyed to the old path",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    ", so move it if you want to keep that history under the new path."
-  ],
   "d8bd2423afa95f11": "Convert…",
   "8c6833052682e9bf": "This connection cannot change repository settings.",
   "ef9145f9d697a91d": "Convert to container layout?",
-  "d7a9ade26276ed0c": [
+  "bf0ff9aece0600c7": [
     "This moves",
     " ",
     {
@@ -18068,7 +18055,7 @@
       "i": 6,
       "c": "t3.json"
     },
-    ", repairs linked worktrees, and updates this project's path in T3 Code. Every worktree must be clean with no running threads, and you should close editors, terminals, and dev servers open on the old path first."
+    ", and repairs linked worktrees. The project stays at this folder, so its worktrees are inside it. Every worktree must be clean with no running threads, and you should close editors, terminals, and dev servers open on the old path first."
   ],
   "3a87f8c40f3b8065": "Convert",
   "7802c1a28d81ded4": "This provider is not available on this environment.",
