@@ -1,6 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -9,6 +8,7 @@ import * as Path from "effect/Path";
 import * as Runtime from "effect/Runtime";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { runWorktreeGc, runWorktreeNew, runWorktreeRm, runWorktreeTrack } from "./worktree.ts";
@@ -596,7 +596,8 @@ it.layer(layerTest)("t3 worktree CLI", (it) => {
         );
       }),
   );
-  it.effect("gc keeps a merged worktree a live T3 thread works in", () =>
+
+  it.effect("gc keeps merged worktrees a T3 Code thread works in or T3 Code made", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -614,19 +615,24 @@ it.layer(layerTest)("t3 worktree CLI", (it) => {
       yield* runGit(mainDir, ["merge", "--ff-only", "wt/done"]);
 
       const dbPath = path.join(baseDir, "userdata", "statev2.sqlite");
+      const timestamp = "2026-12-01T00:00:00.000Z";
       const recordThread = (deletedAt: string | null) =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`
-            CREATE TABLE IF NOT EXISTS orchestration_v2_projection_threads (
-              thread_id TEXT PRIMARY KEY, deleted_at TEXT, payload_json TEXT NOT NULL
-            )
-          `;
-          yield* sql`
-            INSERT OR REPLACE INTO orchestration_v2_projection_threads
-            VALUES ('thread-1', ${deletedAt}, ${JSON.stringify({ worktreePath: wtDir })})
-          `;
-        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+          yield* sql`DELETE FROM orchestration_v2_projection_threads`;
+          yield* sql`INSERT INTO orchestration_v2_projection_threads ${sql.insert({
+            thread_id: "thread-1",
+            project_id: "project-1",
+            title: "done",
+            default_provider: "codex",
+            runtime_mode: "full-access",
+            interaction_mode: "default",
+            created_at: timestamp,
+            updated_at: timestamp,
+            deleted_at: deletedAt,
+            payload_json: JSON.stringify({ worktreePath: wtDir }),
+          })}`;
+        }).pipe(Effect.provide(Sqlite.layerFromPath(dbPath)));
       const gc = runWorktreeGc({ dryRun: true, baseDir, cwd: mainDir }).pipe(
         Effect.map(({ output }) => output.join("\n")),
       );
@@ -634,13 +640,35 @@ it.layer(layerTest)("t3 worktree CLI", (it) => {
       yield* recordThread(null);
       assert.include(
         yield* gc,
-        "skipped wt-done (wt/done): merged into main, but a T3 thread works in it",
+        "skipped wt-done (wt/done): merged into main, but a T3 Code thread works in it",
       );
-      yield* recordThread("2026-12-01T00:00:00.000Z");
-      assert.notInclude(yield* gc, "T3 thread");
+      yield* recordThread(timestamp);
+      assert.notInclude(yield* gc, "T3 Code");
+
+      // A worktree T3 Code made for a thread is its own to remove, even once the thread is deleted.
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO task_folders ${sql.insert({
+          root: wtDir,
+          real_root: wtDir,
+          project_id: "project-1",
+          project_root: mainDir,
+          anchor: mainDir,
+          project_path: wtDir,
+          project_is_worktree: 1,
+          created_at: timestamp,
+        })}`;
+      }).pipe(Effect.provide(Sqlite.layerFromPath(dbPath)));
+      assert.include(
+        yield* gc,
+        "skipped wt-done (wt/done): merged into main, but T3 Code made it for a thread and still has it on record",
+      );
 
       yield* fs.writeFileString(dbPath, "not a database");
-      assert.include(yield* gc, "merged into main, but T3's threads couldn't be read from");
+      assert.include(
+        yield* gc,
+        `merged into main, but T3 Code's threads in ${dbPath} couldn't be read`,
+      );
     }),
   );
 });

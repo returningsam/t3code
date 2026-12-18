@@ -1610,7 +1610,7 @@ it.live(
         );
         assert.isFalse(yield* fileSystem.exists(worktree));
         assert.isNull(yield* taskFolders.find(worktree));
-        // As for any thread worktree: the tracking branch goes, the worktree's branch stays.
+        // As for any thread worktree, the tracking branch goes and the worktree's branch stays.
         assert.deepEqual(yield* branches(), ["main", "taken-2", "wt/feature", "wt/taken-2"]);
 
         // A failed checkout takes its folder, branches and record with it.
@@ -1623,6 +1623,38 @@ it.live(
         assert.isFalse(yield* fileSystem.exists(hooked));
         assert.isNull(yield* taskFolders.find(hooked));
         assert.deepEqual(yield* branches(), ["main", "taken-2", "wt/feature", "wt/taken-2"]);
+
+        // Another `git worktree add` can fill the claimed folder first, and the rollback leaves it.
+        yield* taskFolders
+          .create({
+            plan: (yield* taskFolders.plan({ projectId }))!,
+            branch: "raced",
+            projectStart: { refName: "main", baseRefName: "main" },
+            startFromOrigin: false,
+            projectCommands: "permitted",
+            onClaimed: (claimed) =>
+              run(main, "worktree", "add", "-b", "other", claimed.root).pipe(
+                Effect.orDie,
+                Effect.asVoid,
+              ),
+          })
+          .pipe(Effect.flip);
+        const racedRoot = path.join(container, "worktrees", "wt-raced");
+        assert.equal(yield* run(racedRoot, "symbolic-ref", "--short", "HEAD"), "other");
+        assert.isNull(yield* taskFolders.find(racedRoot));
+        assert.deepEqual(yield* branches(), [
+          "main",
+          "other",
+          "taken-2",
+          "wt/feature",
+          "wt/taken-2",
+        ]);
+
+        // A thread whose worktree is gone keeps its record, and with it the folder.
+        yield* run(main, "worktree", "remove", moved.taskFolder.root);
+        const refused = yield* create("taken-2").pipe(Effect.flip);
+        assert.include(refused.message, "is another thread's worktree");
+        assert.deepEqual(yield* taskFolders.find(moved.taskFolder.root), moved.taskFolder);
 
         // Off, the container is a plain folder that tracks main/, as before.
         setEnabled(false);
