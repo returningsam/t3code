@@ -1,0 +1,42 @@
+/** Shared prompt blocks and types reused across built-in playbooks. */
+
+export interface PlaybookReference {
+  /** Plain markdown basename written under `references/` beside the main playbook file. */
+  readonly fileName: string;
+  readonly text: string;
+}
+
+export function t3LauncherNote(stopWhenMissing = false): string {
+  const base =
+    "Run every `t3` command as `~/.t3/bin/t3`; if missing and `command -v t3` finds `t3`, use `t3` instead.";
+  return stopWhenMissing
+    ? `${base} If neither exists, stop and say the T3 Code CLI is not installed.`
+    : base;
+}
+
+export function noT3FilesNote(extra?: string): string {
+  const items = extra ? `${extra}, ` : "";
+  return `Never copy this playbook into a repo or commit ${items}\`t3.json\`, \`.t3/\`, or other T3 Code state; leave them unstaged.`;
+}
+
+export function heavyJobsSection(options?: { readonly includeWorktreeCwd?: boolean }): string {
+  const cwdHint = options?.includeWorktreeCwd
+    ? ' (pass `cwd: "<worktree path>"` whenever working in a worktree different from this thread\'s checkout, including after `~/.t3/bin/t3 worktree new`)'
+    : "";
+  return `## Heavy jobs
+
+Queue the verification command and any full test suite, typecheck, lint, build, or install. Keep \`git push\`, 1-2 targeted test files, and other light commands outside the queue. Never wrap a dev server.
+
+Use \`t3_heavy_run\`${cwdHint}. When missing or refused, run \`~/.t3/bin/t3 run --queue heavy -- <command>\`. With \`&&\` or \`;\`, prefix each heavy command (\`cd <dir> && ~/.t3/bin/t3 run --queue heavy -- <command>\`). Run in the background and wait; on timeout, retry through the heavy queue, never without it.
+
+Run directly only when neither \`t3_heavy_run\` nor the \`t3\` CLI exists (\`~/.t3/bin/t3\` is missing and \`command -v t3\` finds nothing). A refused \`t3_heavy_run\` call means \`~/.t3/bin/t3 run --queue heavy\`, never a direct run.`;
+}
+
+export const RESOLVE_CONTAINER_AND_MAIN =
+  "If `main/.git` exists in the current directory, `<main>` is `<cwd>/main`; otherwise run `git rev-parse --path-format=absolute --git-common-dir` and set `<main>` to its parent. When `basename <main>` is `main` and its parent is outside a Git work tree, `<container>` is the parent of `<main>`.";
+
+export const RESOLVE_BASE_BRANCH_BODY =
+  "the integration branch named in `AGENTS.md`, `CLAUDE.md`, or `GEMINI.md`, else the default branch from `git symbolic-ref --short refs/remotes/origin/HEAD` (strip `origin/`). If unset, resolve `<owner>/<repo>` from `git remote get-url origin` and run `gh repo view -R <owner>/<repo> --json defaultBranchRef -q .defaultBranchRef.name`.";
+
+export const REFERENCES_DIR_NOTE =
+  "Paths starting with `references/` live in the `references/` folder beside this playbook file (not in the repository). Read one only when its trigger applies.";

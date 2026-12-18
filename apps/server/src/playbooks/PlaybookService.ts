@@ -39,26 +39,45 @@ const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const playbooksDir = path.join(config.stateDir, "playbooks");
 
-  const writePlaybookFile = Effect.fn("PlaybookService.writePlaybookFile")(function* (
-    playbookId: PlaybookId,
-    text: string,
+  const writeFileIfChanged = Effect.fn("PlaybookService.writeFileIfChanged")(function* (
+    filePath: string,
+    contents: string,
   ) {
-    const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text));
-    // In the state dir, never the project: nothing T3-specific may land in the agent's repo.
-    // Named by content, so a thread that linked an older version keeps its file.
-    const filePath = path.join(playbooksDir, hash, PLAYBOOKS[playbookId].fileName);
     const existing = yield* fs.readFileString(filePath).pipe(
       Effect.catchIf(
         (error) => error.reason._tag === "NotFound",
         () => Effect.succeed(null),
       ),
     );
-    if (existing !== text) {
-      yield* writeFileStringAtomically({ filePath, contents: text }).pipe(
+    if (existing !== contents) {
+      yield* writeFileStringAtomically({ filePath, contents }).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, path),
       );
     }
+  });
+
+  const writePlaybookFile = Effect.fn("PlaybookService.writePlaybookFile")(function* (
+    playbookId: PlaybookId,
+    text: string,
+  ) {
+    const playbook = PLAYBOOKS[playbookId];
+    const references = "references" in playbook ? playbook.references : [];
+    const digestSource =
+      references.length === 0
+        ? text
+        : [text, ...references.flatMap((ref) => [ref.fileName, ref.text])]
+            .map((part) => `${part.length}:${part}`)
+            .join("");
+    const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(digestSource));
+    // In the state dir, never the project: nothing T3-specific may land in the agent's repo.
+    // Named by content (including references), so a thread that linked an older version keeps its files.
+    const dirPath = path.join(playbooksDir, hash);
+    for (const ref of references) {
+      yield* writeFileIfChanged(path.join(dirPath, "references", ref.fileName), ref.text);
+    }
+    const filePath = path.join(dirPath, playbook.fileName);
+    yield* writeFileIfChanged(filePath, text);
     return `Read ${serializeComposerFileLink(filePath)} and follow it. `;
   });
 

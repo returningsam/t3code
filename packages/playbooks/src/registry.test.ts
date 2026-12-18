@@ -1,12 +1,16 @@
 import { AgentRoutingRole, MAX_PLAYBOOK_INSTRUCTIONS_LENGTH } from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
 
-import { PLAYBOOKS } from "./registry.ts";
+import { type Playbook, PLAYBOOKS } from "./registry.ts";
+
+const referencesOf = (playbook: Playbook) => playbook.references ?? [];
+const fullText = (playbook: Playbook) =>
+  [playbook.text, ...referencesOf(playbook).map((ref) => ref.text)].join("\n\n");
 
 it("names only routing roles that delegate_task accepts", () => {
   // Prose that names a renamed role still type-checks, and delegate_task then rejects it.
   for (const playbook of Object.values(PLAYBOOKS)) {
-    const named = [...playbook.text.matchAll(/[`"]((?:implementer|reviewer)-[a-z]+)[`"]/g)];
+    const named = [...fullText(playbook).matchAll(/[`"]((?:implementer|reviewer)-[a-z]+)[`"]/g)];
     if (playbook.id === "implement" || playbook.id === "review") {
       expect(named).not.toHaveLength(0);
     }
@@ -37,20 +41,42 @@ it("fits every built-in playbook within the editable instructions limit", () => 
   }
 });
 
+it("keeps companion reference filenames safe, linked from the main file, and free of dead links", () => {
+  for (const playbook of Object.values(PLAYBOOKS)) {
+    const refs = referencesOf(playbook);
+    const names = new Set(refs.map((ref) => ref.fileName));
+    expect(names.size, `${playbook.id} has duplicate reference filenames`).toBe(refs.length);
+    for (const ref of refs) {
+      expect(ref.fileName).toMatch(/^[a-z0-9-]+\.md$/);
+      expect(ref.text.trim()).not.toBe("");
+      expect(playbook.text, `${playbook.id} never links references/${ref.fileName}`).toContain(
+        `references/${ref.fileName}`,
+      );
+    }
+    for (const [, raw] of fullText(playbook).matchAll(/references\/([^\s`'")>\]]+)/g)) {
+      const mentioned = raw!.replace(/[.,;:]+$/, "");
+      expect(names.has(mentioned), `${playbook.id} links missing references/${mentioned}`).toBe(
+        true,
+      );
+    }
+  }
+});
+
 it("registers the coordinate playbook with T3 Code tool wiring", () => {
   const playbook = PLAYBOOKS.coordinate;
+  const text = fullText(playbook);
   expect(playbook.id).toBe("coordinate");
   expect(playbook.command).toBe("coordinate");
   expect(playbook.fileName).toBe("coordinate-playbook.md");
-  expect(playbook.text).toContain("t3_thread_launch");
-  expect(playbook.text).toContain("t3_thread_send");
-  expect(playbook.text).toContain("watch_pull_request");
-  expect(playbook.text).toContain("schedule_task");
-  expect(playbook.text).toContain("record_pr_outcome");
-  expect(playbook.text).toContain("orchestrator_capabilities");
-  expect(playbook.text).toContain("<container>/.coordinator/");
-  expect(playbook.text).toContain("Coordinate settings");
-  expect(playbook.text).not.toContain("/pr-tracker");
+  expect(text).toContain("t3_thread_launch");
+  expect(text).toContain("t3_thread_send");
+  expect(text).toContain("watch_pull_request");
+  expect(text).toContain("schedule_task");
+  expect(text).toContain("record_pr_outcome");
+  expect(text).toContain("orchestrator_capabilities");
+  expect(text).toContain("<container>/.coordinator/");
+  expect(text).toContain("Coordinate settings");
+  expect(text).not.toContain("/pr-tracker");
 });
 
 it("registers the clean playbook with the gc flow and launcher path", () => {
@@ -72,29 +98,27 @@ it("registers the clean playbook with the gc flow and launcher path", () => {
 });
 
 it("runs every t3 command through the launcher path", () => {
-  // Antigravity CLI shells don't have `t3` on PATH; only the PATH fallback may run it bare.
-  const pathFallback = "finds `t3`, run\n  `t3 worktree new";
+  // Antigravity CLI shells don't have `t3` on PATH.
   for (const playbook of Object.values(PLAYBOOKS)) {
-    const bare = playbook.text
-      .replace(pathFallback, "")
-      .match(/(?<![\w./~-])t3 (?:worktree|screenshots|run)\b/g);
+    const bare = fullText(playbook).match(/(?<![\w./~-])t3 (?:worktree|screenshots|run)\b/g);
     expect(bare, `${playbook.id} runs t3 without ~/.t3/bin/`).toBeNull();
   }
 });
 
 it("includes coordinated run overrides and outcome logging in implement and review playbooks", () => {
-  expect(PLAYBOOKS.implement.text).toContain("## Coordinated runs");
-  expect(PLAYBOOKS.implement.text).toContain("Coordinator moved:");
-  expect(PLAYBOOKS.implement.text).toContain("Feedback, no screenshot run:");
-  expect(PLAYBOOKS.implement.text).toContain("for one fix round only");
-  expect(PLAYBOOKS.implement.text).toContain("record_pr_outcome");
-  expect(PLAYBOOKS.review.text).toContain("record_pr_outcome");
+  const implement = fullText(PLAYBOOKS.implement);
+  expect(implement).toContain("# Coordinated runs");
+  expect(implement).toContain("Coordinator moved:");
+  expect(implement).toContain("Feedback, no screenshot run:");
+  expect(implement).toContain("for one fix round only");
+  expect(implement).toContain("record_pr_outcome");
+  expect(fullText(PLAYBOOKS.review)).toContain("record_pr_outcome");
 });
 
 it("keeps implement and review playbooks aligned on shared review, workflow, and metric parity", () => {
   const normalize = (value: string) => value.replace(/\s+/g, " ");
-  const implement = normalize(PLAYBOOKS.implement.text);
-  const review = normalize(PLAYBOOKS.review.text);
+  const implement = normalize(fullText(PLAYBOOKS.implement));
+  const review = normalize(fullText(PLAYBOOKS.review));
 
   expect(implement).toContain("t3 worktree new --base origin/<base> <branch>");
   expect(implement).toContain("projectBoard");
@@ -146,8 +170,9 @@ it("does not reference retired wt plugin commands", () => {
     "wt rm",
   ];
   for (const playbook of Object.values(PLAYBOOKS)) {
+    const text = fullText(playbook);
     for (const ref of retiredReferences) {
-      expect(playbook.text, `${playbook.id} should not reference ${ref}`).not.toContain(ref);
+      expect(text, `${playbook.id} should not reference ${ref}`).not.toContain(ref);
     }
   }
 });
