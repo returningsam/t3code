@@ -836,6 +836,38 @@ describe("resolveAgentRoute", () => {
       ).toEqual({ pick: "antigravityCli/gemini-4-neon", reason: "no_usage_data", effort: "high" });
     });
 
+    it("matches the deny instance by its escalation setting before its name", () => {
+      expect(
+        route(
+          "implementer-high",
+          onAgy,
+          [
+            agy(undefined, { autoModeEscalations: "ask" }),
+            agy(undefined, { providerInstanceId: "agy_deny", autoModeEscalations: "ask" }),
+            agy(undefined, { providerInstanceId: "agy_second", autoModeEscalations: "deny" }),
+          ],
+          DEFAULT_AGENT_ROUTING_POLICY,
+          undefined,
+          true,
+        ),
+      ).toEqual({ pick: "agy_second/gemini-4-neon", reason: "no_usage_data", effort: "high" });
+
+      // An unconfigured default instance also resolves to "deny"; the separate one still wins.
+      expect(
+        route(
+          "implementer-high",
+          onAgy,
+          [
+            agy(undefined, { autoModeEscalations: "deny" }),
+            agy(undefined, { providerInstanceId: "agy_second", autoModeEscalations: "deny" }),
+          ],
+          DEFAULT_AGENT_ROUTING_POLICY,
+          undefined,
+          true,
+        ),
+      ).toEqual({ pick: "agy_second/gemini-4-neon", reason: "no_usage_data", effort: "high" });
+    });
+
     it("routes implementer-* across providers on headroom gap or hard floor, while keeping reviewer-core pinned", () => {
       const deny = agy(
         { teamfood: 90 },

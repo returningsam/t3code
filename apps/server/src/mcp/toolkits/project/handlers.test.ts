@@ -62,6 +62,7 @@ const clientLaunchHarness = (input: {
   readonly refusedByCeiling?: true;
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
+  readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -78,6 +79,7 @@ const clientLaunchHarness = (input: {
       refreshWorkspaceSnapshot: () => Effect.succeed(input.providers ?? []),
     }),
     ServerSettings.layerTest({
+      ...input.settings,
       fallbackModelSelection: input.fallbackModel ?? null,
       ...(input.defaultRuntimeMode === undefined
         ? {}
@@ -439,6 +441,119 @@ it.effect("a worker launched by a thread starts with that thread's tool override
 
     expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
   }),
+);
+
+it.effect(
+  "an agent's worktree thread moves from an asking Antigravity instance to the deny one",
+  () =>
+    Effect.gen(function* () {
+      const ask = ProviderInstanceId.make("antigravityCli");
+      const deny = ProviderInstanceId.make("antigravityCli_deny_and_continue");
+      const agy = (instanceId: ProviderInstanceId, displayName: string): ServerProvider => ({
+        instanceId,
+        driver: ProviderDriverKind.make("antigravityCli"),
+        displayName,
+        enabled: true,
+        installed: true,
+        status: "ready",
+        version: null,
+        auth: { status: "authenticated" },
+        checkedAt: "2026-01-01T00:00:00Z",
+        models: [{ slug: "gemini-4-neon", name: "Neon", isCustom: false, capabilities: null }],
+        slashCommands: [],
+        skills: [],
+      });
+      const launch = Effect.fn("test.launchAgy")(function* (options: {
+        readonly worktreeWorkflowEnabled: boolean;
+        readonly fromThread: boolean;
+        readonly workspace: boolean;
+      }) {
+        const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+        const { projectId, dependencies } = clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          launched,
+          providers: [
+            agy(ask, "Antigravity CLI"),
+            agy(deny, "Antigravity CLI (deny and continue)"),
+          ],
+          settings: {
+            worktreeWorkflowEnabled: options.worktreeWorkflowEnabled,
+            providerInstances: {
+              [ask]: {
+                driver: ProviderDriverKind.make("antigravityCli"),
+                config: { autoModeEscalations: "ask" },
+              },
+              [deny]: { driver: ProviderDriverKind.make("antigravityCli"), enabled: true },
+            },
+          },
+          ...(options.fromThread
+            ? {
+                callerThread: {
+                  id: ThreadId.make("thread:coordinator"),
+                  projectId: ProjectId.make("project:client-target"),
+                  modelSelection: {
+                    instanceId: ProviderInstanceId.make("claudeAgent"),
+                    model: "claude-opus",
+                  },
+                  runtimeMode: "full-access",
+                  interactionMode: "default",
+                  providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+                  activeRunId: "run:coordinator",
+                  archivedAt: null,
+                  deletedAt: null,
+                } as unknown as OrchestrationV2ThreadShell,
+              }
+            : {}),
+        });
+        const toolkit = yield* ProjectToolkit.pipe(
+          Effect.provide(
+            McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+              Layer.provide(dependencies),
+            ),
+          ),
+        );
+        const result = yield* toolkit
+          .handle("t3_thread_launch", {
+            projectId,
+            title: "P1: Fix",
+            modelSelection: { instanceId: ask, model: "gemini-4-neon" },
+            ...(options.workspace
+              ? {
+                  workspaceStrategy: {
+                    type: "worktree" as const,
+                    baseRef: "origin/main",
+                    startFromOrigin: true,
+                  },
+                }
+              : {}),
+          })
+          .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+        return { result: result.at(-1)?.result, instance: launched[0]?.modelSelection.instanceId };
+      });
+
+      const coordinated = yield* launch({
+        worktreeWorkflowEnabled: true,
+        fromThread: true,
+        workspace: true,
+      });
+      expect(coordinated.instance).toBe(deny);
+      expect(coordinated.result).toMatchObject({
+        modelSelection: { instanceId: deny, model: "gemini-4-neon" },
+        note: expect.stringContaining(
+          "Started on Antigravity CLI (deny and continue) (antigravityCli_deny_and_continue) instead of Antigravity CLI (antigravityCli).",
+        ),
+      });
+
+      for (const options of [
+        { worktreeWorkflowEnabled: false, fromThread: true, workspace: true },
+        { worktreeWorkflowEnabled: true, fromThread: false, workspace: true },
+        { worktreeWorkflowEnabled: true, fromThread: true, workspace: false },
+      ]) {
+        const kept = yield* launch(options);
+        expect(kept.instance).toBe(ask);
+        expect(kept.result).not.toHaveProperty("note");
+      }
+    }),
 );
 
 it.effect("a launch with a model its provider does not advertise creates no thread", () =>

@@ -42,6 +42,8 @@ export interface RoutingProvider {
   readonly providerInstanceId: string;
   readonly driverKind: string;
   readonly displayName?: string | undefined;
+  /** An `antigravityCli` instance's resolved Auto escalation setting, when the caller knows it. */
+  readonly autoModeEscalations?: "deny" | "ask" | undefined;
   /** False when the instance cannot run a child task for this caller. */
   readonly eligible: boolean;
   readonly models: ReadonlyArray<{
@@ -85,16 +87,21 @@ const isAntigravityAuto = (driverKind: string, model: string) =>
   (driverKind === ANTIGRAVITY_CLI_DRIVER || driverKind === "antigravity") &&
   model.toLowerCase() === "auto";
 
-/** Matches the coordinated Antigravity CLI instance configured with "deny" escalation mode. */
+/**
+ * Matches an Antigravity CLI instance that runs "Deny and continue". Its resolved escalation
+ * setting decides; only when that is unknown does a `deny` in its id or name count.
+ */
 export function isCoordinatedAntigravityInstance(provider: {
   readonly driverKind: string;
   readonly providerInstanceId: string;
   readonly displayName?: string | undefined;
+  readonly autoModeEscalations?: "deny" | "ask" | undefined;
 }): boolean {
+  if (provider.driverKind !== ANTIGRAVITY_CLI_DRIVER) return false;
+  if (provider.autoModeEscalations !== undefined) return provider.autoModeEscalations === "deny";
   return (
-    provider.driverKind === ANTIGRAVITY_CLI_DRIVER &&
-    (/deny/i.test(provider.providerInstanceId) ||
-      (provider.displayName !== undefined && /deny/i.test(provider.displayName)))
+    /deny/i.test(provider.providerInstanceId) ||
+    (provider.displayName !== undefined && /deny/i.test(provider.displayName))
   );
 }
 
@@ -206,7 +213,12 @@ function makeInstanceResolver(
         );
       }
       const callerInstance = callerProvider?.driverKind === name ? callerProvider : undefined;
-      const coordinatedInstance = ofDriver.find(isCoordinatedAntigravityInstance);
+      // An unconfigured default instance also resolves to "deny"; a separate one is the deliberate pick.
+      const coordinatedInstance =
+        ofDriver.find(
+          (provider) =>
+            provider.providerInstanceId !== name && isCoordinatedAntigravityInstance(provider),
+        ) ?? ofDriver.find(isCoordinatedAntigravityInstance);
       return (
         (coordinatedDispatch
           ? (coordinatedInstance ?? callerInstance)

@@ -11,6 +11,7 @@ import {
   type ProviderSettingsFormOption,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 const AUTO_MODE_ESCALATIONS = [
@@ -52,3 +53,9 @@ export const AntigravityCliSettings = makeProviderSettingsSchema(
   { order: ["binaryPath", "autoModeEscalations"] },
 );
 export type AntigravityCliSettings = typeof AntigravityCliSettings.Type;
+
+const decodeAntigravityCliSettings = Schema.decodeUnknownOption(AntigravityCliSettings);
+
+/** The Auto escalation an instance's stored `config` resolves to; undefined when it doesn't decode. */
+export const resolveAntigravityAutoModeEscalations = (config: unknown) =>
+  Option.getOrUndefined(decodeAntigravityCliSettings(config ?? {}))?.autoModeEscalations;

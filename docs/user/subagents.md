@@ -87,6 +87,8 @@ Coordinate is a skill built into T3 Code, offered as `/coordinate` and `$coordin
 
 Pick `/coordinate` from the `/` menu or `$coordinate` from the `$` menu in the composer. It adds a line that links the playbook. Describe the issues or changes after it, then send.
 
+Pull request threads on Antigravity CLI run on an instance whose **Auto mode escalations** is **Deny and continue**, so a declined command goes to the coordinator instead of waiting for you. Add a second Antigravity CLI instance with that setting to use this. When an agent starts a worktree thread on an instance set to **Ask me** and a **Deny and continue** instance offers the same model, T3 Code starts the thread on the **Deny and continue** instance and tells the agent which one it used. Question threads and the screenshot generator start without a worktree, so they stay on the instance the coordinator picks.
+
 Coordinate needs **Settings → Labs → Worktree workflow tools** turned on (it does not need the separate Workflows switch). Its settings sit under that switch, right after Screenshots:
 
 - **Offer `/coordinate`** adds it to the composer menus. It is on by default.

@@ -20,6 +20,8 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 
+import { instanceAutoModeEscalations } from "./coordinatedAntigravity.ts";
+
 /** What routing reads on this server: providers, the caller, and usage while agents may see it. */
 export interface AgentRoutingContext {
   readonly settings: ServerSettings;
@@ -67,28 +69,37 @@ function routeAgentRole(
   const route = resolveAgentRoute({
     role,
     policy,
-    providers: context.providers.map((provider) => ({
-      providerInstanceId: provider.instanceId,
-      driverKind: provider.driver,
-      ...(provider.displayName === undefined ? {} : { displayName: provider.displayName }),
-      eligible:
-        (parent === undefined ||
-          resolveProjectProviderInstanceEnabled(settings, parent.projectId, provider.instanceId)) &&
-        context.constraintsOf(provider).length === 0,
-      models: provider.models.map((model) => ({
-        id: model.slug,
-        options: routingModelOptions(model.capabilities?.optionDescriptors),
-      })),
-      usage:
-        context.usageOf?.(provider) ??
-        (isCoordinatedAntigravityInstance({
-          driverKind: provider.driver,
-          providerInstanceId: provider.instanceId,
-          displayName: provider.displayName,
-        })
-          ? defaultAntigravityUsage
-          : undefined),
-    })),
+    providers: context.providers.map((provider) => {
+      const autoModeEscalations = instanceAutoModeEscalations(settings, provider);
+      return {
+        providerInstanceId: provider.instanceId,
+        driverKind: provider.driver,
+        ...(provider.displayName === undefined ? {} : { displayName: provider.displayName }),
+        ...(autoModeEscalations === undefined ? {} : { autoModeEscalations }),
+        eligible:
+          (parent === undefined ||
+            resolveProjectProviderInstanceEnabled(
+              settings,
+              parent.projectId,
+              provider.instanceId,
+            )) &&
+          context.constraintsOf(provider).length === 0,
+        models: provider.models.map((model) => ({
+          id: model.slug,
+          options: routingModelOptions(model.capabilities?.optionDescriptors),
+        })),
+        usage:
+          context.usageOf?.(provider) ??
+          (isCoordinatedAntigravityInstance({
+            driverKind: provider.driver,
+            providerInstanceId: provider.instanceId,
+            displayName: provider.displayName,
+            autoModeEscalations,
+          })
+            ? defaultAntigravityUsage
+            : undefined),
+      };
+    }),
     caller:
       caller === undefined
         ? null

@@ -219,11 +219,11 @@ Query \`orchestrator_capabilities\` with \`routingRole\` so T3 Code's agent rout
   \`<container>/worktrees/shots-runner\` nor \`<container>/.t3-shots/\` exists yet).
 - Question threads: \`question\` (sticky to your provider when eligible, else highest headroom).
 
-**Coordinated \`antigravityCli\` instance.** For a PR thread routed to \`driverKind: "antigravityCli"\`,
-prefer the first enabled instance (empty \`constraints\`) whose \`providerInstanceId\` or \`displayName\`
-contains \`deny\` (case-insensitive), falling back to the chosen/default instance. It runs with "Deny
-and continue" so declined commands come to you as \`need:\` requests. Keep question threads and the
-screenshot helper on the default instance. Store the chosen \`providerInstanceId\` in the ledger and
+**Coordinated \`antigravityCli\` instance.** PR threads on \`driverKind: "antigravityCli"\` run on an
+enabled instance whose Auto mode escalations setting is "Deny and continue", so declined commands
+come to you as \`need:\` requests. Routing picks it, and \`t3_thread_launch\` moves a worktree
+launch from an "Ask me" instance to it and says so in the result's \`note\`. Keep question threads
+and the screenshot helper on the default instance. Store the chosen \`providerInstanceId\` in the ledger and
 \`record_pr_outcome\`, and read \`usage\` from it when reported, else from the default instance.
 
 **Fallback quota selection** (when \`routing\` is absent or comparing pools directly): read active
@@ -373,7 +373,8 @@ question thread. Stop and settle moot questions when superseded or when the PR i
 
 On \`P3 need: <command> in <dir>, because <reason>\`, run safe commands verbatim in the absolute
 \`<dir>\`. Wrap heavy commands (full tests, typecheck, lint, build, install; never \`git push\`) in
-\`t3_heavy_run\` or \`t3 run --queue heavy -- <command>\` in the background, and end your turn until it
+\`t3_heavy_run\` (or \`t3 run --queue heavy -- <command>\` when the tool is missing or refused) in
+the background, and end your turn until it
 exits. Reply \`Done:\` with exit status first and trimmed relevant output.
 
 Safe: \`<dir>\` is inside the row's ledger worktree; reads/tests/checks/builds without printing
