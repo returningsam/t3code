@@ -48,7 +48,7 @@ export function ScreenshotsSettings() {
     <SettingsSection
       id={section.id}
       title={section.title}
-      description={gt`Screenshots captures before and after views on an isolated runner worktree, diffs them, and attaches the approved table to a pull request. Start it with ${{ slashCommand }} or ${{ skillCommand }} in the composer.`}
+      description={gt`Screenshots captures before and after views on an isolated runner worktree, diffs them, and adds the table to the pull request. Start it with ${{ slashCommand }} or ${{ skillCommand }} in the composer.`}
     >
       <SettingsRow
         serverScoped

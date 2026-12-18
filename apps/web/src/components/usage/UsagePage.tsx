@@ -114,6 +114,7 @@ import {
   rankProvidersByMetric,
 } from "./usageProviders";
 import {
+  DEFAULT_USAGE_WINDOW_DAYS,
   readUsagePagePreferences,
   saveUsagePagePreferences,
   type UsagePagePreferences,
@@ -125,6 +126,11 @@ function isUsageMetric(value: string | null | undefined): value is UsageMetric {
 
 function isUsageWindowDays(value: number): value is UsagePagePreferences["windowDays"] {
   return WINDOW_OPTIONS.some((option) => option.days === value);
+}
+
+function makeUsageWindow(days: number) {
+  const resolvedDays = days === 0 ? DEFAULT_USAGE_WINDOW_DAYS : days;
+  return makeWindow(resolvedDays, undefined, resolvedDays === 1 ? "hour" : "day");
 }
 
 const providerLabel = (provider: UsageProviderKind) => PROVIDER_PRESENTATION[provider].label;
@@ -203,11 +209,7 @@ export function UsagePage() {
   };
   const [windowSelection, setWindowSelection] = useState(() => ({
     days: preferences.windowDays,
-    window: makeWindow(
-      preferences.windowDays,
-      undefined,
-      preferences.windowDays === 1 ? "hour" : "day",
-    ),
+    window: makeUsageWindow(preferences.windowDays),
   }));
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
@@ -221,7 +223,11 @@ export function UsagePage() {
   const [priceDialog, setPriceDialog] = useState<{ readonly model?: string } | null>(null);
   const hiddenProviders = new Set(preferences.hiddenProviders);
   const { days: windowDays, window } = windowSelection;
-  const isPast24Hours = windowDays === 1;
+  const windowOptions = showingOutcomes
+    ? WINDOW_OPTIONS
+    : WINDOW_OPTIONS.filter((option) => option.days !== 0);
+  const activeWindowDays =
+    windowDays === 0 && !showingOutcomes ? DEFAULT_USAGE_WINDOW_DAYS : windowDays;
   const {
     merged: answeredUsage,
     environments,
@@ -263,10 +269,11 @@ export function UsagePage() {
   };
   const selectWindow = (days: number) => {
     if (!isUsageWindowDays(days)) return;
+    if (days === 0 && !showingOutcomes) return;
     updatePreferences({ windowDays: days });
     setWindowSelection({
       days,
-      window: makeWindow(days, undefined, days === 1 ? "hour" : "day"),
+      window: makeUsageWindow(days),
     });
   };
   const selectMetric = (nextMetric: UsageMetric) => {
@@ -314,7 +321,7 @@ export function UsagePage() {
       return;
     }
     const metricOption = metricOptions.find((option) => option.command === command);
-    const periodOption = WINDOW_OPTIONS.find((option) => option.command === command);
+    const periodOption = windowOptions.find((option) => option.command === command);
     if (!metricOption && !periodOption) return;
 
     event.preventDefault();
@@ -345,7 +352,7 @@ export function UsagePage() {
       });
       return;
     }
-    const nextWindow = makeWindow(windowDays, undefined, isPast24Hours ? "hour" : "day");
+    const nextWindow = makeUsageWindow(activeWindowDays);
     if (
       nextWindow.sinceDay !== window.sinceDay ||
       nextWindow.untilDay !== window.untilDay ||
@@ -393,10 +400,12 @@ export function UsagePage() {
     );
 
   const windowLabel =
-    shownHourly && shownWindow.sinceTime !== undefined && shownWindow.untilTime !== undefined
-      ? gt`${{ start: formatDateTimeShort(shownWindow.sinceTime, shownWindow.timeZone, hour12, locale) }} to ${{ end: formatDateTimeShort(shownWindow.untilTime, shownWindow.timeZone, hour12, locale) }}`
-      : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
-  const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
+    activeWindowDays === 0
+      ? gt`All time`
+      : shownHourly && shownWindow.sinceTime !== undefined && shownWindow.untilTime !== undefined
+        ? gt`${{ start: formatDateTimeShort(shownWindow.sinceTime, shownWindow.timeZone, hour12, locale) }} to ${{ end: formatDateTimeShort(shownWindow.untilTime, shownWindow.timeZone, hour12, locale) }}`
+        : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
+  const windowOptionLabel = windowOptions.find((option) => option.days === activeWindowDays)?.label;
   const metricOptionLabel = metricOptions.find((option) => option.value === metric)?.label;
   const topbarContent = (
     <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2 @4xl/usage-header:flex">
@@ -441,13 +450,13 @@ export function UsagePage() {
           <ToggleGroup
             aria-label={gt`Usage period`}
             variant="segmented"
-            value={[String(windowDays)]}
+            value={[String(activeWindowDays)]}
             onValueChange={(next) => {
               const value = next[0];
               if (value) selectWindow(Number(value));
             }}
           >
-            {WINDOW_OPTIONS.map((option) => (
+            {windowOptions.map((option) => (
               <Toggle key={option.days} value={String(option.days)} title={shortcutTitle(option)}>
                 {m(option.label)}
               </Toggle>
@@ -482,7 +491,12 @@ export function UsagePage() {
       </div>
       <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
         {showingLimits ? null : (
-          <Select value={String(windowDays)} onValueChange={(value) => selectWindow(Number(value))}>
+          <Select
+            value={String(activeWindowDays)}
+            onValueChange={(value) => {
+              if (value !== null && value !== "") selectWindow(Number(value));
+            }}
+          >
             <SelectTrigger
               aria-label={gt`Usage period`}
               size="compact"
@@ -492,7 +506,7 @@ export function UsagePage() {
               <SelectValue>{windowOptionLabel && m(windowOptionLabel)}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
-              {WINDOW_OPTIONS.map((option) => (
+              {windowOptions.map((option) => (
                 <SelectItem
                   key={option.days}
                   value={String(option.days)}
@@ -569,7 +583,7 @@ export function UsagePage() {
                 now={limitsNow}
               />
             ) : showingOutcomes ? (
-              <UsagePrOutcomes environments={selectedEnvironments} days={windowDays} />
+              <UsagePrOutcomes environments={selectedEnvironments} days={activeWindowDays} />
             ) : shown === null ? (
               <UsageSkeleton />
             ) : !canReadDiagnostics ? (

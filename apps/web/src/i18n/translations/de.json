@@ -17839,6 +17839,7 @@
   "186789c94ac9930b": "Nutzung: Zeitraum: 7 Tage",
   "c84b603e23d52495": "Nutzung: Zeitraum: 30 Tage",
   "503511783615a85c": "Nutzung: Zeitraum: 90 Tage",
+  "16d641702b7cfe51": "Nutzung: Zeitraum: Gesamtzeit",
   "b9dfc7a0e0eda610": "Geschlossenen Tab wieder öffnen",
   "e18fd44f484b3828": "Vorschau: URL fokussieren",
   "12d674360d35e41c": "Vorschau: Auf Seite suchen",
@@ -19510,8 +19511,8 @@
   "c252355a8f2e8f2d": "Ausführen alle",
   "a64cd4ce499fb678": "Aktiviert",
   "a8fad08ceff4e04f": "Deaktivierte Aufgaben bleiben gespeichert, werden aber nicht ausgeführt.",
-  "529029ee94616f19": [
-    "Screenshots nimmt Vorher- und Nachher-Ansichten in einem isolierten Runner-Worktree auf, vergleicht sie und hängt die bestätigte Tabelle an einen Pull Request an. Starte es im Eingabefeld mit ",
+  "ffa26f52305cf4ae": [
+    "Screenshots nimmt Vorher- und Nachher-Ansichten in einem isolierten Runner-Worktree auf, vergleicht sie und fügt die Tabelle dem Pull Request hinzu. Starte es im Eingabefeld mit ",
     ["slashCommand"],
     " oder ",
     ["skillCommand"],
@@ -22731,6 +22732,7 @@
     }
   ],
   "982fab1ffc4881b4": [["label"], " (", ["shortcut"], ")"],
+  "3ab4f889a53e08cf": "Gesamtzeit",
   "8b0f4fd2fc72dc41": [["start"], " bis ", ["end"]],
   "40093c0b46900f0d": "Navigationspfad der Nutzung",
   "5adbe01453656c71": "Nutzungszeitraum",

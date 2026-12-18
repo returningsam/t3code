@@ -7,10 +7,12 @@ import * as Schema from "effect/Schema";
 import { Argument, Command, Flag } from "effect/cli";
 
 import { attachScreenshotsToPr, type GhRunner } from "../screenshots/attach.ts";
+import { readScreensFile } from "../screenshots/config.ts";
 import { runPixelDiff } from "../screenshots/pixelDiff.ts";
 import {
   runScreenshotsCapture,
   runScreenshotsDown,
+  runScreenshotsSetup,
   type ScreenshotsRunnerCaptureOptions,
 } from "../screenshots/runner.ts";
 import { baseDirFlag } from "./config.ts";
@@ -56,6 +58,8 @@ export interface ScreenshotsCaptureCliOptions {
   readonly sha: string;
   readonly out: string;
   readonly screens?: ReadonlyArray<string> | undefined;
+  readonly screensFile?: string | undefined;
+  readonly flags?: Readonly<Record<string, string>> | undefined;
   readonly baseDir?: string | undefined;
   readonly cwd?: string | undefined;
   readonly env?: NodeJS.ProcessEnv | undefined;
@@ -71,11 +75,19 @@ export const executeScreenshotsCapture = Effect.fn("cli.screenshots.capture")(fu
     Option.fromNullishOr(options.baseDir),
   );
   const cwd = options.cwd ?? (yield* HostProcess.WorkingDirectory);
+  const screensFile = options.screensFile;
+  const extraScreens =
+    screensFile === undefined
+      ? undefined
+      : yield* Effect.try({ try: () => readScreensFile(screensFile), catch: toCliError });
   const lines: Array<string> = [];
   const result = yield* runScreenshotsCapture({
     sha: options.sha,
     outDir: options.out,
     screens: options.screens,
+    extraScreens,
+    screensFile,
+    flags: options.flags,
     stateDir: paths.stateDir,
     baseDir,
     cwd,
@@ -84,11 +96,12 @@ export const executeScreenshotsCapture = Effect.fn("cli.screenshots.capture")(fu
     holderPath: options.holderPath,
     capturePassOverride: options.capturePassOverride,
     onLine: (line) => lines.push(line),
-  }).pipe(Effect.mapError(toCliError));
+  }).pipe(
+    Effect.mapError(toCliError),
+    // Warnings matter most when the capture fails, so print them either way.
+    Effect.ensuring(Effect.suspend(() => Effect.forEach(lines, Console.log, { discard: true }))),
+  );
 
-  for (const line of lines) {
-    yield* Console.log(line);
-  }
   yield* Console.log(`shot at ${result.sha.slice(0, 7)}`);
   return result;
 });
@@ -178,7 +191,33 @@ export const executeScreenshotsDown = Effect.fn("cli.screenshots.down")(function
     cwd,
     env: options.env,
   }).pipe(Effect.mapError(toCliError));
-  yield* Console.log(result.stopped ? `down (stopped pid ${result.pid})` : "down");
+  yield* Console.log(result.stopped ? `down (stopped pid ${result.pids.join(", ")})` : "down");
+  return result;
+});
+
+export interface ScreenshotsSetupCliOptions {
+  readonly configFile?: string | undefined;
+  readonly baseDir?: string | undefined;
+  readonly cwd?: string | undefined;
+  readonly env?: NodeJS.ProcessEnv | undefined;
+}
+
+export const executeScreenshotsSetup = Effect.fn("cli.screenshots.setup")(function* (
+  options: ScreenshotsSetupCliOptions,
+) {
+  const { paths } = yield* requireWorktreeWorkflowEnabledOffline(
+    Option.fromNullishOr(options.baseDir),
+  );
+  const cwd = options.cwd ?? (yield* HostProcess.WorkingDirectory);
+  const result = yield* runScreenshotsSetup({
+    stateDir: paths.stateDir,
+    cwd,
+    env: options.env,
+    configFile: options.configFile,
+  }).pipe(Effect.mapError(toCliError));
+  for (const line of result.lines) {
+    yield* Console.log(line);
+  }
   return result;
 });
 
@@ -190,6 +229,21 @@ export function parseScreensFlag(raw: string): ReadonlyArray<string> {
     });
   }
   return parts;
+}
+
+export function parseCaptureFlags(raw: ReadonlyArray<string>): Readonly<Record<string, string>> {
+  const flags: Record<string, string> = {};
+  for (const entry of raw) {
+    const separator = entry.indexOf("=");
+    const key = separator === -1 ? "" : entry.slice(0, separator).trim();
+    if (key.length === 0) {
+      throw new ScreenshotsCliError({
+        detail: `t3 screenshots capture: invalid --flag value "${entry}" (use name=value).`,
+      });
+    }
+    flags[key] = entry.slice(separator + 1);
+  }
+  return flags;
 }
 
 export function parseFuzzFlag(raw: string): number {
@@ -220,9 +274,21 @@ const captureCommand = Command.make("capture", {
     Flag.withDescription("Comma-separated subset of configured screen names to capture."),
     Flag.optional,
   ),
+  screensFile: Flag.String("screens-file").pipe(
+    Flag.withDescription(
+      "JSON file listing screens for this pass. They replace configured screens of the same name.",
+    ),
+    Flag.optional,
+  ),
+  flag: Flag.String("flag").pipe(
+    Flag.withDescription(
+      "name=value query parameter added to every page in the pass, such as a colorway (repeatable).",
+    ),
+    Flag.atLeast(0),
+  ),
 }).pipe(
   Command.withDescription("Capture one screenshot pass on the runner worktree."),
-  Command.withHandler(({ baseDir, sha, out, screens }) =>
+  Command.withHandler(({ baseDir, sha, out, screens, screensFile, flag }) =>
     reportScreenshotsErrors(
       Effect.gen(function* () {
         const rawScreens = Option.getOrUndefined(screens);
@@ -233,10 +299,16 @@ const captureCommand = Command.make("capture", {
                 try: () => parseScreensFlag(rawScreens),
                 catch: toCliError,
               });
+        const flags = yield* Effect.try({
+          try: () => parseCaptureFlags(flag),
+          catch: toCliError,
+        });
         yield* executeScreenshotsCapture({
           sha,
           out,
           screens: parsedScreens,
+          screensFile: Option.getOrUndefined(screensFile),
+          flags,
           baseDir: Option.getOrUndefined(baseDir),
         });
       }),
@@ -322,7 +394,7 @@ const attachCommand = Command.make("attach", {
 const downCommand = Command.make("down", {
   baseDir: baseDirFlag,
 }).pipe(
-  Command.withDescription("Stop the screenshot runner's dev server."),
+  Command.withDescription("Stop the screenshot runner's dev servers."),
   Command.withHandler(({ baseDir }) =>
     reportScreenshotsErrors(
       executeScreenshotsDown({
@@ -332,7 +404,29 @@ const downCommand = Command.make("down", {
   ),
 );
 
+const setupCommand = Command.make("setup", {
+  baseDir: baseDirFlag,
+  config: Argument.String("config").pipe(
+    Argument.withDescription(
+      'JSON file with the "screenshots" block to write into <container>/t3.json.',
+    ),
+    Argument.optional,
+  ),
+}).pipe(
+  Command.withDescription(
+    "Move legacy wt screenshot caches into <container>/.t3-shots and show or write the screenshots config.",
+  ),
+  Command.withHandler(({ baseDir, config }) =>
+    reportScreenshotsErrors(
+      executeScreenshotsSetup({
+        configFile: Option.getOrUndefined(config),
+        baseDir: Option.getOrUndefined(baseDir),
+      }).pipe(Effect.asVoid),
+    ),
+  ),
+);
+
 export const screenshotsCommand = Command.make("screenshots").pipe(
   Command.withDescription("Capture, diff, and attach pull request screenshots."),
-  Command.withSubcommands([captureCommand, diffCommand, attachCommand, downCommand]),
+  Command.withSubcommands([setupCommand, captureCommand, diffCommand, attachCommand, downCommand]),
 );

@@ -85,7 +85,7 @@ describe("attachScreenshotsToPr", () => {
       NodeFS.writeFileSync(NodePath.join(dir, name), "fake-png");
       rows.push(`| Screen ${i} | ![420](./${name}) |`);
     }
-    NodeFS.writeFileSync(NodePath.join(dir, "body.md"), `${rows.join("\n")}\n`);
+    NodeFS.writeFileSync(NodePath.join(dir, "body.md"), `Original PR body\n\n${rows.join("\n")}\n`);
 
     let currentPrBody = "Original PR body\n";
     const batchSizes: Array<number> = [];
@@ -138,7 +138,12 @@ describe("attachScreenshotsToPr", () => {
     NodeFS.writeFileSync(NodePath.join(dir, "02-bad.png"), "png");
     NodeFS.writeFileSync(
       NodePath.join(dir, "body.md"),
-      ["Intro", "| Good | ![420](./01-good.png) |", "| Bad | ![420](./02-bad.png) |"].join("\n"),
+      [
+        "Before",
+        "### Screenshots",
+        "| Good | ![420](./01-good.png) |",
+        "| Bad | ![420](./02-bad.png) |",
+      ].join("\n"),
     );
 
     let currentPrBody = "Before\n";
@@ -186,7 +191,10 @@ describe("attachScreenshotsToPr", () => {
   it("restores body.before.md on fatal failure", () => {
     const dir = makeTempDir("t3-shots-attach-restore-");
     NodeFS.writeFileSync(NodePath.join(dir, "01-fail.png"), "png");
-    NodeFS.writeFileSync(NodePath.join(dir, "body.md"), "| Fail | ![420](./01-fail.png) |\n");
+    NodeFS.writeFileSync(
+      NodePath.join(dir, "body.md"),
+      "Original PR body to preserve\n\n### Screenshots\n\n| Fail | ![420](./01-fail.png) |\n",
+    );
 
     let currentPrBody = "Original PR body to preserve\n";
     let restoredFromBackup = false;
@@ -223,11 +231,12 @@ describe("attachScreenshotsToPr", () => {
       NodePath.join(dir, "body.md"),
       [
         "See [cli docs](./docs/cli.md) and [parent](../README.md).",
+        "### Screenshots",
         "| Home | ![420](./01-home.png) |",
       ].join("\n"),
     );
 
-    let currentPrBody = "Original body\n";
+    let currentPrBody = "See [cli docs](./docs/cli.md) and [parent](../README.md).\n";
     const okGh: GhRunner = (args) => {
       if (args[0] === "--version") return { code: 0, stdout: "gh version 2.106.0\n", stderr: "" };
       if (args[0] === "pr" && args[1] === "view") {
@@ -269,7 +278,10 @@ describe("attachScreenshotsToPr", () => {
     // Unexpected thrown error after backup must restore body.before.md.
     const throwDir = makeTempDir("t3-shots-attach-throw-");
     NodeFS.writeFileSync(NodePath.join(throwDir, "01-home.png"), "png");
-    NodeFS.writeFileSync(NodePath.join(throwDir, "body.md"), "| Home | ![420](./01-home.png) |\n");
+    NodeFS.writeFileSync(
+      NodePath.join(throwDir, "body.md"),
+      "Original body before crash\n### Screenshots\n| Home | ![420](./01-home.png) |\n",
+    );
     let restored = false;
     let editCalls = 0;
     const throwingGh: GhRunner = (args) => {
@@ -292,5 +304,28 @@ describe("attachScreenshotsToPr", () => {
       /unexpected error \(disk exploded\); the PR body is back as it was/,
     );
     expect(restored).toBe(true);
+  });
+
+  it("refuses to overwrite PR body edits made after body.md was written", () => {
+    const dir = makeTempDir("t3-shots-attach-stale-");
+    NodeFS.writeFileSync(NodePath.join(dir, "01-home.png"), "png");
+    NodeFS.writeFileSync(
+      NodePath.join(dir, "body.md"),
+      "Fixes the header.\n\n### Screenshots\n\n| Home | ![420](./01-home.png) |\n\nCloses #1\n",
+    );
+    const calls: Array<ReadonlyArray<string>> = [];
+    const gh: GhRunner = (args) => {
+      calls.push(args);
+      if (args[0] === "--version") return { code: 0, stdout: "gh version 2.106.0\n", stderr: "" };
+      return {
+        code: 0,
+        stdout: "Fixes the header and the footer.\n\n### Screenshots\n\nold table\n\nCloses #1\n",
+        stderr: "",
+      };
+    };
+    expect(() => attachScreenshotsToPr({ prUrl: PR_URL, dir, gh })).toThrow(
+      /changed outside its ### Screenshots section/,
+    );
+    expect(calls.some((args) => args[1] === "edit")).toBe(false);
   });
 });

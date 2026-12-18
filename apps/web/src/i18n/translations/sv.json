@@ -17652,6 +17652,7 @@
   "186789c94ac9930b": "Användning: period: 7 dagar",
   "c84b603e23d52495": "Användning: period: 30 dagar",
   "503511783615a85c": "Användning: period: 90 dagar",
+  "16d641702b7cfe51": "Användning: period: Hela perioden",
   "b9dfc7a0e0eda610": "Öppna stängd flik igen",
   "e18fd44f484b3828": "Förhandsvisning: fokusera URL",
   "12d674360d35e41c": "Förhandsvisning: sök på sidan",
@@ -19322,8 +19323,8 @@
   "c252355a8f2e8f2d": "Kör var",
   "a64cd4ce499fb678": "Aktiverad",
   "a8fad08ceff4e04f": "Inaktiverade uppgifter sparas men körs inte.",
-  "529029ee94616f19": [
-    "Screenshots tar före- och eftervyer i en isolerad runner-worktree, jämför dem och bifogar den godkända tabellen till en pull request. Starta den med ",
+  "ffa26f52305cf4ae": [
+    "Screenshots tar före- och eftervyer i en isolerad runner-worktree, jämför dem och lägger till tabellen i pull requesten. Starta den med ",
     ["slashCommand"],
     " eller ",
     ["skillCommand"],
@@ -22507,6 +22508,7 @@
     }
   ],
   "982fab1ffc4881b4": [["label"], " (", ["shortcut"], ")"],
+  "3ab4f889a53e08cf": "Hela perioden",
   "8b0f4fd2fc72dc41": [["start"], " till ", ["end"]],
   "40093c0b46900f0d": "Sökväg i användning",
   "5adbe01453656c71": "Användningsperiod",

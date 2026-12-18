@@ -17783,6 +17783,7 @@
   "186789c94ac9930b": "Uso: período: 7 dias",
   "c84b603e23d52495": "Uso: período: 30 dias",
   "503511783615a85c": "Uso: período: 90 dias",
+  "16d641702b7cfe51": "Uso: período: Todo o período",
   "b9dfc7a0e0eda610": "Reabrir aba fechada",
   "e18fd44f484b3828": "Pré-visualização: focar URL",
   "12d674360d35e41c": "Pré-visualização: localizar na página",
@@ -19461,8 +19462,8 @@
   "c252355a8f2e8f2d": "Executar a cada",
   "a64cd4ce499fb678": "Ativado",
   "a8fad08ceff4e04f": "Tarefas desativadas continuam salvas, mas não são executadas.",
-  "529029ee94616f19": [
-    "Screenshots captura visualizações de antes e depois em um worktree executor isolado, compara as imagens e anexa a tabela aprovada ao pull request. Inicie com ",
+  "ffa26f52305cf4ae": [
+    "Screenshots captura visualizações de antes e depois em um worktree executor isolado, compara as imagens e adiciona a tabela ao pull request. Inicie com ",
     ["slashCommand"],
     " ou ",
     ["skillCommand"],
@@ -22659,6 +22660,7 @@
     }
   ],
   "982fab1ffc4881b4": [["label"], " (", ["shortcut"], ")"],
+  "3ab4f889a53e08cf": "Todo o período",
   "8b0f4fd2fc72dc41": [["start"], " a ", ["end"]],
   "40093c0b46900f0d": "Trilha de navegação do uso",
   "5adbe01453656c71": "Período de uso",

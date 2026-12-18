@@ -19183,6 +19183,7 @@
   "186789c94ac9930b": "Użycie: Okres: 7 dni",
   "c84b603e23d52495": "Użycie: Okres: 30 dni",
   "503511783615a85c": "Użycie: Okres: 90 dni",
+  "16d641702b7cfe51": "Użycie: Okres: Cały okres",
   "b9dfc7a0e0eda610": "Ponownie otwórz zamkniętą kartę",
   "e18fd44f484b3828": "Podgląd: Przejdź do adresu URL",
   "12d674360d35e41c": "Podgląd: Znajdź na stronie",
@@ -20890,8 +20891,8 @@
   "c252355a8f2e8f2d": "Uruchamiaj co",
   "a64cd4ce499fb678": "Włączone",
   "a8fad08ceff4e04f": "Wyłączone zadania pozostają zapisane, ale się nie uruchamiają.",
-  "529029ee94616f19": [
-    "Screenshots wykonuje widoki przed i po w odizolowanym worktree roboczym, porównuje je i dołącza zatwierdzoną tabelę do pull requesta. Uruchom go w edytorze poleceniem ",
+  "ffa26f52305cf4ae": [
+    "Screenshots wykonuje widoki przed i po w odizolowanym worktree roboczym, porównuje je i dodaje tabelę do pull requesta. Uruchom go w edytorze poleceniem ",
     ["slashCommand"],
     " lub ",
     ["skillCommand"],
@@ -24281,6 +24282,7 @@
     }
   ],
   "982fab1ffc4881b4": [["label"], " (", ["shortcut"], ")"],
+  "3ab4f889a53e08cf": "Cały okres",
   "8b0f4fd2fc72dc41": [["start"], " do ", ["end"]],
   "40093c0b46900f0d": "Okruszek użycia",
   "5adbe01453656c71": "Okres użycia",
