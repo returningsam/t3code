@@ -108,6 +108,7 @@ import {
   isPathSuggestionCurrent,
   extendReplacementRangeForTrailingSpace,
   replaceTextRange,
+  typedPlaybookPick,
 } from "../../composer-logic";
 import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
 import { deriveComposerSendState, getAntigravitySendBlockReason } from "../ChatView.logic";
@@ -475,6 +476,8 @@ export interface ChatComposerProps {
   onUsageLimitsCommand?: (() => void) | undefined;
   sideChatAvailable?: boolean;
   sideChatDisabledReason?: string | null;
+  /** The draft's machine is still chosen automatically, so it may send from another one. */
+  automaticEnvironment: boolean;
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   onFreshSession?: (() => void) | undefined;
   environmentUnavailable: {
@@ -2270,6 +2273,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const insertPlaybook = async (
     playbook: PlaybookId,
     trigger: { readonly rangeStart: number; readonly text: string },
+    typed: ReturnType<typeof typedPlaybookPick>,
   ) => {
     const targetKey = attachmentTargetKeyRef.current;
     if (playbookRequestTargetsRef.current.has(targetKey)) return;
@@ -2281,9 +2285,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       rangeStart: trigger.rangeStart,
       triggerText: trigger.text,
     };
-    const prepared = await preparePlaybook({ environmentId, input: { playbook } }).finally(() =>
-      playbookRequestTargetsRef.current.delete(targetKey),
-    );
+    const prepared = await preparePlaybook({
+      environmentId,
+      input: typed === null ? { playbook } : { playbook, typed },
+    }).finally(() => playbookRequestTargetsRef.current.delete(targetKey));
     if (prepared._tag === "Success") {
       applyPreparedPlaybookLatest(request, prepared.value.prompt);
       return;
@@ -2385,10 +2390,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return;
     }
     if (item.type === "playbook") {
-      void insertPlaybook(item.playbook, {
-        rangeStart: trigger.rangeStart,
-        text: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
-      });
+      void insertPlaybook(
+        item.playbook,
+        {
+          rangeStart: trigger.rangeStart,
+          text: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+        },
+        typedPlaybookPick({
+          prompt: snapshot.value,
+          trigger,
+          instanceId: selectedProviderEntry?.instanceId,
+          cwd: gitCwd,
+          plainSend:
+            multipleModelSelections === null &&
+            !props.automaticEnvironment &&
+            activePendingProgress === null &&
+            !isEditingQueuedMessage,
+        }),
+      );
       return;
     }
     if (item.type === "skill") {

@@ -2,7 +2,9 @@ import type { ClientSettings } from "@t3tools/contracts/settings";
 import type {
   AssistantCitation,
   EnvironmentId,
+  ProviderInstanceId,
   ResolvedKeybindingsConfig,
+  ServerPreparePlaybookInput,
 } from "@t3tools/contracts";
 import type { ComposerPathSearchTarget } from "@t3tools/client-runtime/state/threads";
 import {
@@ -316,6 +318,34 @@ export function detectComposerTrigger(text: string, cursorInput: number): Compos
     rangeStart: tokenStart,
     rangeEnd: cursor,
   };
+}
+
+/**
+ * How a playbook picked at `trigger` reads as a typed command, for the server to decide who
+ * runs it. Null keeps the linked file: the server only reads a command that opens a plain new
+ * message, and it can only answer for one provider on the machine that will run it.
+ */
+export function typedPlaybookPick(input: {
+  readonly prompt: string;
+  readonly trigger: Pick<ComposerTrigger, "kind" | "rangeStart">;
+  readonly instanceId: ProviderInstanceId | undefined;
+  readonly cwd: string | null;
+  /**
+   * False for an answer to a question, a queued-message edit, a draft sent to several models,
+   * and a draft whose machine is still chosen automatically.
+   */
+  readonly plainSend: boolean;
+}): NonNullable<ServerPreparePlaybookInput["typed"]> | null {
+  const { trigger, instanceId } = input;
+  if (
+    instanceId === undefined ||
+    !input.plainSend ||
+    (trigger.kind !== "slash-command" && trigger.kind !== "skill") ||
+    input.prompt.slice(0, trigger.rangeStart).trim() !== ""
+  ) {
+    return null;
+  }
+  return { sigil: trigger.kind === "skill" ? "$" : "/", instanceId, cwd: input.cwd };
 }
 
 export function pastedPathQueryLength(

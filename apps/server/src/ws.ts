@@ -309,7 +309,6 @@ import * as PrOutcomes from "./prOutcomes/PrOutcomes.ts";
 import * as HeavyQueueService from "./heavyQueue/HeavyQueueService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
-import * as PlaybookService from "./playbooks/PlaybookService.ts";
 import * as PlaybookSkills from "./playbooks/PlaybookSkills.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
@@ -2253,7 +2252,6 @@ export const layerWsRpc = (
       const sessions = yield* SessionStore.SessionStore;
       const processDiagnostics = yield* ProcessDiagnostics.ProcessDiagnostics;
       const triage = yield* TriageService.TriageService;
-      const playbooks = yield* PlaybookService.PlaybookService;
       const playbookSkills = yield* PlaybookSkills.PlaybookSkills;
       const hostResources = yield* HostResources.HostResources;
       const processResourceMonitor = yield* ProcessResourceMonitor.ProcessResourceMonitor;
@@ -3796,7 +3794,7 @@ export const layerWsRpc = (
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
         [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
         [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
-        [WS_METHODS.serverPreparePlaybook]: (input) => playbooks.prepare(input),
+        [WS_METHODS.serverPreparePlaybook]: (input) => threadManagement.preparePlaybook(input),
         [WS_METHODS.serverGetPlaybookSkills]: (_input) => playbookSkills.status,
         [WS_METHODS.serverInstallPlaybookSkills]: (_input) => playbookSkills.install,
         [WS_METHODS.serverUninstallPlaybookSkills]: (_input) => playbookSkills.uninstall,

@@ -1,4 +1,10 @@
-import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  MessageId,
+  ProviderInstanceId,
+  ThreadId,
+  type AssistantCitation,
+} from "@t3tools/contracts";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,
@@ -14,6 +20,7 @@ import {
   composerStateAtPromptEnd,
   detectComposerTrigger,
   expandCollapsedComposerCursor,
+  typedPlaybookPick,
 } from "./composer-logic";
 import { carryDisplacedCustomAnswerIntoPrompt } from "./pendingUserInput";
 import { formatTerminalContextReference } from "./lib/terminalContext";
@@ -284,6 +291,33 @@ describe("detectComposerTrigger", () => {
       rangeStart: "Please inspect ".length,
       rangeEnd: cursorAfterAt,
     });
+  });
+});
+
+describe("typedPlaybookPick", () => {
+  const instanceId = ProviderInstanceId.make("claudeAgent");
+  const pick = (prompt: string, overrides?: Partial<Parameters<typeof typedPlaybookPick>[0]>) => {
+    const trigger = detectComposerTrigger(prompt, prompt.length);
+    if (trigger === null) throw new Error(`No trigger in ${prompt}`);
+    return typedPlaybookPick({
+      prompt,
+      trigger,
+      instanceId,
+      cwd: "/repo",
+      plainSend: true,
+      ...overrides,
+    });
+  };
+
+  it("asks the server about a pick that opens the message, with the sigil it was picked with", () => {
+    expect(pick("/imp")).toEqual({ sigil: "/", instanceId, cwd: "/repo" });
+    expect(pick("\n $imp")).toEqual({ sigil: "$", instanceId, cwd: "/repo" });
+  });
+
+  it("keeps the linked file where a typed command would not be read", () => {
+    expect(pick("Fix the build, then /imp")).toBeNull();
+    expect(pick("/imp", { plainSend: false })).toBeNull();
+    expect(pick("/imp", { instanceId: undefined })).toBeNull();
   });
 });
 
