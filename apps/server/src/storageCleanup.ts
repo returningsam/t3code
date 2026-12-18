@@ -1861,10 +1861,11 @@ const make = Effect.gen(function* () {
       readonly publishedBranch: string | null;
       readonly tip: string;
       readonly integrated: boolean;
+      // Thread worktrees count as merged only through a pull request, not by reaching the default branch.
+      readonly requirePullRequest: boolean;
     }) {
-      if (!(yield* branchHasOwnCommits(mergeCheckGit, input.cwd, input.branch)))
-        return { _tag: "none" } as const;
-      if (input.integrated)
+      const ownCommits = yield* branchHasOwnCommits(mergeCheckGit, input.cwd, input.branch);
+      if (ownCommits && input.integrated && !input.requirePullRequest)
         return {
           _tag: "merged",
           reason: `merged into ${input.defaultBranch}`,
@@ -1873,37 +1874,57 @@ const make = Effect.gen(function* () {
       const lookedUp: Array<GitManager.GitBranchPullRequest | null> = [];
       for (const name of [input.branch, input.publishedBranch]) {
         if (name === null) continue;
-        lookedUp.push(
-          yield* gitManager.branchPullRequest(
-            { cwd: input.cwd, branch: name },
-            {
-              refresh: true,
-              retryFailure: trigger === "manual",
-              includeHeadRepository: true,
-              // A merged layout branch's remote ref is usually deleted.
-              ...(name === input.branch ? {} : { allowUnpublishedLookup: true }),
-            },
-          ),
+        const found = yield* gitManager.branchPullRequest(
+          { cwd: input.cwd, branch: name },
+          {
+            refresh: true,
+            retryFailure: trigger === "manual",
+            includeHeadRepository: true,
+            // A merged layout branch's remote ref is usually deleted.
+            ...(name === input.branch ? {} : { allowUnpublishedLookup: true }),
+          },
         );
+        lookedUp[lookedUp.length] = found;
       }
-      const listed = yield* listMergedPullRequests(
-        input.cwd,
-        input.remote,
-        input.publishedBranch ?? input.branch,
-      );
-      const match = yield* findSquashMergedPullRequest({
-        git: mergeCheckGit,
-        mainCheckout: input.cwd,
-        branchRef: input.tip,
-        pullRequests: storageCleanupMergedPullRequestHeads(listed, lookedUp),
-        remote: input.remote,
-      });
-      if (match._tag === "merged")
-        return {
+      const mergedVia = (pullRequest: MergedPullRequestHead) =>
+        ({
           _tag: "merged",
-          reason: `pull request #${match.pullRequest.number} was merged`,
-          headSha: match.pullRequest.headSha,
-        } as const;
+          reason: `pull request #${pullRequest.number} was merged`,
+          headSha: pullRequest.headSha,
+        }) as const;
+      const lookedUpHeads = storageCleanupMergedPullRequestHeads([], lookedUp);
+      // A branch at a merged head off the default branch is that pull request, even one checked
+      // out only to review it. On the default branch, the head may be an old pull request's.
+      const exact = input.integrated
+        ? undefined
+        : lookedUpHeads.find((head) => head.headSha === input.tip.toLowerCase());
+      if (exact !== undefined) return mergedVia(exact);
+      if (!ownCommits) return { _tag: "none" } as const;
+      const matchIn = (pullRequests: ReadonlyArray<MergedPullRequestHead>) =>
+        findSquashMergedPullRequest({
+          git: mergeCheckGit,
+          mainCheckout: input.cwd,
+          branchRef: input.tip,
+          pullRequests,
+          remote: input.remote,
+        });
+      let match = yield* matchIn(lookedUpHeads);
+      if (match._tag !== "merged") {
+        const listed = yield* listMergedPullRequests(
+          input.cwd,
+          input.remote,
+          input.publishedBranch ?? input.branch,
+        );
+        const unseen = storageCleanupMergedPullRequestHeads(listed, []).filter(
+          (head) =>
+            !lookedUpHeads.some(
+              (seen) => seen.number === head.number && seen.headSha === head.headSha,
+            ),
+        );
+        const listedMatch = yield* matchIn(unseen);
+        if (listedMatch._tag !== "none") match = listedMatch;
+      }
+      if (match._tag === "merged") return mergedVia(match.pullRequest);
       if (match._tag === "unavailable")
         return {
           _tag: "unavailable",
@@ -2112,6 +2133,7 @@ const make = Effect.gen(function* () {
             publishedBranch,
             tip: tipSha,
             integrated,
+            requirePullRequest: false,
           });
           if (merged._tag === "unavailable") return keep(merged.reason);
           if (merged._tag === "none") return;
@@ -2716,6 +2738,7 @@ const make = Effect.gen(function* () {
               publishedBranch: yield* strippedContainerBranch(worktreePath, thread.branch),
               tip: head.commitSha,
               integrated,
+              requirePullRequest: true,
             });
             if (merged._tag === "merged") {
               eligible = true;

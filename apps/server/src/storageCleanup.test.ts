@@ -3830,7 +3830,7 @@ describe("container-layout worktree and tracking-branch cleanup", () => {
   );
 
   it.live(
-    "removes a worktree whose tip is inside any merged pull request's head, whatever its base",
+    "removes a thread worktree inside any merged pull request's head, but not one that only reached the default branch",
     () =>
       runCleanupTest(
         Effect.gen(function* () {
@@ -3853,6 +3853,11 @@ describe("container-layout worktree and tracking-branch cleanup", () => {
           const ahead = yield* fx.createContainerWorktree("feat/ahead");
           const aheadHead = yield* commit(ahead.path, "work");
           yield* commit(ahead.path, "after the merge");
+          // Its commit reached the default branch without a pull request.
+          const direct = yield* fx.createContainerWorktree("feat/direct");
+          const directHead = yield* commit(direct.path, "pushed to main");
+          yield* fx.command(fx.mainDir, ["push", "origin", `${directHead}:refs/heads/main`]);
+          yield* fx.command(fx.mainDir, ["fetch", "origin"]);
           const merged = (number: number, headRef: string, headSha: string, baseRef: string) =>
             ({
               number,
@@ -3878,6 +3883,11 @@ describe("container-layout worktree and tracking-branch cleanup", () => {
               branch: ahead.refName,
               worktreePath: ahead.path,
             }),
+            shell({
+              id: ThreadId.make("thread-direct"),
+              branch: direct.refName,
+              worktreePath: direct.path,
+            }),
           ]);
 
           const report = yield* fx.service.runNow;
@@ -3890,9 +3900,16 @@ describe("container-layout worktree and tracking-branch cleanup", () => {
                 reason: "Pull request #21 was merged",
               }),
               expect.objectContaining({ path: ahead.path, outcome: "kept", reason: "Not merged" }),
+              expect.objectContaining({ path: direct.path, outcome: "kept", reason: "Not merged" }),
             ]),
           );
-          expect(yield* fx.branchList(fx.mainDir)).toEqual(["feat/ahead", "main", "wt/feat/ahead"]);
+          expect(yield* fx.branchList(fx.mainDir)).toEqual([
+            "feat/ahead",
+            "feat/direct",
+            "main",
+            "wt/feat/ahead",
+            "wt/feat/direct",
+          ]);
         }),
       ),
   );

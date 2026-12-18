@@ -2150,8 +2150,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
 
   // `<name>` in the main checkout tracks `<prefix>/<name>` so `git pull` there picks up the
   // worktree's commits. An existing `<name>` is relinked when it has no upstream, already tracks
-  // the branch, or tracks its own `<remote>/<name>`, never when it is the default branch. It catches
-  // up only while the branch contains it and no checkout has it; `t3 worktree track` does the rest.
+  // the branch, or tracks `origin/<name>`, which unlinking restores, never when it is the default
+  // branch. It catches up only while the branch contains it and no checkout has it.
   const linkTrackingBranch = Effect.fn("linkTrackingBranch")(function* (
     cwd: string,
     branch: string,
@@ -2192,7 +2192,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       readConfigValue(cwd, `branch.${trackingBranch}.merge`),
     ]);
     const tracksBranch = remote === "." && merge === branchRef;
-    const tracksOwnOrigin = remote !== null && remote !== "." && merge === trackingRef;
+    const tracksOwnOrigin = remote === "origin" && merge === trackingRef;
     const untracked = remote === null && merge === null;
     if (!tracksBranch && !tracksOwnOrigin && !untracked) return;
     if (!tracksBranch) {
