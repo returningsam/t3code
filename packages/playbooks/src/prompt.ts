@@ -13,6 +13,7 @@ const LINK_PATTERNS: Record<PlaybookId, ReturnType<typeof linkPatterns>> = {
   review: linkPatterns(PLAYBOOKS.review.fileName),
   screenshots: linkPatterns(PLAYBOOKS.screenshots.fileName),
   coordinate: linkPatterns(PLAYBOOKS.coordinate.fileName),
+  clean: linkPatterns(PLAYBOOKS.clean.fileName),
 };
 
 /** The playbooks a draft follows while its message links their files. */

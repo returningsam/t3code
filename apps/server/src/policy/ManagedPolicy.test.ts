@@ -456,6 +456,25 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
           legacyPlaybooks.settings.applyLocks(DEFAULT_SERVER_SETTINGS).playbooks.coordinate.enabled,
         );
 
+        const { clean: _clean, ...preCleanPlaybooksValue } = DEFAULT_SERVER_SETTINGS.playbooks;
+        const preCleanPlaybooks = yield* loadFrom(
+          JSON.stringify({
+            ...base,
+            settings: {
+              playbooks: {
+                value: {
+                  ...preCleanPlaybooksValue,
+                  review: { enabled: false, instructions: null },
+                },
+                locked: true,
+              },
+            },
+          }),
+        );
+        const preCleanLocked = preCleanPlaybooks.settings.applyLocks(DEFAULT_SERVER_SETTINGS);
+        assert.isFalse(preCleanLocked.playbooks.review.enabled);
+        assert.isTrue(preCleanLocked.playbooks.clean.enabled);
+
         const dotted = yield* loadFrom(
           JSON.stringify({
             ...base,

@@ -10700,6 +10700,7 @@
   "fd330c6acefde98d": "使用独立评审者审查更改或 PR",
   "26daf75bb537f837": "截取、对比并附加 PR 截图",
   "957ff6ef03e38110": "Plan and coordinate pull requests across multiple threads",
+  "27e6982c6261d6b2": "查找过时的工作树并删除你选择的工作树",
   "9b9e4718603d7ee4": "切换这个会话使用的回复模型",
   "7622fc5f36567f48": "在新的侧聊中问一个旁支问题",
   "fc03ea4f0b8998b7": "与 /side 相同",
@@ -15262,6 +15263,24 @@
       "v": "v"
     }
   ],
+  "84a12ad0e725160c": [
+    "Clean 会删除仓库中已合并的工作树，然后在线程中询问要删除其余哪些工作树。在输入框中使用 ",
+    ["slashCommand"],
+    " 或 ",
+    ["skillCommand"],
+    " 启动。"
+  ],
+  "b42a1e16395ed834": ["提供 ", ["slashCommand"]],
+  "23c2042828f94b7a": [
+    "在输入框的 / 和 $ 菜单中显示 ",
+    ["slashCommand"],
+    " 和 ",
+    ["skillCommand"],
+    "。"
+  ],
+  "f360568491d69a50": "Clean 遵循的指令。",
+  "9e3cde55663298f6": "将 Clean 操作手册恢复为内置文本",
+  "5f84200887380e80": "Clean 操作手册",
   "e2965944edd98775": "无法安装 t3",
   "53d25c6a8148e181": "无法移除 t3",
   "c5e4d388ae5d901d": "无法将 t3 添加到 PATH",
@@ -15650,14 +15669,6 @@
     " or ",
     ["skillCommand"],
     " in the composer."
-  ],
-  "b42a1e16395ed834": ["提供 ", ["slashCommand"]],
-  "23c2042828f94b7a": [
-    "在输入框的 / 和 $ 菜单中显示 ",
-    ["slashCommand"],
-    " 和 ",
-    ["skillCommand"],
-    "。"
   ],
   "7e0ca94953299ebe": "Maximum pull request threads working at the same time in a Coordinate run.",
   "b34c0c605546b69a": "How many times Coordinate asks a pull request thread to fix failing checks or merge conflicts before escalating to you.",
@@ -20064,7 +20075,7 @@
   "625f25278bc683ba": "已选择的环境（不可用）",
   "e69e34d4f44d4136": "内置",
   "ebc22f728cf4c02e": "工作树工作流",
-  "e99c81f7f5ca49f7": "基于角色的智能体路由、容器工作树布局、共享重型任务队列、使用量页面上的 PR 结果以及 /implement、/herd-review、/screenshots 和 /coordinate 命令。关闭后保持标准行为。",
+  "a0a7f15487824152": "基于角色的智能体路由、容器工作树布局、共享重型任务队列、使用量页面上的 PR 结果以及 /implement、/herd-review、/screenshots、/coordinate 和 /clean 命令。关闭后保持标准行为。",
   "6f8581c081cc2162": "工作树工作流工具",
   "cddc988a3dec56bf": "使用基准分支所跟踪的远程分支的最新提交，即使名称不同。未跟踪远程分支时，使用 origin 上的同名分支。远程分支不存在时，使用本地分支。",
   "16c4d5f3c37666d0": "重置新工作树从远程开始为默认值",
@@ -20265,6 +20276,8 @@
   "c1496ce8331fed38": "操作手册 技能 PR screenshots 截图 截取 diff 对比 附加 运行器 缓存 保留 指令",
   "36373905fc3b64bb": "Coordinate",
   "dfc862db550f6c0b": "操作手册 技能 coordinate PR 批量 并发 修复轮次 输入框 指令",
+  "d86d6a01b44b3584": "Clean",
+  "f023e8925f8c9dd4": "操作手册 技能 clean 工作树 过时 已合并 删除 清理 gc 指令",
   "8c94b1bae9a4fd5a": "重型队列",
   "8fb96e7b3beb9da8": "重型队列 任务 锁 状态 heavy queue lock t3 run tests typecheck build",
   "cac7d70a0cd22347": "隐藏 收起 运行中 监控中 会话 收件箱 侧边栏 分组",
@@ -20277,7 +20290,7 @@
   "5100b41c18d510a4": "测试版 关联 另一台机器 vps 对等 智能体 在那里工作 委派",
   "250a9fc4b7e8bbda": "测试版 工作流 workflow 持久 运行 自动化 步骤 计划 webhook 文件夹",
   "ad9c3407cab83d7a": "工作流 历史 保留 删除 旧的 已跳过 运行 webhook workflow history retention skipped runs",
-  "babad1639f8ed429": "worktree workflow agent routing roles delegate implement review screenshots 截图 coordinate container layout pr outcomes",
+  "bba096172fc347d8": "worktree workflow agent routing roles delegate implement review screenshots 截图 coordinate clean container layout pr outcomes",
   "7e4e0b984dd8e00d": "测试版 tab 自动补全 预测 下一条消息 claude codex 幽灵文本",
   "68cb5aca87d53d1d": "测试版 mcp 服务器 网关 gateway 登录 oauth 令牌 claude codex 连接器 代理",
   "6c09c8eca7fa5da8": "Simlock 设备主机（早期测试）",

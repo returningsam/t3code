@@ -53,6 +53,35 @@ it("registers the coordinate playbook with T3 Code tool wiring", () => {
   expect(playbook.text).not.toContain("/pr-tracker");
 });
 
+it("registers the clean playbook with the gc flow and launcher path", () => {
+  const playbook = PLAYBOOKS.clean;
+  expect(playbook.command).toBe("clean");
+  expect(playbook.fileName).toBe("clean-playbook.md");
+  for (const text of [
+    "git -C <main> fetch -q --prune origin",
+    "git -C <main> worktree prune -v",
+    "~/.t3/bin/t3 worktree gc --dry-run",
+    "~/.t3/bin/t3 worktree rm --merged <branch>",
+    "~/.t3/bin/t3 worktree rm -f <branch>",
+    "multiSelect: true",
+    ".claude/worktrees/",
+    "lsof -a -d cwd -Fcn",
+  ]) {
+    expect(playbook.text).toContain(text);
+  }
+});
+
+it("runs every t3 command through the launcher path", () => {
+  // Antigravity CLI shells don't have `t3` on PATH; only the PATH fallback may run it bare.
+  const pathFallback = "finds `t3`, run\n  `t3 worktree new";
+  for (const playbook of Object.values(PLAYBOOKS)) {
+    const bare = playbook.text
+      .replace(pathFallback, "")
+      .match(/(?<![\w./~-])t3 (?:worktree|screenshots|run)\b/g);
+    expect(bare, `${playbook.id} runs t3 without ~/.t3/bin/`).toBeNull();
+  }
+});
+
 it("includes coordinated run overrides and outcome logging in implement and review playbooks", () => {
   expect(PLAYBOOKS.implement.text).toContain("## Coordinated runs");
   expect(PLAYBOOKS.implement.text).toContain("Coordinator moved:");

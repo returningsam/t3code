@@ -151,7 +151,7 @@ it.effect("refuses Review while Review is turned off without blocking Implement"
 
 it.effect("refuses while the Labs worktree workflow is off", () =>
   Effect.gen(function* () {
-    for (const playbook of ["implement", "review", "screenshots", "coordinate"] as const) {
+    for (const playbook of ["implement", "review", "screenshots", "coordinate", "clean"] as const) {
       const error = yield* (yield* PlaybookService.PlaybookService)
         .prepare({ playbook })
         .pipe(Effect.flip);
@@ -164,6 +164,10 @@ it.effect("writes the screenshots playbook without appending review settings", (
   Effect.gen(function* () {
     const settings = yield* ServerSettingsService;
     yield* settings.updateSettings({ worktreeWorkflowEnabled: true });
+
+    const clean = yield* prepareAndRead("clean");
+    assert.isTrue(clean.filePath.endsWith(`/${PLAYBOOKS.clean.fileName}`));
+    assert.equal(clean.text, `${PLAYBOOKS.clean.text.trimEnd()}\n`);
 
     const builtIn = yield* prepareAndRead("screenshots");
     assert.isTrue(builtIn.filePath.endsWith(`/${PLAYBOOKS.screenshots.fileName}`));

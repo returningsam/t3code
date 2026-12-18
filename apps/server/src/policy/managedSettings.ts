@@ -329,7 +329,29 @@ const normalizeLegacyCoordinatePolicy = (
       value: { ...playbooks.value, coordinate: defaultCoordinatePlaybook },
     };
   }
-  return next;
+  return fillMissingPlaybookPolicy(next, builtIn, "clean");
+};
+
+/** Keeps a whole-`playbooks` policy written before `playbook` existed valid, using its built-in entry. */
+const fillMissingPlaybookPolicy = (
+  settings: Record<string, ManagedPolicySetting>,
+  builtIn: unknown,
+  playbook: "clean",
+): Record<string, ManagedPolicySetting> => {
+  const playbooks = settings.playbooks;
+  const builtInEntry = getPath(builtIn, ["playbooks", playbook]);
+  if (
+    playbooks === undefined ||
+    !isRecord(playbooks.value) ||
+    playbook in playbooks.value ||
+    !isRecord(builtInEntry)
+  ) {
+    return settings;
+  }
+  return {
+    ...settings,
+    playbooks: { ...playbooks, value: { ...playbooks.value, [playbook]: builtInEntry } },
+  };
 };
 
 /** Build the overlay for a policy's settings, or describe the first entry this build cannot apply. */

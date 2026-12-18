@@ -11568,6 +11568,7 @@
   "fd330c6acefde98d": "Granska ändringar eller en pull request med oberoende granskare",
   "26daf75bb537f837": "Ta, jämför och bifoga skärmdumpar för pull requests",
   "957ff6ef03e38110": "Plan and coordinate pull requests across multiple threads",
+  "27e6982c6261d6b2": "Hitta inaktuella worktrees och ta bort dem du väljer",
   "9b9e4718603d7ee4": "Byt svarsmodell för den här tråden",
   "7622fc5f36567f48": "Ställ en sidofråga i en ny sidochatt",
   "fc03ea4f0b8998b7": "Samma som /side",
@@ -16373,6 +16374,24 @@
       "v": "v"
     }
   ],
+  "84a12ad0e725160c": [
+    "Clean tar bort repositoryts mergade worktrees och frågar sedan i tråden vilka av de övriga som ska tas bort. Starta den med ",
+    ["slashCommand"],
+    " eller ",
+    ["skillCommand"],
+    " i inmatningsfältet."
+  ],
+  "b42a1e16395ed834": ["Erbjud ", ["slashCommand"]],
+  "23c2042828f94b7a": [
+    "Visa ",
+    ["slashCommand"],
+    " och ",
+    ["skillCommand"],
+    " i inmatningsfältets menyer / och $."
+  ],
+  "f360568491d69a50": "Instruktionerna som Clean följer.",
+  "9e3cde55663298f6": "Återställ Clean-playbooken till den inbyggda texten",
+  "5f84200887380e80": "Clean-playbook",
   "e2965944edd98775": "Kunde inte installera t3",
   "53d25c6a8148e181": "Kunde inte ta bort t3",
   "c5e4d388ae5d901d": "Kunde inte lägga till t3 i PATH",
@@ -16767,14 +16786,6 @@
     " or ",
     ["skillCommand"],
     " in the composer."
-  ],
-  "b42a1e16395ed834": ["Erbjud ", ["slashCommand"]],
-  "23c2042828f94b7a": [
-    "Visa ",
-    ["slashCommand"],
-    " och ",
-    ["skillCommand"],
-    " i inmatningsfältets menyer / och $."
   ],
   "7e0ca94953299ebe": "Maximum pull request threads working at the same time in a Coordinate run.",
   "b34c0c605546b69a": "How many times Coordinate asks a pull request thread to fix failing checks or merge conflicts before escalating to you.",
@@ -21351,7 +21362,7 @@
   "625f25278bc683ba": "Vald miljö (inte tillgänglig)",
   "e69e34d4f44d4136": "Inbyggd",
   "ebc22f728cf4c02e": "Worktree-arbetsflöde",
-  "e99c81f7f5ca49f7": "Rollbaserad agentroutning, containerlayout för worktrees, den delade tunga jobbköns funktion, PR-resultat på sidan Användning samt kommandona /implement, /herd-review, /screenshots och /coordinate. Av behåller standardbeteendet.",
+  "a0a7f15487824152": "Rollbaserad agentroutning, containerlayout för worktrees, den delade tunga jobbköns funktion, PR-resultat på sidan Användning samt kommandona /implement, /herd-review, /screenshots, /coordinate och /clean. Av behåller standardbeteendet.",
   "6f8581c081cc2162": "Verktyg för worktree-arbetsflöde",
   "cddc988a3dec56bf": "Använder den senaste commiten i basgrenens spårade fjärrgren, även om namnet skiljer sig. Annars används grenen med samma namn på origin. Använder din lokala gren om fjärrgrenen saknas.",
   "16c4d5f3c37666d0": "Återställ nya worktrees startar från fjärr till standard",
@@ -21560,6 +21571,8 @@
   "c1496ce8331fed38": "playbook färdighet pull request screenshots skärmdumpar fånga diff jämför bifoga runner cache lagringstid instruktioner",
   "36373905fc3b64bb": "Coordinate",
   "dfc862db550f6c0b": "playbook färdighet coordinate pull requests batch samtidighet åtgärdsrundor kompositör instruktioner",
+  "d86d6a01b44b3584": "Clean",
+  "f023e8925f8c9dd4": "playbook skill clean worktrees inaktuella mergade ta bort rensa gc instruktioner",
   "8c94b1bae9a4fd5a": "Tung kö",
   "8fb96e7b3beb9da8": "tung kö jobb lås status heavy queue lock t3 run tests typecheck build",
   "cac7d70a0cd22347": "dölj fäll ihop pågående bevakning trådar inkorg sidofält hylla",
@@ -21572,7 +21585,7 @@
   "5100b41c18d510a4": "beta länka en annan dator vps peer agenter arbetar där delegera",
   "250a9fc4b7e8bbda": "beta arbetsflöde workflow beständiga körningar automatisering steg schema webhook mapp",
   "ad9c3407cab83d7a": "arbetsflöde historik lagring ta bort gamla överhoppade körningar webhook workflow history retention skipped runs",
-  "babad1639f8ed429": "worktree workflow agent routing roles delegate implement review screenshots skärmdumpar coordinate container layout pr outcomes",
+  "bba096172fc347d8": "worktree workflow agent routing roles delegate implement review screenshots skärmdumpar coordinate clean container layout pr outcomes",
   "7e4e0b984dd8e00d": "beta tabb autokomplettering förutsäg nästa meddelande claude codex spöktext",
   "68cb5aca87d53d1d": "beta mcp server gateway logga in oauth token claude codex anslutning proxy",
   "6c09c8eca7fa5da8": "Simlock-enhetsvärdar (alfa)",

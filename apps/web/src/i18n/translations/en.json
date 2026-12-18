@@ -11437,6 +11437,7 @@
   "fd330c6acefde98d": "Review changes or a pull request with independent reviewers",
   "26daf75bb537f837": "Capture, diff, and attach pull request screenshots",
   "957ff6ef03e38110": "Plan and coordinate pull requests across multiple threads",
+  "27e6982c6261d6b2": "Find stale worktrees and remove the ones you pick",
   "9b9e4718603d7ee4": "Switch response model for this thread",
   "7622fc5f36567f48": "Ask a side question in a new side chat",
   "fc03ea4f0b8998b7": "Same as /side",
@@ -16259,6 +16260,24 @@
       "v": "v"
     }
   ],
+  "84a12ad0e725160c": [
+    "Clean removes the repository's merged worktrees, then asks in the thread which of the other worktrees to remove. Start it with ",
+    ["slashCommand"],
+    " or ",
+    ["skillCommand"],
+    " in the composer."
+  ],
+  "b42a1e16395ed834": ["Offer ", ["slashCommand"]],
+  "23c2042828f94b7a": [
+    "Show ",
+    ["slashCommand"],
+    " and ",
+    ["skillCommand"],
+    " in the composer's / and $ menus."
+  ],
+  "f360568491d69a50": "The instructions Clean follows.",
+  "9e3cde55663298f6": "Reset the Clean playbook to the built-in text",
+  "5f84200887380e80": "Clean playbook",
   "e2965944edd98775": "Could not install t3",
   "53d25c6a8148e181": "Could not remove t3",
   "c5e4d388ae5d901d": "Could not add t3 to PATH",
@@ -16652,14 +16671,6 @@
     " or ",
     ["skillCommand"],
     " in the composer."
-  ],
-  "b42a1e16395ed834": ["Offer ", ["slashCommand"]],
-  "23c2042828f94b7a": [
-    "Show ",
-    ["slashCommand"],
-    " and ",
-    ["skillCommand"],
-    " in the composer's / and $ menus."
   ],
   "7e0ca94953299ebe": "Maximum pull request threads working at the same time in a Coordinate run.",
   "b34c0c605546b69a": "How many times Coordinate asks a pull request thread to fix failing checks or merge conflicts before escalating to you.",
@@ -21217,7 +21228,7 @@
   "625f25278bc683ba": "Chosen environment (unavailable)",
   "e69e34d4f44d4136": "Built-in",
   "ebc22f728cf4c02e": "Worktree workflow",
-  "e99c81f7f5ca49f7": "Role-based agent routing, the container worktree layout, the shared heavy-job queue, PR outcomes on the Usage page, and the /implement, /herd-review, /screenshots and /coordinate commands. Off keeps the standard behavior.",
+  "a0a7f15487824152": "Role-based agent routing, the container worktree layout, the shared heavy-job queue, PR outcomes on the Usage page, and the /implement, /herd-review, /screenshots, /coordinate and /clean commands. Off keeps the standard behavior.",
   "6f8581c081cc2162": "Worktree workflow tools",
   "cddc988a3dec56bf": "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
   "16c4d5f3c37666d0": "Reset new worktrees start from remote to default",
@@ -21420,6 +21431,8 @@
   "c1496ce8331fed38": "playbook skill pull request screenshots capture diff attach runner cache retention instructions",
   "36373905fc3b64bb": "Coordinate",
   "dfc862db550f6c0b": "playbook skill coordinate pull requests batch concurrency fix rounds composer instructions",
+  "d86d6a01b44b3584": "Clean",
+  "f023e8925f8c9dd4": "playbook skill clean worktrees stale merged remove prune gc instructions",
   "8c94b1bae9a4fd5a": "Heavy queue",
   "8fb96e7b3beb9da8": "heavy jobs queue lock status t3 run tests typecheck build",
   "cac7d70a0cd22347": "hide fold running monitoring threads inbox sidebar shelf",
@@ -21432,7 +21445,7 @@
   "5100b41c18d510a4": "beta link another machine vps peer agents work there delegate",
   "250a9fc4b7e8bbda": "beta workflow durable runs automation steps schedule webhook folder",
   "ad9c3407cab83d7a": "workflow history retention delete old skipped runs webhook",
-  "babad1639f8ed429": "worktree workflow agent routing roles delegate implement review screenshots coordinate container layout pr outcomes",
+  "bba096172fc347d8": "worktree workflow agent routing roles delegate implement review screenshots coordinate clean container layout pr outcomes",
   "7e4e0b984dd8e00d": "beta tab autocomplete predict next message claude codex ghost text",
   "68cb5aca87d53d1d": "beta mcp server gateway sign in oauth token claude codex connector proxy",
   "6c09c8eca7fa5da8": "Simlock device hosts (alpha)",

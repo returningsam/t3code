@@ -42,6 +42,7 @@ import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
 import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
 import {
+  cleanOfferedAtom,
   coordinateOfferedAtom,
   implementOfferedAtom,
   reviewOfferedAtom,
@@ -153,6 +154,7 @@ export function useComposerMenuItems({
   const reviewIsOffered = useAtomValue(reviewOfferedAtom(environmentId));
   const screenshotsIsOffered = useAtomValue(screenshotsOfferedAtom(environmentId));
   const coordinateIsOffered = useAtomValue(coordinateOfferedAtom(environmentId));
+  const cleanIsOffered = useAtomValue(cleanOfferedAtom(environmentId));
   const mentionableEnvironments = environmentIdentities.map((identity) => ({
     ...identity,
     machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
@@ -249,6 +251,11 @@ export function useComposerMenuItems({
         id: "coordinate",
         enabled: coordinateIsOffered,
         description: gt`Plan and coordinate pull requests across multiple threads`,
+      },
+      {
+        id: "clean",
+        enabled: cleanIsOffered,
+        description: gt`Find stale worktrees and remove the ones you pick`,
       },
     ];
     const items: Array<Extract<ComposerCommandItem, { type: "playbook" }>> = [];

@@ -11,6 +11,12 @@ import { serverEnvironment } from "./server";
 
 type PlaybookServerConfig = Pick<ServerConfig, "environment" | "settings">;
 
+/** Whether a machine shows its Clean settings: it advertises clean and has the Labs worktree workflow on. */
+export const cleanSettingsAvailable = (
+  config: PlaybookServerConfig | null | undefined,
+): config is PlaybookServerConfig =>
+  config?.environment.capabilities.clean === true && config.settings.worktreeWorkflowEnabled;
+
 /** Whether a machine shows its playbook settings: it serves playbooks and has the Labs worktree workflow on. */
 export const playbookSettingsAvailable = (
   config: PlaybookServerConfig | null | undefined,
@@ -37,6 +43,7 @@ const playbookOffered = (
   playbookSettingsAvailable(config) &&
   (playbook !== "screenshots" || screenshotsSettingsAvailable(config)) &&
   (playbook !== "coordinate" || coordinateSettingsAvailable(config)) &&
+  (playbook !== "clean" || cleanSettingsAvailable(config)) &&
   playbookAvailable(config.settings, playbook);
 
 const makePlaybookOfferedAtom = (playbook: PlaybookId) =>
@@ -61,3 +68,6 @@ export const screenshotsOfferedAtom = makePlaybookOfferedAtom("screenshots");
 
 /** Whether `environmentId` offers Coordinate and this client may start it there. */
 export const coordinateOfferedAtom = makePlaybookOfferedAtom("coordinate");
+
+/** Whether `environmentId` offers Clean and this client may start it there. */
+export const cleanOfferedAtom = makePlaybookOfferedAtom("clean");

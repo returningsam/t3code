@@ -330,7 +330,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
   );
 
   it.effect(
-    "reports playbooks, screenshots, and coordinate only while the Labs worktree workflow is on",
+    "reports playbooks, screenshots, coordinate, and clean only while the Labs worktree workflow is on",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -344,12 +344,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
           expect(initial.playbooks).toBe(false);
           expect(initial.screenshots).toBe(false);
           expect(initial.coordinate).toBe(false);
+          expect(initial.clean).toBe(false);
 
           yield* settings.updateSettings({ worktreeWorkflowEnabled: true });
           const enabled = (yield* serverEnvironment.getDescriptor).capabilities;
           expect(enabled.playbooks).toBe(true);
           expect(enabled.screenshots).toBe(true);
           expect(enabled.coordinate).toBe(true);
+          expect(enabled.clean).toBe(true);
         }).pipe(
           Effect.provide(
             ServerEnvironment.layer.pipe(

@@ -11749,6 +11749,7 @@
   "fd330c6acefde98d": "Änderungen oder einen Pull Request mit unabhängigen Reviewern prüfen",
   "26daf75bb537f837": "Screenshots von Pull Requests aufnehmen, vergleichen und anhängen",
   "957ff6ef03e38110": "Plan and coordinate pull requests across multiple threads",
+  "27e6982c6261d6b2": "Veraltete Worktrees finden und die ausgewählten entfernen",
   "9b9e4718603d7ee4": "Antwortmodell für diesen Thread wechseln",
   "7622fc5f36567f48": "Eine Nebenfrage in einem neuen Nebenchat stellen",
   "fc03ea4f0b8998b7": "Wie /side",
@@ -16536,6 +16537,23 @@
       "v": "v"
     }
   ],
+  "84a12ad0e725160c": [
+    "Clean entfernt die gemergten Worktrees des Repositorys und fragt dann im Thread, welche der übrigen Worktrees entfernt werden sollen. Starte es mit ",
+    ["slashCommand"],
+    " oder ",
+    ["skillCommand"],
+    " im Eingabefeld."
+  ],
+  "b42a1e16395ed834": [["slashCommand"], " anbieten"],
+  "23c2042828f94b7a": [
+    ["slashCommand"],
+    " und ",
+    ["skillCommand"],
+    " in den Menüs / und $ des Eingabefelds anzeigen."
+  ],
+  "f360568491d69a50": "Die Anweisungen, denen Clean folgt.",
+  "9e3cde55663298f6": "Clean-Playbook auf den integrierten Text zurücksetzen",
+  "5f84200887380e80": "Clean-Playbook",
   "e2965944edd98775": "t3 konnte nicht installiert werden",
   "53d25c6a8148e181": "t3 konnte nicht entfernt werden",
   "c5e4d388ae5d901d": "t3 konnte nicht zu PATH hinzugefügt werden",
@@ -16937,13 +16955,6 @@
     " or ",
     ["skillCommand"],
     " in the composer."
-  ],
-  "b42a1e16395ed834": [["slashCommand"], " anbieten"],
-  "23c2042828f94b7a": [
-    ["slashCommand"],
-    " und ",
-    ["skillCommand"],
-    " in den Menüs / und $ des Eingabefelds anzeigen."
   ],
   "7e0ca94953299ebe": "Maximum pull request threads working at the same time in a Coordinate run.",
   "b34c0c605546b69a": "How many times Coordinate asks a pull request thread to fix failing checks or merge conflicts before escalating to you.",
@@ -21546,7 +21557,7 @@
   "625f25278bc683ba": "Gewählte Umgebung (nicht verfügbar)",
   "e69e34d4f44d4136": "Integriert",
   "ebc22f728cf4c02e": "Worktree-Workflow",
-  "e99c81f7f5ca49f7": "Rollenbasiertes Agenten-Routing, das Container-Worktree-Layout, die gemeinsame Warteschlange für schwere Jobs, PR-Ergebnisse auf der Nutzungsseite sowie die Befehle /implement, /herd-review, /screenshots und /coordinate. Aus behält das Standardverhalten bei.",
+  "a0a7f15487824152": "Rollenbasiertes Agenten-Routing, das Container-Worktree-Layout, die gemeinsame Warteschlange für schwere Jobs, PR-Ergebnisse auf der Nutzungsseite sowie die Befehle /implement, /herd-review, /screenshots, /coordinate und /clean. Aus behält das Standardverhalten bei.",
   "6f8581c081cc2162": "Worktree-Workflow-Werkzeuge",
   "cddc988a3dec56bf": "Verwendet den neuesten Commit des verfolgten Remote-Branches des Basis-Branches, auch wenn der Name abweicht. Andernfalls den gleichnamigen Branch auf origin. Fehlt dieser Remote-Branch, wird dein lokaler Branch verwendet.",
   "16c4d5f3c37666d0": "Neue Worktrees starten vom Remote auf Standard zurücksetzen",
@@ -21755,6 +21766,8 @@
   "c1496ce8331fed38": "playbook skill pull request screenshots bildschirmfotos aufnahme diff vergleich anhängen runner cache aufbewahrung anweisungen",
   "36373905fc3b64bb": "Coordinate",
   "dfc862db550f6c0b": "playbook skill coordinate pull requests batch parallelität korrekturrunden composer anweisungen",
+  "d86d6a01b44b3584": "Clean",
+  "f023e8925f8c9dd4": "Playbook Skill Clean Worktrees veraltet gemergt entfernen bereinigen gc Anweisungen",
   "8c94b1bae9a4fd5a": "Warteschlange für schwere Jobs",
   "8fb96e7b3beb9da8": "warteschlange schwere jobs sperre status heavy queue lock t3 run tests typecheck build",
   "cac7d70a0cd22347": "ausblenden einklappen laufende überwachende threads posteingang seitenleiste in arbeit ablage",
@@ -21767,7 +21780,7 @@
   "5100b41c18d510a4": "beta anderen rechner verknüpfen vps peer agenten dort arbeiten delegieren",
   "250a9fc4b7e8bbda": "beta workflow dauerhafte läufe automatisierung schritte zeitplan webhook ordner",
   "ad9c3407cab83d7a": "workflow verlauf aufbewahrung löschen alte übersprungene läufe webhook history retention skipped runs",
-  "babad1639f8ed429": "worktree workflow agent routing roles delegate implement review screenshots bildschirmfotos coordinate container layout pr outcomes",
+  "bba096172fc347d8": "worktree workflow agent routing roles delegate implement review screenshots bildschirmfotos coordinate clean container layout pr outcomes",
   "7e4e0b984dd8e00d": "beta tab autovervollständigung nächste nachricht vorhersagen claude codex ghost text",
   "68cb5aca87d53d1d": "beta mcp server gateway anmelden oauth token claude codex connector proxy",
   "6c09c8eca7fa5da8": "Simlock-Geräte-Hosts (Alpha)",
