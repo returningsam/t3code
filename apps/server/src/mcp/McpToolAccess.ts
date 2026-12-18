@@ -370,25 +370,23 @@ export const writesEnvironment = <P, A, E, R>(
      * everything already here as it was.
      */
     readonly linkedCallers?: "allowed";
+    /** What a caller below full access is told instead of the generic refusal. */
+    readonly fullAccessRefusal?: string;
   },
 ) => {
+  const refusal = options?.fullAccessRefusal ?? fullAccessRequired;
   const check = orchestratingCaller.pipe(
     Effect.tap((caller) =>
       options?.linkedCallers === "allowed"
         ? Effect.void
         : assertNotLinked(caller, changesEnvironment),
     ),
-    Effect.tap((caller) =>
-      assertFullAccessNamingLink(caller, fullAccessRequired, changesEnvironment),
-    ),
+    Effect.tap((caller) => assertFullAccessNamingLink(caller, refusal, changesEnvironment)),
   );
   return declare(
     (params: P) => check.pipe(Effect.flatMap(() => handle(params, check))),
     // Linked work never reaches a link at all; that is checked as the call goes.
-    () =>
-      orchestratingCaller.pipe(
-        Effect.tap((caller) => assertFullAccess(caller, fullAccessRequired)),
-      ),
+    () => orchestratingCaller.pipe(Effect.tap((caller) => assertFullAccess(caller, refusal))),
   );
 };
 

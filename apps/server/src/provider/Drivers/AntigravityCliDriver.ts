@@ -42,6 +42,7 @@ import {
   makeAntigravityAcpRuntime,
   OPEN_MODEL_ACCESS_RELEASE,
 } from "../acp/AntigravityAcpSupport.ts";
+import { ContainerLayoutEnabled } from "../../vcs/ContainerLayoutEnabled.ts";
 import { resolveAntigravityUserHome } from "./AntigravitySkills.ts";
 
 const isAcpRequestError = Schema.is(AcpErrors.AcpRequestError);
@@ -296,6 +297,7 @@ export const AntigravityCliDriver = makeAntigravityCliDriver<
             }),
       requiresSignIn: isSignedOutCause,
       autoModeEscalations: settings.autoModeEscalations,
+      heavyQueue: yield* ContainerLayoutEnabled,
       ...(profileDirectory === undefined
         ? {}
         : { permissionRulesFile: path.join(profileDirectory, "antigravity-cli", "settings.json") }),

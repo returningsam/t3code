@@ -37,16 +37,17 @@ is the verification command and any full test suite, typecheck, lint, build, or 
 queue so they don't sit behind long-running jobs. Never wrap a dev server, since it holds the
 queue until it stops.
 
-Use \`t3_heavy_run\` when the MCP tool is available (always passing \`cwd: "<worktree path>"\` when
-working in a worktree different from this thread's own checkout, including after
-\`t3 worktree new\`); otherwise run
-\`t3 run --queue heavy -- <command>\` when \`command -v t3\` finds \`t3\`. Wrap a shell command
-that has \`&&\` or \`;\` whole, as \`t3 run --queue heavy -- sh -c '<command>'\`, or only its
-first part waits. The wait can outlast a command timeout, so run it in the background and wait
+Use \`t3_heavy_run\` (always passing \`cwd: "<worktree path>"\` when working in a worktree
+different from this thread's own checkout, including after \`t3 worktree new\`). When the tool is
+missing or refuses the call, run \`t3 run --queue heavy -- <command>\` in your shell, as
+\`~/.t3/bin/t3\` when \`command -v t3\` finds nothing. In a line with \`&&\` or \`;\`, put it in
+front of each heavy command, as \`cd <dir> && t3 run --queue heavy -- <command>\`; before the
+whole line it queues only the first part. The wait can outlast a command timeout, so run it in the background and wait
 for it to finish. If it times out while waiting, run it again through the heavy queue, never
 without it.
 
-When neither \`t3_heavy_run\` nor \`t3\` is available, run the same commands directly.
+Run a heavy command directly only when neither \`t3_heavy_run\` nor the \`t3\` CLI exists. A
+refused \`t3_heavy_run\` call means \`t3 run --queue heavy\`, never a direct run.
 
 ## 1. Understand the task, then claim it
 
@@ -162,7 +163,7 @@ quoting the router's message. If \`delegate_task\` is missing, implement the cha
 same instructions, note it in the report, and add \`"self_fallback"\` to \`harness_fallbacks\`.
 
 The \`task\` is these instructions with the placeholders filled in. Drop the heavy-queue bullet
-when neither \`t3_heavy_run\` nor \`t3\` is available.
+only when neither \`t3_heavy_run\` nor the \`t3\` CLI exists.
 
 \`\`\`
 You implement one change in an existing git worktree at \`<worktree path>\`. Run every shell or
@@ -183,14 +184,16 @@ Verification command: <the command>
 - Never start a dev server or Storybook. Never push, amend, rebase, or reset.
 - Never commit \`.t3/\`, \`t3.json\`, or other T3 Code files.
 - If T3 Code declines a command and tells you to continue without it, don't retry it or work
-  around it. Finish what doesn't depend on it, then stop and report the exact command, the
+  around it. When it declines a full run for skipping the heavy queue, rerun it as the message
+  says. Finish what doesn't depend on it, then stop and report the exact command, the
   absolute directory, and why you need it.
 - Run the verification command until it passes, then commit on the current branch. Follow the
   repo's commit message convention; with none, use a plain imperative subject saying what
   changed and where. No Co-Authored-By trailer.
 - Run verification and any other full test, check, lint, build, or install through the heavy queue
-  (\`t3_heavy_run\` with \`cwd: "<worktree path>"\`, else \`cd <worktree path> && t3 run --queue heavy --\`;
-  wrap \`&&\`/\`;\` with \`sh -c '<command>'\`). Keep targeted runs of one or two tests outside it. Run
+  (\`t3_heavy_run\` with \`cwd: "<worktree path>"\`; when it is missing or refused,
+  \`cd <worktree path> && t3 run --queue heavy --\`;
+  in a line with \`&&\` or \`;\`, put it in front of each heavy command). Keep targeted runs of one or two tests outside it. Run
   in the background and wait; if a wait times out, retry through the queue, never without it.
 
 Stop without committing and report why when no real defect matches the report, when the code
@@ -489,7 +492,9 @@ with a \`report:\` message.
 \`~/.gemini/antigravity-cli/settings.json\` early and prefer allowed commands; if the file is
 missing or reading it is declined, continue without it. When T3 Code declines an action and
 tells you to continue without it, never retry it or work around it with a rephrased command,
-wrapper script, or substitute tool. Send a \`need:\` message with the exact command, absolute
+wrapper script, or substitute tool. The exception is a full test, build, typecheck, or lint run
+declined for running outside the heavy queue: rerun it as \`t3 run --queue heavy -- <command>\`, as the
+message says. Send a \`need:\` message with the exact command, absolute
 directory, and reason, then continue with independent work. End your turn when nothing else
 can move. The reply starts with \`Done:\` (exit status and output) or \`Answer:\` (why it was
 not run or what to do instead). Never send your report while a \`need:\` is unanswered. Forward

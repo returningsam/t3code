@@ -39,6 +39,8 @@ import packageJson from "../../../package.json" with { type: "json" };
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
 import {
   antigravityCommandRulesAllow,
+  antigravityHeavyQueueRerun,
+  antigravityUnqueuedHeavyCommand,
   type AntigravityCommandRules,
 } from "./AntigravityCommandRules.ts";
 import { antigravityFileRulesAllow, type AntigravityFileRules } from "./AntigravityFileRules.ts";
@@ -269,15 +271,50 @@ function describeAntigravityDeniedAction(request: EffectAcpSchema.RequestPermiss
   return title ? codeSpan(title) : "an action that needed approval";
 }
 
-/** agy ends its turn at a denial, so T3 sends this to the model to carry the turn on. */
-export function antigravityDenialContinuationPrompt(
-  denied: ReadonlyArray<EffectAcpSchema.RequestPermissionRequest>,
-): string {
+const deniedCommandLine = (request: EffectAcpSchema.RequestPermissionRequest) => {
+  const commandLine = unknownRecord(request.toolCall.rawInput)?.CommandLine;
+  return typeof commandLine === "string" ? commandLine.trim() : undefined;
+};
+
+function deniedActionsPrompt(denied: ReadonlyArray<EffectAcpSchema.RequestPermissionRequest>) {
   const actions = [...new Set(denied.map(describeAntigravityDeniedAction))];
   if (actions.length <= 1) {
     return `T3 Code's Auto mode denied ${actions[0] ?? "an action that needed approval"}. Continue the task without it, and do not retry it or work around the denial. If you need it, stop and say exactly what you need and why.`;
   }
   return `T3 Code's Auto mode denied these actions:\n${actions.map((action) => `- ${action}`).join("\n")}\nContinue the task without them, and do not retry them or work around the denials. If you need one of them, stop and say exactly what you need and why.`;
+}
+
+/**
+ * agy ends its turn at a denial, so T3 sends this to the model to carry the turn on. With
+ * `heavyQueue`, a line that only runs a full test, build, typecheck, or lint is told to rerun it
+ * through the heavy queue. A line that also does anything else gets the usual denial text.
+ */
+export function antigravityDenialContinuationPrompt(
+  denied: ReadonlyArray<EffectAcpSchema.RequestPermissionRequest>,
+  options: { readonly heavyQueue?: boolean } = {},
+): string {
+  const reruns = new Map<string, string>();
+  if (options.heavyQueue) {
+    for (const request of denied) {
+      const commandLine = deniedCommandLine(request);
+      const rerun = commandLine === undefined ? undefined : antigravityHeavyQueueRerun(commandLine);
+      if (commandLine !== undefined && rerun !== undefined) reruns.set(commandLine, rerun);
+    }
+  }
+  const others = denied.filter((request) => {
+    const commandLine = deniedCommandLine(request);
+    return commandLine === undefined || !reruns.has(commandLine);
+  });
+  const heavyPrompt = [...reruns]
+    .map(
+      ([commandLine, rerun]) =>
+        `T3 Code's Auto mode declined ${codeSpan(commandLine)} because full test, build, typecheck, and lint runs go through the heavy queue. Rerun it as ${codeSpan(rerun)}, or run only the one or two test files you changed.`,
+    )
+    .join("\n");
+  if (others.length === 0 && heavyPrompt !== "") return heavyPrompt;
+  return heavyPrompt === ""
+    ? deniedActionsPrompt(others)
+    : `${heavyPrompt}\n${deniedActionsPrompt(others)}`;
 }
 
 export function antigravityPermissionDisposition(
@@ -286,6 +323,8 @@ export function antigravityPermissionDisposition(
   session: {
     readonly modeId?: string | undefined;
     readonly autoEscalations?: "deny" | "ask" | undefined;
+    /** The worktree workflow is on: a "deny" session declines heavy commands outside the queue. */
+    readonly heavyQueue?: boolean | undefined;
     readonly commandRules?: AntigravityCommandRules | undefined;
     readonly fileRules?: AntigravityFileRules | undefined;
   } = {},
@@ -305,8 +344,17 @@ export function antigravityPermissionDisposition(
   // Native Auto asks only about what its review escalates. Without it the session runs `default`,
   // which asks about every action, so those stay the user's to answer.
   if (session.modeId !== "auto" || !unattended || disposition !== "allow") return "ask";
-  // `agy acp` never applies the user's own rules, so its review escalates what they allow.
   const commandLine = unknownRecord(request.toolCall.rawInput)?.CommandLine;
+  // Checked before the allow rules, which would otherwise run a full test suite beside the queue.
+  if (
+    session.autoEscalations === "deny" &&
+    session.heavyQueue === true &&
+    typeof commandLine === "string" &&
+    antigravityUnqueuedHeavyCommand(commandLine)
+  ) {
+    return "deny-and-continue";
+  }
+  // `agy acp` never applies the user's own rules, so its review escalates what they allow.
   if (
     session.commandRules !== undefined &&
     typeof commandLine === "string" &&

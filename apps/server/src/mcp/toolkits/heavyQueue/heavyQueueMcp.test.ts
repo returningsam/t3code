@@ -285,6 +285,9 @@ it.effect.each([
       });
       expect(res.result?.isError).toBe(true);
       expect(JSON.stringify(res.result)).toContain("capability_denied");
+      expect(JSON.stringify(res.result)).toContain(
+        "run the same command as `t3 run --queue heavy -- <command>`",
+      );
     } finally {
       NodeFS.rmSync(tmp, { recursive: true, force: true });
     }

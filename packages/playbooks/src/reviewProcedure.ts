@@ -110,7 +110,7 @@ and nothing else that changes the tree or the repo. No dev server, no Storybook.
 anything to GitHub or any other forge.
 
 If T3 Code declines a command and tells you to continue without it, don't retry it or work
-around it. Review from what you can read, and name the declined command in your report.
+around it. When it declines a full run for skipping the heavy queue, rerun it as the message says. Review from what you can read, and name the declined command in your report.
 
 Return findings, most severe first: \`file:line\`, a one-sentence claim, the concrete failure
 or cost, the specific fix, and a label (blocking if it's wrong or breaks something, worth

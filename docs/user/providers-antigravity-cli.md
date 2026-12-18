@@ -130,3 +130,13 @@ per-project agy settings or the shared rules in `~/.gemini/config/config.json`.
   add more rules.
 
 Flagged actions that don't match follow the **Auto mode escalations** setting.
+
+#### Heavy commands
+
+With **Settings → Labs → Worktree workflow tools** on, a **Deny and continue** instance declines
+a flagged full test suite, build, typecheck, or lint run that doesn't go through the heavy queue,
+even when your allow rules cover it, and tells the agent to rerun it as
+`t3 run --queue heavy -- <command>`. Commands under `lockf -k /tmp/heavy-jobs.lock` or with
+`HEAVY_JOBS_LOCKED=1` count as queued, and a run that names one or two test files is left alone.
+T3 Code only sees commands agy's review flags, so this doesn't catch a command agy runs without
+flagging it. **Ask me** instances don't change.
