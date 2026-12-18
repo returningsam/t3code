@@ -144,6 +144,59 @@ export const ServerPreparePlaybookResult = Schema.Struct({
 });
 export type ServerPreparePlaybookResult = typeof ServerPreparePlaybookResult.Type;
 
+/** A provider whose skill folder T3 Code installs playbooks into. */
+export const PlaybookSkillProvider = Schema.Literals(["claude", "antigravity"]);
+export type PlaybookSkillProvider = typeof PlaybookSkillProvider.Type;
+
+/**
+ * `missing`: not installed. `current`: T3 Code's copy at the current version.
+ * `outdated`: T3 Code's copy at another version. `conflict`: the name belongs to a file T3 Code did not write.
+ */
+export const PlaybookSkillState = Schema.Literals(["missing", "current", "outdated", "conflict"]);
+export type PlaybookSkillState = typeof PlaybookSkillState.Type;
+
+export const PlaybookSkillEntry = Schema.Struct({
+  kind: Schema.Literals(["skill", "agent"]),
+  /** A skill's command name, or a reviewer agent's name. */
+  name: Schema.String,
+  /** The playbook a skill runs; absent on agents. */
+  playbook: Schema.optionalKey(PlaybookId),
+  state: PlaybookSkillState,
+});
+export type PlaybookSkillEntry = typeof PlaybookSkillEntry.Type;
+
+export const PlaybookSkillProviderStatus = Schema.Struct({
+  provider: PlaybookSkillProvider,
+  /** Folder the skills install into. */
+  directory: Schema.String,
+  /** False when the provider has no home folder on this machine, so nothing installs there. */
+  available: Schema.Boolean,
+  entries: Schema.Array(PlaybookSkillEntry),
+});
+export type PlaybookSkillProviderStatus = typeof PlaybookSkillProviderStatus.Type;
+
+export const ServerPlaybookSkillsStatus = Schema.Struct({
+  providers: Schema.Array(PlaybookSkillProviderStatus),
+});
+export type ServerPlaybookSkillsStatus = typeof ServerPlaybookSkillsStatus.Type;
+
+export const ServerPlaybookSkillsInput = Schema.Struct({});
+export type ServerPlaybookSkillsInput = typeof ServerPlaybookSkillsInput.Type;
+
+export class ServerPlaybookSkillsError extends Schema.TaggedError<ServerPlaybookSkillsError>()(
+  "ServerPlaybookSkillsError",
+  {
+    reason: Schema.Literals(["disabled", "failed"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return this.reason === "disabled"
+      ? "The worktree workflow is turned off in this machine's settings."
+      : "Could not update the installed playbook skills.";
+  }
+}
+
 export const PLAYBOOK_NAMES: Record<PlaybookId, string> = {
   implement: "Implement",
   review: "Review",

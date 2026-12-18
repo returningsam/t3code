@@ -19621,6 +19621,35 @@
   "b52370a0dcac31a2": "Podgląd animacji panelu powtórek",
   "beaacc8d135e7907": "Playbook",
   "82ecbc78a9a22717": "Przywróć wbudowany playbook",
+  "c81bf555a5b10f3b": "Instaluje playbooki jako natywne umiejętności w Claude Code i Antigravity, dzięki czemu te same polecenia działają w zwykłej sesji terminala claude lub agy. T3 Code aktualizuje zainstalowane kopie.",
+  "409160e558f615e1": "Nie udało się wczytać zainstalowanych umiejętności",
+  "4139aa950bc71942": "Sprawdzanie zainstalowanych umiejętności…",
+  "9d05a56765d94bb0": "Zainstalowane",
+  "04cfe01079c19a6e": "Niezainstalowane",
+  "0ab8fd821e681975": "To połączenie nie może instalować ani usuwać umiejętności na tym komputerze.",
+  "b3cfeb769109fac7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " zainstalowana umiejętność"],
+        "few": [["count"], " zainstalowane umiejętności"],
+        "many": [["count"], " zainstalowanych umiejętności"],
+        "other": [["count"], " zainstalowanej umiejętności"]
+      }
+    ]
+  ],
+  "20d73928587bed0d": [
+    ["name"],
+    " jest pomijane, ponieważ umiejętność o tej nazwie już istnieje, a T3 Code jej nie zapisał."
+  ],
+  "ed62329f13fb225d": [
+    ["name"],
+    " jest pomijane, ponieważ agent o tej nazwie już istnieje, a T3 Code go nie zapisał."
+  ],
+  "2811d1ef22776ca5": "Zainstaluj",
+  "842e5207fbc95cac": "Odinstaluj",
+  "24dfdf92902d7243": "Nie znaleziono na tym komputerze",
   "1ecf552066a9867c": ["Wyślij ", ["signal"]],
   "7048eb1a797cac72": [
     "Wyślij ",
@@ -23208,6 +23237,8 @@
   "f023e8925f8c9dd4": "playbook skill clean worktree nieaktualne scalone usuń wyczyść gc instrukcje",
   "8c94b1bae9a4fd5a": "Kolejka ciężkich zadań",
   "8fb96e7b3beb9da8": "kolejka ciężkie zadania blokada stan heavy queue lock t3 run tests typecheck build",
+  "5370b61fbd150d2e": "Umiejętności playbooków",
+  "da5800694d9fcf8f": "zainstaluj odinstaluj playbook umiejętność natywna dostawca install uninstall skill claude code antigravity agy terminal polecenia",
   "cac7d70a0cd22347": "ukryj zwiń uruchomione monitorowane wątki skrzynka panel boczny półka",
   "743dda5e37bdd614": "beta foldery drzewo projektu klasyczny panel boczny",
   "43eeee8c6cc810b8": "beta nudny panel boczny foldery wiersze wielolinijkowe gałąź pull request szczegóły",

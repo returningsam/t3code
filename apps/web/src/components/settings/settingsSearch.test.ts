@@ -194,7 +194,7 @@ describe("searchSettings", () => {
     }
   });
 
-  it("finds Heavy queue and Convert to container layout only when server capabilities and worktree workflow are on", () => {
+  it("finds Heavy queue, Playbook skills and Convert to container layout only when server capabilities and worktree workflow are on", () => {
     for (const [hasCapability, hasWorktreeWorkflowEnvironment, expected] of [
       [false, false, false],
       [true, false, false],
@@ -209,11 +209,15 @@ describe("searchSettings", () => {
         isWslSettingsRowVisible: false,
         hasThreadAutoSettlement: false,
         hasHeavyQueueEnvironment: hasCapability,
+        hasPlaybookSkillsEnvironment: hasCapability,
         hasContainerLayoutConvertEnvironment: hasCapability,
         hasWorktreeWorkflowEnvironment,
       });
       expect(
         searchSettings("heavy queue", available).some((item) => item.id === "heavy-queue"),
+      ).toBe(expected);
+      expect(
+        searchSettings("playbook skills", available).some((item) => item.id === "playbook-skills"),
       ).toBe(expected);
       expect(
         searchSettings("convert to container layout", available).some(

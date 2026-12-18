@@ -1,11 +1,71 @@
 import type { PlaybookReference } from "./shared.ts";
+import { TERMINAL_INTRO } from "./shared.ts";
 import {
+  REVIEW_LAUNCH_T3,
+  REVIEW_LAUNCH_TERMINAL,
   REVIEW_OUTCOME_LOGGING,
   REVIEW_RUN_BODY,
   REVIEW_SIZE_BODY,
   REVIEW_TRIAGE_CORE,
   REVIEW_UNDERSTAND_BODY,
 } from "./reviewProcedure.ts";
+
+const IMPLEMENT_T3_REF = `# Running in T3 Code
+
+Follow the main playbook with T3 Code's tools. This file holds the parts that only apply here.
+
+## Implementer (step 3)
+
+Launch one implementer with \`delegate_task\` (\`routingRole\`, \`role: "implementation"\`, \`isolation: "shared"\`, short \`title\`, no \`target\`). If \`delegate_task\` rejects \`routingRole\` (e.g. every candidate at or below the hard floor, default 15%, or no eligible provider), never retry without \`routingRole\` or drop to an unrouted target; stop and ask the user, quoting the message. If \`delegate_task\` is missing, implement it yourself by the same instructions, note it in the report, and add \`"self_fallback"\` to \`harness_fallbacks\`.
+
+End your turn after launching; completion wakes this thread. Do not poll or loop.
+
+## Reviewers (step 4)
+
+${REVIEW_LAUNCH_T3}
+
+## Read when their trigger applies
+
+- A coordinated run: \`references/coordinated.md\` holds the messages to the coordinator, draft PRs, and fix rounds.
+- Logging with \`record_pr_outcome\`: \`references/outcome-logging.md\`.
+- Sending the screenshot request to the generator thread: \`references/screenshots.md\`.
+`;
+
+const IMPLEMENT_TERMINAL_REF = `# Running outside T3 Code
+
+${TERMINAL_INTRO}
+
+## What does not apply
+
+- Coordinated runs need T3 Code threads. If the message says \`Coordinated run for the <name> coordinator\`, say that it needs a T3 Code thread and stop.
+- Skip \`link_issue\`, \`link_pull_request\`, and every \`record_pr_outcome\` step. Do not read \`references/coordinated.md\` or \`references/outcome-logging.md\`.
+
+## Issues and pull requests
+
+Use the forge's CLI. On GitHub pass \`-R <owner>/<repo>\` to every \`gh\` command: \`gh issue view <n> --comments -R <owner>/<repo>\` reads the issue, and step 6's \`git push origin HEAD:<branch>\` then \`gh pr create ... -R <owner>/<repo>\` opens the pull request.
+
+## Heavy jobs
+
+Run every heavy command as \`~/.t3/bin/t3 run --queue heavy -- <command>\`, and keep that bullet in the implementer's task.
+
+## Implementer (step 3)
+
+Launch the implementer as a subagent on this session's own provider, give it step 3's \`task\` unchanged, and wait for it to finish:
+
+- **Claude Code.** Use the \`Agent\` tool with the general-purpose subagent, in the foreground.
+- **Antigravity CLI.** Use \`invoke_subagent\` with the \`self\` type, then end your turn until it reports.
+- **Another agent.** Use its own subagent tool. Without one, implement the task yourself by the same instructions and say so in the report.
+
+The routing role picks no model here. Keep it for the report as the effort tier.
+
+## Reviewers (step 4)
+
+${REVIEW_LAUNCH_TERMINAL}
+
+## Screenshots (step 5)
+
+There is no generator thread to search for or launch. After drafting the request per section 1 of \`references/screenshots.md\`, send it to a peer session that runs the Screenshots playbook for this repository if one exists; otherwise put it in the report in a code block. Skip that file's follow-up section.
+`;
 
 const IMPLEMENT_PROJECT_BOARD_REF = `# Project board
 
@@ -188,4 +248,6 @@ export const IMPLEMENT_REFERENCES: readonly PlaybookReference[] = [
   { fileName: "project-board.md", text: IMPLEMENT_PROJECT_BOARD_REF },
   { fileName: "review.md", text: IMPLEMENT_REVIEW_REF },
   { fileName: "screenshots.md", text: IMPLEMENT_SCREENSHOTS_REF },
+  { fileName: "t3.md", text: IMPLEMENT_T3_REF },
+  { fileName: "terminal.md", text: IMPLEMENT_TERMINAL_REF },
 ];

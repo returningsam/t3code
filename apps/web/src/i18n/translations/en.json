@@ -17962,6 +17962,33 @@
   "b52370a0dcac31a2": "Replay panel animation preview",
   "beaacc8d135e7907": "Playbook",
   "82ecbc78a9a22717": "Reset to the built-in playbook",
+  "c81bf555a5b10f3b": "Installs the playbooks as native skills in Claude Code and Antigravity, so the same commands work in a plain claude or agy terminal session. T3 Code keeps the installed copies up to date.",
+  "409160e558f615e1": "Could not load the installed skills",
+  "4139aa950bc71942": "Checking installed skills…",
+  "9d05a56765d94bb0": "Installed",
+  "04cfe01079c19a6e": "Not installed",
+  "0ab8fd821e681975": "This connection cannot install or remove skills on this machine.",
+  "b3cfeb769109fac7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " skill installed"],
+        "other": [["count"], " skills installed"]
+      }
+    ]
+  ],
+  "20d73928587bed0d": [
+    ["name"],
+    " is skipped because a skill with that name already exists and T3 Code did not write it."
+  ],
+  "ed62329f13fb225d": [
+    ["name"],
+    " is skipped because an agent with that name already exists and T3 Code did not write it."
+  ],
+  "2811d1ef22776ca5": "Install",
+  "842e5207fbc95cac": "Uninstall",
+  "24dfdf92902d7243": "Not found on this machine",
   "1ecf552066a9867c": ["Send ", ["signal"]],
   "7048eb1a797cac72": [
     "Send ",
@@ -21435,6 +21462,8 @@
   "f023e8925f8c9dd4": "playbook skill clean worktrees stale merged remove prune gc instructions",
   "8c94b1bae9a4fd5a": "Heavy queue",
   "8fb96e7b3beb9da8": "heavy jobs queue lock status t3 run tests typecheck build",
+  "5370b61fbd150d2e": "Playbook skills",
+  "da5800694d9fcf8f": "install uninstall playbook skill native provider claude code antigravity agy terminal commands",
   "cac7d70a0cd22347": "hide fold running monitoring threads inbox sidebar shelf",
   "743dda5e37bdd614": "beta folders project tree classic sidebar",
   "43eeee8c6cc810b8": "beta boring sidebar folder rows multiline branch pull request details",

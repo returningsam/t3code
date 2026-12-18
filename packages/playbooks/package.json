@@ -18,6 +18,10 @@
     "./reviewSettings": {
       "types": "./src/reviewSettings.ts",
       "import": "./src/reviewSettings.ts"
+    },
+    "./skills": {
+      "types": "./src/skills.ts",
+      "import": "./src/skills.ts"
     }
   },
   "scripts": {

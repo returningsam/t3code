@@ -40,3 +40,14 @@ export const RESOLVE_BASE_BRANCH_BODY =
 
 export const REFERENCES_DIR_NOTE =
   "Paths starting with `references/` live in the `references/` folder beside this playbook file (not in the repository). Read one only when its trigger applies.";
+
+/** Opens a playbook that runs with T3 Code's tools or without them, and names the file for each. */
+export const ENVIRONMENT_FILE_PREAMBLE =
+  "**Environment file.** If T3 Code's tools are available in this session (for example `t3_thread_send`), read `references/t3.md` now; otherwise read `references/terminal.md` now. Both live in the `references/` folder beside this file, not in the repository. Follow the one you read alongside the steps below: where it names a tool or command for a step, use that one.";
+
+/** Opens a playbook that only runs with T3 Code's thread tools. */
+export const NEEDS_T3_PREAMBLE =
+  "**Environment check.** This playbook needs T3 Code's thread tools (for example `t3_thread_launch`). If they are not available in this session, read `references/terminal.md` in the `references/` folder beside this file and do what it says instead of the steps below.";
+
+export const TERMINAL_INTRO =
+  "T3 Code's tools are not available in this session. Wherever the main playbook names one, use what this file says instead. The `t3` command line tool still works here, so worktree, heavy queue, and screenshots commands run as written.";

@@ -436,6 +436,9 @@ import {
   ServerUpsertKeybindingResult,
 } from "./server.ts";
 import {
+  ServerPlaybookSkillsError,
+  ServerPlaybookSkillsInput,
+  ServerPlaybookSkillsStatus,
   ServerPreparePlaybookError,
   ServerPreparePlaybookInput,
   ServerPreparePlaybookResult,
@@ -696,6 +699,9 @@ export const WS_METHODS = {
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverPrepareTriage: "server.prepareTriage",
   serverPreparePlaybook: "server.preparePlaybook",
+  serverGetPlaybookSkills: "server.getPlaybookSkills",
+  serverInstallPlaybookSkills: "server.installPlaybookSkills",
+  serverUninstallPlaybookSkills: "server.uninstallPlaybookSkills",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
@@ -1328,6 +1334,24 @@ const WsServerPreparePlaybookRpc = Rpc.make(WS_METHODS.serverPreparePlaybook, {
   payload: ServerPreparePlaybookInput,
   success: ServerPreparePlaybookResult,
   error: Schema.Union([ServerPreparePlaybookError, EnvironmentAuthorizationError]),
+});
+
+const WsServerGetPlaybookSkillsRpc = Rpc.make(WS_METHODS.serverGetPlaybookSkills, {
+  payload: ServerPlaybookSkillsInput,
+  success: ServerPlaybookSkillsStatus,
+  error: Schema.Union([ServerPlaybookSkillsError, EnvironmentAuthorizationError]),
+});
+
+const WsServerInstallPlaybookSkillsRpc = Rpc.make(WS_METHODS.serverInstallPlaybookSkills, {
+  payload: ServerPlaybookSkillsInput,
+  success: ServerPlaybookSkillsStatus,
+  error: Schema.Union([ServerPlaybookSkillsError, EnvironmentAuthorizationError]),
+});
+
+const WsServerUninstallPlaybookSkillsRpc = Rpc.make(WS_METHODS.serverUninstallPlaybookSkills, {
+  payload: ServerPlaybookSkillsInput,
+  success: ServerPlaybookSkillsStatus,
+  error: Schema.Union([ServerPlaybookSkillsError, EnvironmentAuthorizationError]),
 });
 
 const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
@@ -2834,6 +2858,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
   WsServerPreparePlaybookRpc,
+  WsServerGetPlaybookSkillsRpc,
+  WsServerInstallPlaybookSkillsRpc,
+  WsServerUninstallPlaybookSkillsRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerGetPrOutcomeReportRpc,

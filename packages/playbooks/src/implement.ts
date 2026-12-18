@@ -57,9 +57,9 @@ Inspect the target code, then pick a routing role:
 | \`implementer-high\` | Bug needing tracing, or a feature, including multi-file (default when unsure) |
 | \`implementer-xhigh\` | Cause still unknown after a first look, or touches auth, migrations, concurrency, public API, or money |
 
-Launch one implementer with \`delegate_task\` (\`routingRole\`, \`role: "implementation"\`, \`isolation: "shared"\`, short \`title\`, no \`target\`). If \`delegate_task\` rejects \`routingRole\` (e.g. every candidate at or below the hard floor, default 15%, or no eligible provider), never retry without \`routingRole\` or drop to an unrouted target; stop and ask the user, quoting the message. If \`delegate_task\` is missing, implement it yourself by the same instructions, note it in the report, and add \`"self_fallback"\` to \`harness_fallbacks\`.
+Launch one implementer the way your environment file says, with the \`task\` below.
 
-Fill in the \`task\` below (drop the heavy-queue bullet only when neither \`t3_heavy_run\` nor the \`t3\` CLI exists):
+Fill in the \`task\` (drop the heavy-queue bullet only when neither \`t3_heavy_run\` nor the \`t3\` CLI exists):
 
 \`\`\`
 You implement one change in an existing git worktree at \`<worktree path>\`. Run every shell/git command inside \`<worktree path>\` (\`cd <worktree path> && ...\` or \`git -C <worktree path>\`; do not assume \`cd\` persists), pass \`cwd: "<worktree path>"\` to every \`t3_heavy_run\` call, and edit nothing outside it.
@@ -82,9 +82,7 @@ Stop without committing and report why if no real defect matches, the code alrea
 Report back: commit SHA (or stop reason), what changed and why, verification result, and any adjacent problems left alone.
 \`\`\`
 
-End your turn; completion wakes this thread. Do not poll or loop.
-
-Verify its work directly, not its summary: check \`git -C <worktree path> log origin/<base>..HEAD\` and run the verification command yourself (passing \`cwd: "<worktree path>"\` or inside \`<worktree path>\`). If it stopped, log \`pr_outcome\` \`event: "stopped"\` per \`references/outcome-logging.md\`, relay the reason, and stop. If wrong or incomplete, restart with what is missing, one tier higher if harder than judged. Record the actual implementer's \`providerInstanceId\`, \`model\` (\`implementer_model\`), \`effort\`, and model family (\`anthropic\`, \`gemini\`, or \`openai\`), or your own if implemented directly. Keep adjacent problems for the report.
+Verify its work directly once it finishes, not its summary: check \`git -C <worktree path> log origin/<base>..HEAD\` and run the verification command yourself (passing \`cwd: "<worktree path>"\` or inside \`<worktree path>\`). If it stopped, log \`pr_outcome\` \`event: "stopped"\` per \`references/outcome-logging.md\`, relay the reason, and stop. If wrong or incomplete, restart with what is missing, one tier higher if harder than judged. Record the actual implementer's \`providerInstanceId\`, \`model\` (\`implementer_model\`), \`effort\`, and model family (\`anthropic\`, \`gemini\`, or \`openai\`), or your own if implemented directly. Keep adjacent problems for the report.
 
 ## 4. Review before pushing
 

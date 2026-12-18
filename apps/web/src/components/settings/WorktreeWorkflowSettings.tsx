@@ -5,6 +5,7 @@ import { CleanSettings } from "./CleanSettings";
 import { CoordinateSettings } from "./CoordinateSettings";
 import { HeavyQueueSettings } from "./HeavyQueueSettings";
 import { ImplementSettings } from "./ImplementSettings";
+import { PlaybookSkillsSettings } from "./PlaybookSkillsSettings";
 import { ProjectContainerLayoutSettings } from "./ProjectContainerLayoutSettings";
 import { ReviewSettings } from "./ReviewSettings";
 import { ScopedSwitch } from "./ScopedSwitch";
@@ -22,6 +23,10 @@ export function WorktreeWorkflowSettings() {
   const anyConnectedEnabled = connectedEnvironments.some(
     (environment) => environment.serverConfig?.settings.worktreeWorkflowEnabled === true,
   );
+  const anyPlaybookSkills = connectedEnvironments.some(
+    (environment) => environment.serverConfig?.environment.capabilities.playbookSkills === true,
+  );
+  const showFeatures = enabled || anyConnectedEnabled;
   const updateSettings = useUpdateScopedSettings();
   const gt = useGT();
   return (
@@ -42,13 +47,18 @@ export function WorktreeWorkflowSettings() {
           />
         }
       />
-      {enabled || anyConnectedEnabled ? (
+      {showFeatures || anyPlaybookSkills ? (
         // Sibling of the switch row so read-only scopes do not make nested groups inert.
-        <div className="px-3 py-3 sm:px-4">
+        // Hidden while empty: with the switch off, only installed playbook skills show here.
+        <div className="px-3 py-3 has-[>:empty]:hidden sm:px-4">
           <div className="space-y-6 border-l-2 border-border/60 ps-3">
             {enabled ? <AgentRoutingSettings /> : null}
-            <ProjectContainerLayoutSettings />
-            <HeavyQueueSettings />
+            {showFeatures ? (
+              <>
+                <ProjectContainerLayoutSettings />
+                <HeavyQueueSettings />
+              </>
+            ) : null}
             {enabled ? (
               <>
                 <ImplementSettings />
@@ -58,6 +68,7 @@ export function WorktreeWorkflowSettings() {
                 <CleanSettings />
               </>
             ) : null}
+            <PlaybookSkillsSettings />
           </div>
         </div>
       ) : null}

@@ -1,11 +1,19 @@
 import {
+  REVIEW_LAUNCH_T3,
+  REVIEW_LAUNCH_TERMINAL,
   REVIEW_OUTCOME_LOGGING,
   REVIEW_RUN_BODY,
   REVIEW_SIZE_BODY,
   REVIEW_TRIAGE_CORE,
   REVIEW_UNDERSTAND_BODY,
 } from "./reviewProcedure.ts";
-import { heavyJobsSection, noT3FilesNote, RESOLVE_BASE_BRANCH_BODY } from "./shared.ts";
+import {
+  heavyJobsSection,
+  noT3FilesNote,
+  type PlaybookReference,
+  RESOLVE_BASE_BRANCH_BODY,
+  TERMINAL_INTRO,
+} from "./shared.ts";
 
 /** Runs one to five independent read-only reviews over a branch diff or pull request, then triages the findings. */
 export const REVIEW_PLAYBOOK = `# Review playbook
@@ -74,11 +82,40 @@ Report (omitting empty lines):
 - Adjacent items left alone on purpose.
 - For a checked-out PR, the branch you left.
 
-After triage finishes, log one \`review\` event per review round with \`record_pr_outcome\` when available (best-effort; never stall if absent, disabled, or failing). ${REVIEW_OUTCOME_LOGGING} Omit unknown fields.
-
 ## Stops
 
 - Empty or unresolvable diff: stop before spawning reviewers.
 - Dirty tree when a PR needs checkout: stop and ask.
 - Verification fails for a reason unrelated to applied findings: stop with actual output.
 `;
+
+const REVIEW_T3_REF = `# Running in T3 Code
+
+Follow the main playbook with T3 Code's tools. This file holds the parts that only apply here.
+
+## Reviewers (step 4)
+
+${REVIEW_LAUNCH_T3}
+
+## Outcome logging (step 7)
+
+After triage finishes, log one \`review\` event per review round with \`record_pr_outcome\` when available (best-effort; never stall if absent, disabled, or failing). ${REVIEW_OUTCOME_LOGGING} Omit unknown fields.
+`;
+
+const REVIEW_TERMINAL_REF = `# Running outside T3 Code
+
+${TERMINAL_INTRO}
+
+- Read pull requests with the forge's CLI. On GitHub pass \`-R <owner>/<repo>\` to every \`gh\` command.
+- Run every heavy command as \`~/.t3/bin/t3 run --queue heavy -- <command>\`.
+- Log no outcome; \`record_pr_outcome\` does not exist here.
+
+## Reviewers (step 4)
+
+${REVIEW_LAUNCH_TERMINAL}
+`;
+
+export const REVIEW_REFERENCES: readonly PlaybookReference[] = [
+  { fileName: "t3.md", text: REVIEW_T3_REF },
+  { fileName: "terminal.md", text: REVIEW_TERMINAL_REF },
+];

@@ -12,6 +12,7 @@ import {
   createProviderWorkspaceSnapshotRefreshAtomFamily,
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
+  hideOfferedPlaybookSkills,
   isProviderWorkspaceSnapshotScanning,
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
@@ -72,6 +73,48 @@ describe("getProviderSlashCommandsForSlashMenu", () => {
     expect(
       getProviderSlashCommandsForSlashMenu(slashCommands, skills).map((command) => command.name),
     ).toEqual(["compact"]);
+  });
+});
+
+describe("hideOfferedPlaybookSkills", () => {
+  const skills = [
+    {
+      name: "implement",
+      path: "/home/.claude/skills/implement/SKILL.md",
+      enabled: true,
+      t3Playbook: "implement" as const,
+    },
+    {
+      name: "herd-review",
+      path: "/home/.claude/skills/herd-review/SKILL.md",
+      enabled: true,
+      t3Playbook: "review" as const,
+    },
+    { name: "mine", path: "/home/.claude/skills/mine/SKILL.md", enabled: true },
+  ];
+  const slashCommands = [{ name: "implement" }, { name: "herd-review" }, { name: "compact" }];
+  const noneOffered = {
+    implement: false,
+    review: false,
+    screenshots: false,
+    coordinate: false,
+    clean: false,
+  };
+
+  it("hides an installed playbook and its command only while the composer offers that playbook", () => {
+    const visible = hideOfferedPlaybookSkills(skills, slashCommands, {
+      ...noneOffered,
+      implement: true,
+    });
+    expect(visible.skills.map((skill) => skill.name)).toEqual(["herd-review", "mine"]);
+    expect(visible.slashCommands.map((command) => command.name)).toEqual([
+      "herd-review",
+      "compact",
+    ]);
+    expect(hideOfferedPlaybookSkills(skills, slashCommands, noneOffered)).toEqual({
+      skills,
+      slashCommands,
+    });
   });
 });
 

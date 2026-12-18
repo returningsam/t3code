@@ -70,6 +70,7 @@ export interface SettingsSearchItem {
   readonly coordinateOnly?: boolean;
   readonly cleanOnly?: boolean;
   readonly heavyQueueOnly?: boolean;
+  readonly playbookSkillsOnly?: boolean;
   readonly containerLayoutConvertOnly?: boolean;
   readonly worktreeWorkflowOnly?: boolean;
   readonly cloudOnly?: boolean;
@@ -110,6 +111,7 @@ export interface SettingsSearchAvailability {
   readonly hasCoordinateEnvironment?: boolean;
   readonly hasCleanEnvironment?: boolean;
   readonly hasHeavyQueueEnvironment?: boolean;
+  readonly hasPlaybookSkillsEnvironment?: boolean;
   readonly hasContainerLayoutConvertEnvironment?: boolean;
   readonly hasWorktreeWorkflowEnvironment?: boolean;
 }
@@ -639,6 +641,20 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("heavy jobs queue lock status t3 run tests typecheck build")],
     environmentOnly: true,
     heavyQueueOnly: true,
+    worktreeWorkflowOnly: true,
+    scope: "environment-defaults",
+  },
+  {
+    id: "playbook-skills",
+    title: msg("Playbook skills"),
+    to: "/settings/labs",
+    searchTerms: [
+      msg(
+        "install uninstall playbook skill native provider claude code antigravity agy terminal commands",
+      ),
+    ],
+    environmentOnly: true,
+    playbookSkillsOnly: true,
     worktreeWorkflowOnly: true,
     scope: "environment-defaults",
   },
@@ -1930,6 +1946,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.coordinateOnly || availability.hasCoordinateEnvironment === true) &&
       (!item.cleanOnly || availability.hasCleanEnvironment === true) &&
       (!item.heavyQueueOnly || availability.hasHeavyQueueEnvironment === true) &&
+      (!item.playbookSkillsOnly || availability.hasPlaybookSkillsEnvironment === true) &&
       (!item.containerLayoutConvertOnly ||
         availability.hasContainerLayoutConvertEnvironment === true) &&
       (!item.worktreeWorkflowOnly || availability.hasWorktreeWorkflowEnvironment === true),

@@ -88,6 +88,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverPrepareTriage]: AuthOrchestrationOperateScope,
   // Writes the playbook an agent session starts from, as triage does.
   [WS_METHODS.serverPreparePlaybook]: AuthOrchestrationOperateScope,
+  // Writes skill and agent files into the provider homes on the server's machine.
+  [WS_METHODS.serverInstallPlaybookSkills]: AuthSettingsWriteScope,
+  [WS_METHODS.serverUninstallPlaybookSkills]: AuthSettingsWriteScope,
   [WS_METHODS.scheduledTasksUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksSetEnabled]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksDelete]: AuthOrchestrationOperateScope,

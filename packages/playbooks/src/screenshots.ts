@@ -1,4 +1,10 @@
-import { noT3FilesNote, RESOLVE_CONTAINER_AND_MAIN, t3LauncherNote } from "./shared.ts";
+import {
+  noT3FilesNote,
+  type PlaybookReference,
+  RESOLVE_CONTAINER_AND_MAIN,
+  t3LauncherNote,
+  TERMINAL_INTRO,
+} from "./shared.ts";
 
 /** Runs a repository's screenshot generator thread: captures, diffs, and attaches before and after screenshots for each requested pull request. */
 export const SCREENSHOTS_PLAYBOOK = `# Screenshots playbook
@@ -19,14 +25,12 @@ When launching Chrome/Chromium directly (not Playwright's default launcher), pas
 
 Requests come from other sessions (usually \`/screenshots <PR URL>\`, optionally \`check-only\`, plus screens, steps, states, and app inputs). Act on them within this authorization, one at a time in arrival order; wait until the current request replies before starting the next.
 
-Before starting, call \`t3_queue\` (\`action: "list"\`) and \`read\` any truncated start (queued requests may appear expanded as a link to this playbook plus PR URL). If a later queued request names the same PR URL, skip the current one and reply with its PR URL plus one line saying a newer request replaces it.
-
 ${RESOLVE_CONTAINER_AND_MAIN}
 Run \`git -C <main>\` and \`~/.t3/bin/t3 screenshots\` from \`<main>\`. Resolve \`<owner>/<repo>\` from \`git -C <main> remote get-url origin\` and pass \`-R <owner>/<repo>\` to every \`gh\` command.
 
 Create each fresh folder via \`mkdir -p <cache>/tmp && mktemp -d <cache>/tmp/run.XXXXXX\`.
 
-Thread title must start with \`Screenshot generator: <name>\` (\`git config -f <container>/.wt wt.name\` when legacy \`.wt\` exists, else \`basename <container>\`). Rename with \`t3_thread_update\` (\`action: "rename"\`) if different.
+\`<name>\` is \`git config -f <container>/.wt wt.name\` when legacy \`.wt\` exists, else \`basename <container>\`.
 
 Stay in this thread between requests. When asked to free memory, run \`~/.t3/bin/t3 screenshots down\` and reply with what it stopped.
 
@@ -149,7 +153,7 @@ Publish with \`~/.t3/bin/t3 screenshots attach <pr-url> <out-dir>\`. It uploads 
 
 ## 8. Reply
 
-For a T3 thread request, your last message of the turn is the reply (requester waits with \`t3_thread_wait\`; do not also call \`t3_thread_send\`). For peer messaging outside T3 (\`SendMessage\` / \`send_message\`), send back to the sender. For a user request in this thread, reply here.
+Deliver the reply the way your environment file says.
 
 First line: the PR's full URL. Then (omitting empty lines):
 
@@ -171,3 +175,36 @@ First line: the PR's full URL. Then (omitting empty lines):
 - \`gh\` older than 2.99.0: reply that it needs upgrading.
 - PR outside \`<owner>/<repo>\`: reply saying so.
 `;
+
+const SCREENSHOTS_T3_REF = `# Running in T3 Code
+
+Follow the main playbook with T3 Code's tools. This file holds the parts that only apply here.
+
+## Take the role (step 1)
+
+Thread title must start with \`Screenshot generator: <name>\`. Rename with \`t3_thread_update\` (\`action: "rename"\`) if different.
+
+Before starting each request, call \`t3_queue\` (\`action: "list"\`) and \`read\` any truncated start (queued requests may appear expanded as a link to this playbook plus PR URL). If a later queued request names the same PR URL, skip the current one and reply with its PR URL plus one line saying a newer request replaces it.
+
+## Reply (step 8)
+
+For a T3 thread request, your last message of the turn is the reply (requester waits with \`t3_thread_wait\`; do not also call \`t3_thread_send\`). For a user request in this thread, reply here.
+`;
+
+const SCREENSHOTS_TERMINAL_REF = `# Running outside T3 Code
+
+${TERMINAL_INTRO}
+
+## Take the role (step 1)
+
+There is no thread title to set and no request queue to read. Handle requests in the order they arrive.
+
+## Reply (step 8)
+
+For a request from a peer session (\`SendMessage\` / \`send_message\`), send the reply back to the sender. For a user request in this session, reply here.
+`;
+
+export const SCREENSHOTS_REFERENCES: readonly PlaybookReference[] = [
+  { fileName: "t3.md", text: SCREENSHOTS_T3_REF },
+  { fileName: "terminal.md", text: SCREENSHOTS_TERMINAL_REF },
+];

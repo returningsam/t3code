@@ -30,19 +30,7 @@ export const REVIEW_RUN_BODY = `Assign one concrete, non-overlapping lens per re
 | 3 | Correctness, regressions, conventions |
 | 4 or 5 | One per risk area or risk flag; regressions is always its own lens |
 
-Map lenses 1 to N onto slots 1 to N in "Review settings" at the end of the main playbook file. Ignore unused slots; run any reviewer past the configured slot count as automatic.
-
-Launch all reviewers in parallel in one turn with \`delegate_task\` (\`role: "review"\`, \`isolation: "shared"\`, \`mode: "async"\`, \`title\` naming the lens):
-
-- **Pinned slot.** Pass its \`target\` (\`providerInstanceId\`, \`model\`) and no \`routingRole\`. If unavailable or rejected, fall back to automatic routing for that lens, note it in the report, and record \`fallback: "pinned_target_fallback"\`.
-- **Auto, 1 reviewer, no risk flags.** \`routingRole: "reviewer-conventions"\`, no \`target\`.
-- **Auto, 1 reviewer, with risk flags.** \`routingRole: "reviewer-risk"\`, no \`target\`.
-- **Auto, 2 reviewers, no risk flags.** \`routingRole: "reviewer-core"\`, no \`target\`.
-- **Auto, 3+ reviewers or 2+ with risk flags (mixed review).** Keep the conventions lens on \`routingRole: "reviewer-conventions"\` with no \`mixedReview\`. Number all other lenses from slot 0 in lens order, counting pinned lenses (lens 1 is slot 0, lens 2 is slot 1 even if one is pinned; a pinned fallback uses its own slot). Pass no \`target\`, \`routingRole: "reviewer-risk"\` for a risk-flag lens (in a 2-reviewer risk-flag run, the regressions lens) or \`"reviewer-core"\` for correctness/regressions/subsystem, and \`mixedReview: { slot: <n>, implementerFamily: <family> }\`. Set \`implementerFamily\` to \`anthropic\`, \`gemini\`, or \`openai\`; omit when unknown or other (e.g. external PR or unknown implementer) so the router uses your family. Note \`routing.family\` and \`routing.mixed\` with provider, model, and effort from each result; when \`routing.mixed\` is \`false\`, note single-family fallback in the report and record \`fallback: "single_family"\` on that reviewer entry.
-
-If \`delegate_task\` rejects \`routingRole\` (e.g. quota floor or no eligible provider), never retry without \`routingRole\` or drop to an unrouted target; stop and ask the user, quoting the message. This applies to fallback from a rejected pinned \`target\` too. If \`delegate_task\` is missing, review each lens yourself by the same instructions, note it in the report, and record \`fallback: "self_fallback"\` on each reviewer entry.
-
-Each \`task\` (fill placeholders):
+Launch all reviewers in parallel in one turn the way your environment file says. Each \`task\` (fill placeholders):
 
 \`\`\`
 You review one lens of a code change in \`<path>\`. Run every git/shell command inside \`<path>\` (\`git -C <path>\` or \`cd <path> && ...\`; do not assume \`cd\` persists) and confirm with \`pwd\`.
@@ -58,7 +46,31 @@ If T3 Code declines a command and says to continue without it, do not retry or w
 Return findings, most severe first: \`file:line\`, one-sentence claim, concrete failure or cost, specific fix, and label (\`blocking\` if wrong or breaks something, \`worth fixing\`, or \`nit\`). If none, say so; do not manufacture findings.
 \`\`\`
 
-End your turn while reviewers run; each completion wakes this thread. Do not poll or loop. Continue once every reviewer reports.`;
+Continue once every reviewer reports.`;
+
+/** How T3 Code launches the reviewers: `delegate_task`, slot routing, and mixed-family review. */
+export const REVIEW_LAUNCH_T3 = `Map lenses 1 to N onto slots 1 to N in "Review settings" at the end of the main playbook file. Ignore unused slots; run any reviewer past the configured slot count as automatic.
+
+Launch all reviewers in parallel in one turn with \`delegate_task\` (\`role: "review"\`, \`isolation: "shared"\`, \`mode: "async"\`, \`title\` naming the lens), each with the \`task\` from the review procedure:
+
+- **Pinned slot.** Pass its \`target\` (\`providerInstanceId\`, \`model\`) and no \`routingRole\`. If unavailable or rejected, fall back to automatic routing for that lens, note it in the report, and record \`fallback: "pinned_target_fallback"\`.
+- **Auto, 1 reviewer, no risk flags.** \`routingRole: "reviewer-conventions"\`, no \`target\`.
+- **Auto, 1 reviewer, with risk flags.** \`routingRole: "reviewer-risk"\`, no \`target\`.
+- **Auto, 2 reviewers, no risk flags.** \`routingRole: "reviewer-core"\`, no \`target\`.
+- **Auto, 3+ reviewers or 2+ with risk flags (mixed review).** Keep the conventions lens on \`routingRole: "reviewer-conventions"\` with no \`mixedReview\`. Number all other lenses from slot 0 in lens order, counting pinned lenses (lens 1 is slot 0, lens 2 is slot 1 even if one is pinned; a pinned fallback uses its own slot). Pass no \`target\`, \`routingRole: "reviewer-risk"\` for a risk-flag lens (in a 2-reviewer risk-flag run, the regressions lens) or \`"reviewer-core"\` for correctness/regressions/subsystem, and \`mixedReview: { slot: <n>, implementerFamily: <family> }\`. Set \`implementerFamily\` to \`anthropic\`, \`gemini\`, or \`openai\`; omit when unknown or other (e.g. external PR or unknown implementer) so the router uses your family. Note \`routing.family\` and \`routing.mixed\` with provider, model, and effort from each result; when \`routing.mixed\` is \`false\`, note single-family fallback in the report and record \`fallback: "single_family"\` on that reviewer entry.
+
+If \`delegate_task\` rejects \`routingRole\` (e.g. quota floor or no eligible provider), never retry without \`routingRole\` or drop to an unrouted target; stop and ask the user, quoting the message. This applies to fallback from a rejected pinned \`target\` too. If \`delegate_task\` is missing, review each lens yourself by the same instructions, note it in the report, and record \`fallback: "self_fallback"\` on each reviewer entry.
+
+End your turn while reviewers run; each completion wakes this thread. Do not poll or loop.`;
+
+/** How a session without T3 Code's tools launches the reviewers: the provider's own subagents. */
+export const REVIEW_LAUNCH_TERMINAL = `Launch every reviewer in parallel in one turn as a read-only subagent on this session's own provider, one per lens, each with the \`task\` from the review procedure:
+
+- **Claude Code.** Use the \`Agent\` tool with \`herd-reviewer-medium\` for a conventions lens or a lone reviewer on docs, copy, or config; \`herd-reviewer-high\` for correctness, regressions, and subsystem lenses; and \`herd-reviewer-xhigh\` for a risk-flag lens. T3 Code installs these in \`~/.claude/agents\` with the editing tools blocked. If one is missing, use the general-purpose subagent with the same task and note it in the report.
+- **Antigravity CLI.** Use \`invoke_subagent\` with the \`research\` type, which cannot edit files. If it cannot read the diff, use the \`self\` type with the same task.
+- **Another agent.** Use its own read-only subagent. Without one, review each lens yourself by the same instructions and note it in the report.
+
+Every reviewer runs on this provider, so there are no pinned slots and no mixed-family review; say so in the report. Ignore "Review settings" at the end of the main playbook file, which routes T3 Code reviewers, and size the review from the sizing table or a count pinned in the message.`;
 
 export const REVIEW_TRIAGE_CORE = `Merge findings and drop duplicates, tracking which reviewer(s) and model family proposed each:
 

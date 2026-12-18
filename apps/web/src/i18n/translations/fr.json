@@ -18266,6 +18266,33 @@
   "b52370a0dcac31a2": "Rejouer l’aperçu de l’animation du panneau",
   "beaacc8d135e7907": "Playbook",
   "82ecbc78a9a22717": "Rétablir le playbook intégré",
+  "c81bf555a5b10f3b": "Installe les playbooks comme skills natifs dans Claude Code et Antigravity, pour que les mêmes commandes fonctionnent dans une simple session de terminal claude ou agy. T3 Code tient à jour les copies installées.",
+  "409160e558f615e1": "Impossible de charger les skills installés",
+  "4139aa950bc71942": "Vérification des skills installés…",
+  "9d05a56765d94bb0": "Installés",
+  "04cfe01079c19a6e": "Non installés",
+  "0ab8fd821e681975": "Cette connexion ne peut pas installer ni supprimer de skills sur cette machine.",
+  "b3cfeb769109fac7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " skill installé"],
+        "other": [["count"], " skills installés"]
+      }
+    ]
+  ],
+  "20d73928587bed0d": [
+    ["name"],
+    " est ignoré, car un skill portant ce nom existe déjà et T3 Code ne l'a pas écrit."
+  ],
+  "ed62329f13fb225d": [
+    ["name"],
+    " est ignoré, car un agent portant ce nom existe déjà et T3 Code ne l'a pas écrit."
+  ],
+  "2811d1ef22776ca5": "Installer",
+  "842e5207fbc95cac": "Désinstaller",
+  "24dfdf92902d7243": "Introuvable sur cette machine",
   "1ecf552066a9867c": ["Envoyer ", ["signal"]],
   "7048eb1a797cac72": [
     "Envoyer ",
@@ -21804,6 +21831,8 @@
   "f023e8925f8c9dd4": "playbook skill clean worktrees obsolètes fusionnés supprimer nettoyer gc instructions",
   "8c94b1bae9a4fd5a": "File lourde",
   "8fb96e7b3beb9da8": "file lourde tâches verrou statut heavy queue lock t3 run tests typecheck build",
+  "5370b61fbd150d2e": "Skills des playbooks",
+  "da5800694d9fcf8f": "installer désinstaller playbook skill natif fournisseur install uninstall claude code antigravity agy terminal commandes",
   "cac7d70a0cd22347": "masquer regrouper en cours surveillance fils boîte de réception barre latérale étagère",
   "743dda5e37bdd614": "bêta dossiers arborescence de projets barre latérale classique",
   "43eeee8c6cc810b8": "bêta barre latérale classique lignes de dossier multiligne branche détails pull request",

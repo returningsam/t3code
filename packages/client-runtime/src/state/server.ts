@@ -1970,6 +1970,22 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId, input }) => JSON.stringify([environmentId, input]),
       },
     }),
+    /** Which playbooks are installed as provider skills on the server's machine. */
+    playbookSkillsStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:playbook-skills-status",
+      tag: WS_METHODS.serverGetPlaybookSkills,
+      staleTimeMs: 0,
+    }),
+    installPlaybookSkills: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:install-playbook-skills",
+      tag: WS_METHODS.serverInstallPlaybookSkills,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    uninstallPlaybookSkills: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:uninstall-playbook-skills",
+      tag: WS_METHODS.serverUninstallPlaybookSkills,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
     databaseStorage,
     databaseCompactionRecommendations,
     reclaimDatabaseSpace: createEnvironmentRpcCommand(runtime, {

@@ -1,11 +1,12 @@
 import { AgentRoutingRole, MAX_PLAYBOOK_INSTRUCTIONS_LENGTH } from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
 
-import { type Playbook, PLAYBOOKS } from "./registry.ts";
+import { type Playbook, playbookMainText, PLAYBOOKS } from "./registry.ts";
 
 const referencesOf = (playbook: Playbook) => playbook.references ?? [];
+const mainText = (playbook: Playbook) => playbookMainText(playbook, playbook.text);
 const fullText = (playbook: Playbook) =>
-  [playbook.text, ...referencesOf(playbook).map((ref) => ref.text)].join("\n\n");
+  [mainText(playbook), ...referencesOf(playbook).map((ref) => ref.text)].join("\n\n");
 
 it("names only routing roles that delegate_task accepts", () => {
   // Prose that names a renamed role still type-checks, and delegate_task then rejects it.
@@ -49,7 +50,7 @@ it("keeps companion reference filenames safe, linked from the main file, and fre
     for (const ref of refs) {
       expect(ref.fileName).toMatch(/^[a-z0-9-]+\.md$/);
       expect(ref.text.trim()).not.toBe("");
-      expect(playbook.text, `${playbook.id} never links references/${ref.fileName}`).toContain(
+      expect(mainText(playbook), `${playbook.id} never links references/${ref.fileName}`).toContain(
         `references/${ref.fileName}`,
       );
     }
@@ -157,6 +158,17 @@ it("keeps implement and review playbooks aligned on shared review, workflow, and
     expect(text).toContain("only this model family reported");
     expect(text).toContain("diff_lines");
   }
+});
+
+it("gives every playbook that needs T3 Code a way to run or stop without its tools", () => {
+  // A copy installed as a provider skill also runs in a plain terminal session.
+  for (const playbook of Object.values(PLAYBOOKS)) {
+    const names = referencesOf(playbook).map((ref) => ref.fileName);
+    expect(names.includes("terminal.md"), `${playbook.id} terminal companion`).toBe(
+      /\bt3_[a-z_]+|delegate_task/.test(fullText(playbook)),
+    );
+  }
+  expect(fullText(PLAYBOOKS.coordinate)).toContain("it cannot run in this session");
 });
 
 it("does not reference retired wt plugin commands", () => {

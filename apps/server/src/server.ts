@@ -241,6 +241,7 @@ import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PlaybookService from "./playbooks/PlaybookService.ts";
+import * as PlaybookSkills from "./playbooks/PlaybookSkills.ts";
 import * as DesktopTelemetryReceiver from "./resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as NativeTelemetryClient from "./resourceTelemetry/NativeTelemetryClient.ts";
 import * as ResourceAttribution from "./resourceTelemetry/ResourceAttribution.ts";
@@ -367,9 +368,11 @@ const layerPrOutcomes = PrOutcomes.layer.pipe(
 
 const layerHeavyQueue = HeavyQueueService.layer.pipe(Layer.provide(layerServerSettings));
 
-// Shared between the runtime (which expands leading `/implement`-style commands on dispatch)
-// and RPC handlers so memoization keeps one instance.
-const layerPlaybooks = PlaybookService.layer.pipe(Layer.provide(layerServerSettings));
+// Shared between the runtime (which expands leading `/implement`-style commands on dispatch,
+// or leaves them for an installed provider skill) and RPC handlers so memoization keeps one instance.
+const layerPlaybooks = Layer.merge(PlaybookService.layer, PlaybookSkills.layer).pipe(
+  Layer.provide(layerServerSettings),
+);
 
 const layerResourceDiagnostics = Layer.mergeAll(
   HostResources.layer.pipe(Layer.provide(layerNativeTelemetry)),
