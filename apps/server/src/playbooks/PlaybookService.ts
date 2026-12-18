@@ -85,7 +85,7 @@ const make = Effect.gen(function* () {
     playbookId: "implement" | "screenshots",
   ) =>
     settings.playbooks[playbookId].enabled
-      ? writePlaybookFile(playbookId, renderPlaybookMain(settings, playbookId)).pipe(
+      ? writePlaybookFile(playbookId, renderPlaybookMain(settings, playbookId, "linked")).pipe(
           Effect.map((prompt) => prompt.trimEnd()),
         )
       : Effect.succeed(null);
@@ -101,7 +101,10 @@ const make = Effect.gen(function* () {
       }
       const prompt = yield* Effect.gen(function* () {
         if (playbook.id !== "coordinate") {
-          return yield* writePlaybookFile(playbook.id, renderPlaybookMain(settings, playbook.id));
+          return yield* writePlaybookFile(
+            playbook.id,
+            renderPlaybookMain(settings, playbook.id, "linked"),
+          );
         }
         const [implementPrompt, screenshotsPrompt] = yield* Effect.all([
           prepareCompanion(settings, "implement"),
@@ -109,7 +112,10 @@ const make = Effect.gen(function* () {
         ]);
         return yield* writePlaybookFile(
           "coordinate",
-          renderPlaybookMain(settings, "coordinate", { implementPrompt, screenshotsPrompt }),
+          renderPlaybookMain(settings, "coordinate", "linked", {
+            implementPrompt,
+            screenshotsPrompt,
+          }),
         );
       }).pipe(Effect.mapError(fail));
       return { prompt };

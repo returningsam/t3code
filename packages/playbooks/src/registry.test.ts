@@ -4,7 +4,8 @@ import { expect, it } from "vite-plus/test";
 import { type Playbook, playbookMainText, PLAYBOOKS } from "./registry.ts";
 
 const referencesOf = (playbook: Playbook) => playbook.references ?? [];
-const mainText = (playbook: Playbook) => playbookMainText(playbook, playbook.text);
+// The skill copy names every companion file; the linked copy names only `t3.md`.
+const mainText = (playbook: Playbook) => playbookMainText(playbook, playbook.text, "skill");
 const fullText = (playbook: Playbook) =>
   [mainText(playbook), ...referencesOf(playbook).map((ref) => ref.text)].join("\n\n");
 
@@ -166,6 +167,11 @@ it("gives every playbook that needs T3 Code a way to run or stop without its too
     const names = referencesOf(playbook).map((ref) => ref.fileName);
     expect(names.includes("terminal.md"), `${playbook.id} terminal companion`).toBe(
       /\bt3_[a-z_]+|delegate_task/.test(fullText(playbook)),
+    );
+    // A linked copy runs in a T3 thread, where a session that defers T3 Code's tools lists too
+    // few of them to choose a file by.
+    expect(playbookMainText(playbook, playbook.text, "linked")).not.toContain(
+      "references/terminal.md",
     );
   }
   expect(fullText(PLAYBOOKS.coordinate)).toContain("it cannot run in this session");

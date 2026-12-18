@@ -4,19 +4,17 @@ import { type Playbook, PLAYBOOKS } from "./registry.ts";
 
 const MANAGED_KEY = "t3-code-managed";
 const VERSION_KEY = "t3-code-version";
-const AGENT_MARKER = "agent";
-// Bump when the frontmatter or layout of a written file changes without its text changing.
-const SKILL_FORMAT = 1;
 
 const FRONTMATTER_PATTERN = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
-const METADATA_PATTERN = /^metadata:[ \t]*\r?\n((?:[ \t]+\S.*(?:\r?\n|$))+)/m;
+// Only the two-space children `markerLines` writes: a deeper key or a re-indented block is not T3 Code's.
+const METADATA_PATTERN = /^metadata:[ \t]*\r?\n((?: {2}\S.*(?:\r?\n|$))+)/m;
 const metadataValuePattern = (key: string) =>
-  new RegExp(`^[ \\t]+${key}:[ \\t]*"?([A-Za-z0-9_-]+)"?[ \\t]*$`, "m");
+  new RegExp(`^ {2}${key}:[ \\t]*"?([A-Za-z0-9_-]+)"?[ \\t]*\\r?$`, "m");
 const MANAGED_PATTERN = metadataValuePattern(MANAGED_KEY);
 const VERSION_PATTERN = metadataValuePattern(VERSION_KEY);
 
 export interface ManagedFileMarker {
-  /** A playbook id on a skill's files, or `agent` on a reviewer agent. */
+  /** A playbook id on a skill's files, or the agent's own name on a reviewer agent. */
   readonly managed: string;
   readonly version: string;
 }
@@ -37,10 +35,6 @@ export function managedPlaybook(marker: ManagedFileMarker | undefined): Playbook
     : undefined;
 }
 
-export function isManagedAgent(marker: ManagedFileMarker | undefined): boolean {
-  return marker?.managed === AGENT_MARKER;
-}
-
 const markerLines = (managed: string, version: string) =>
   `metadata:\n  ${MANAGED_KEY}: ${managed}\n  ${VERSION_KEY}: "${version}"`;
 
@@ -53,15 +47,9 @@ interface PlaybookSkillFile {
   readonly contents: string;
 }
 
-/** What a playbook skill's content version hashes: every input of `renderPlaybookSkill` but the version. */
+/** What a playbook skill's content version hashes: every file as written, with the version blank. */
 export function playbookSkillDigestSource(playbook: Playbook, main: string): string {
-  return JSON.stringify([
-    SKILL_FORMAT,
-    playbook.command,
-    playbook.description,
-    main,
-    (playbook.references ?? []).map((ref) => [ref.fileName, ref.text]),
-  ]);
+  return JSON.stringify(renderPlaybookSkill({ playbook, main, version: "" }));
 }
 
 /**
@@ -70,7 +58,7 @@ export function playbookSkillDigestSource(playbook: Playbook, main: string): str
  */
 export function renderPlaybookSkill(input: {
   readonly playbook: Playbook;
-  /** The same main text the linked playbook file carries. */
+  /** The main text of the skill copy, which differs from the linked file only in its preamble. */
   readonly main: string;
   readonly version: string;
 }): readonly PlaybookSkillFile[] {
@@ -121,7 +109,7 @@ const REVIEWER_AGENTS = [
 export const REVIEWER_AGENT_PLAYBOOKS: readonly PlaybookId[] = ["implement", "review"];
 
 export function reviewerAgentDigestSource(): string {
-  return JSON.stringify([SKILL_FORMAT, REVIEWER_AGENTS, REVIEWER_AGENT_BODY]);
+  return JSON.stringify(renderReviewerAgents(""));
 }
 
 interface ReviewerAgentFile {
@@ -135,6 +123,6 @@ export function renderReviewerAgents(version: string): readonly ReviewerAgentFil
   return REVIEWER_AGENTS.map((agent) => ({
     name: agent.name,
     fileName: `${agent.name}.md`,
-    contents: `---\nname: ${agent.name}\ndescription: ${JSON.stringify(agent.description)}\nmodel: ${agent.model}\neffort: ${agent.effort}\ndisallowedTools: Edit, Write, NotebookEdit, Agent\n${markerLines(AGENT_MARKER, version)}\n---\n\n${REVIEWER_AGENT_BODY}`,
+    contents: `---\nname: ${agent.name}\ndescription: ${JSON.stringify(agent.description)}\nmodel: ${agent.model}\neffort: ${agent.effort}\ndisallowedTools: Edit, Write, NotebookEdit, Agent\n${markerLines(agent.name, version)}\n---\n\n${REVIEWER_AGENT_BODY}`,
   }));
 }

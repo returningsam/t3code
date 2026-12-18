@@ -623,6 +623,47 @@ describe("settings mutation authorization", () => {
       }),
   );
 
+  it.effect(
+    "does not let a settings grant write playbook skills into the host's provider homes",
+    () =>
+      Effect.gen(function* () {
+        type SkillWrite =
+          | typeof WS_METHODS.serverInstallPlaybookSkills
+          | typeof WS_METHODS.serverUninstallPlaybookSkills;
+        const skillWrites = WsRpcGroup.omit(
+          ...[...WsRpcGroup.requests.keys()].filter(
+            (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, SkillWrite> =>
+              tag !== WS_METHODS.serverInstallPlaybookSkills &&
+              tag !== WS_METHODS.serverUninstallPlaybookSkills,
+          ),
+        );
+        let handled = false;
+        const handle = () =>
+          Effect.sync(() => {
+            handled = true;
+            return { providers: [] };
+          });
+        const client = yield* RpcTest.makeClient(skillWrites).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              skillWrites.toLayerHandler(WS_METHODS.serverInstallPlaybookSkills, handle),
+              skillWrites.toLayerHandler(WS_METHODS.serverUninstallPlaybookSkills, handle),
+              RpcAuthorization.layer([AuthSettingsWriteScope]),
+            ),
+          ),
+        );
+        for (const method of [
+          WS_METHODS.serverInstallPlaybookSkills,
+          WS_METHODS.serverUninstallPlaybookSkills,
+        ] as const) {
+          expect(yield* client[method]({}).pipe(Effect.flip)).toMatchObject({
+            requiredPermission: AuthProvidersManageScope,
+          });
+        }
+        expect(handled).toBe(false);
+      }),
+  );
+
   it.effect("saving project scripts or playbook text also needs task operation", () =>
     Effect.gen(function* () {
       const projectId = ProjectId.make("project-1");

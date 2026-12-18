@@ -1650,6 +1650,13 @@ it.effect(
                     path: "/home/.claude/skills/herd-review/SKILL.md",
                     enabled: true,
                   },
+                  // Uninstalled since the scan: the snapshot still marks it, the file is gone.
+                  {
+                    name: "screenshots",
+                    path: "/home/.claude/skills/screenshots/SKILL.md",
+                    enabled: true,
+                    t3Playbook: "screenshots",
+                  },
                 ],
               } as never,
             ]),
@@ -1691,6 +1698,7 @@ it.effect(
             ["/implement installed", claudeInstanceId],
             ["$implement installed", claudeInstanceId],
             ["/herd-review out of date", claudeInstanceId],
+            ["$screenshots removed", claudeInstanceId],
           ] as const
         ).entries()) {
           yield* threads.dispatch({
@@ -1717,6 +1725,7 @@ it.effect(
         "/implement installed",
         "$implement installed",
         "Read [review-playbook.md](/state/review-playbook.md) and follow it. out of date",
+        "Read [screenshots-playbook.md](/state/screenshots-playbook.md) and follow it. removed",
       ]);
     }),
 );

@@ -1,6 +1,6 @@
 import type { PlaybookId, ServerSettings } from "@t3tools/contracts";
 import { coordinateSettingsSection } from "@t3tools/playbooks/coordinateSettings";
-import { PLAYBOOKS, playbookMainText } from "@t3tools/playbooks/registry";
+import { type PlaybookCopy, PLAYBOOKS, playbookMainText } from "@t3tools/playbooks/registry";
 import { reviewSettingsSection } from "@t3tools/playbooks/reviewSettings";
 
 /** What a Coordinate copy tells the coordinator to start its helper threads with; null for a playbook that is off. */
@@ -12,26 +12,27 @@ export interface CoordinatePrompts {
 const NO_COORDINATE_PROMPTS: CoordinatePrompts = { implementPrompt: null, screenshotsPrompt: null };
 
 /**
- * The main text of every copy of a playbook under `settings`: its preamble, the built-in or
- * edited instructions, and the sections settings add. The linked file and the provider skill
- * both start from this, so they cannot drift.
+ * The main text of a copy of a playbook under `settings`: its preamble, the built-in or edited
+ * instructions, and the sections settings add. The linked file and the provider skill both
+ * render here and differ only in the preamble, so their instructions cannot drift.
  */
 export function renderPlaybookMain(
   settings: ServerSettings,
   playbookId: PlaybookId,
+  copy: PlaybookCopy,
   coordinatePrompts: CoordinatePrompts = NO_COORDINATE_PROMPTS,
 ): string {
   const playbook = PLAYBOOKS[playbookId];
   const instructions = (settings.playbooks[playbookId].instructions ?? playbook.text).trimEnd();
   if (playbookId === "screenshots" || playbookId === "clean") {
-    return playbookMainText(playbook, `${instructions}\n`);
+    return playbookMainText(playbook, `${instructions}\n`, copy);
   }
   if (playbookId === "coordinate") {
     const section = coordinateSettingsSection({
       coordinate: settings.coordinate,
       ...coordinatePrompts,
     });
-    return playbookMainText(playbook, `${instructions}\n\n${section}`);
+    return playbookMainText(playbook, `${instructions}\n\n${section}`, copy);
   }
   const reviewSettings = reviewSettingsSection(settings.playbooks.reviewers, { sizing: "risk" });
   const companion =
@@ -44,5 +45,5 @@ export function renderPlaybookMain(
           "",
         ].join("\n")
       : "";
-  return playbookMainText(playbook, `${instructions}\n\n${reviewSettings}${companion}`);
+  return playbookMainText(playbook, `${instructions}\n\n${reviewSettings}${companion}`, copy);
 }

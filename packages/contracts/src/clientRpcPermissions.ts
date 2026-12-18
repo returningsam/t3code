@@ -159,6 +159,13 @@ export function clientRpcRequiredScopes(
   if (method === WS_METHODS.workspaceConvertToContainerLayout) {
     return [AuthSettingsWriteScope, AuthOrchestrationOperateScope, AuthSourceControlWriteScope];
   }
+  // The files change what the host's providers load, in T3 Code and in a plain terminal.
+  if (
+    method === WS_METHODS.serverInstallPlaybookSkills ||
+    method === WS_METHODS.serverUninstallPlaybookSkills
+  ) {
+    return [AuthSettingsWriteScope, AuthProvidersManageScope];
+  }
   return Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
     ? [CLIENT_GUARDED_RPC_SCOPES[method as ClientGuardedRpcTag]]
     : [];

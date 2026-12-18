@@ -114,8 +114,9 @@ Clean needs **Settings → Labs → Worktree workflow tools** turned on. Its set
 Most of the playbooks can also run in a plain `claude` or `agy` terminal session, outside T3 Code. Under **Settings → Labs → Worktree workflow tools**, **Playbook skills** has an **Install** button for each machine. It writes every playbook that is turned on as a skill for Claude Code, in `~/.claude/skills/<name>/`, and for Antigravity, in `~/.gemini/config/skills/<name>/`, on that machine. Claude Code also gets three reviewer agents in `~/.claude/agents/`, which cannot edit files. After that, `/implement`, `/herd-review`, `/screenshots`, and `/clean` work in those sessions. `/coordinate` needs T3 Code threads, so in a terminal session it says so and stops. The composer in T3 Code still lists each command once.
 
 - T3 Code rewrites the installed copies when you change a playbook's settings or text, and after an app update. It only refreshes copies that are already installed.
-- In a T3 Code thread on Claude or Antigravity CLI, a typed command such as `/implement` runs the installed copy. Other providers, and a copy that is out of date, get the playbook the way they did before.
-- A name your own skill or agent already uses is skipped. T3 Code never overwrites a file it did not write, and Settings lists each skipped name.
+- In a T3 Code thread on Claude, a typed command such as `/implement` runs the installed copy. Other providers, and a copy that is out of date, get the playbook the way they did before.
+- A name your own skill, agent, or Claude command already uses is skipped. T3 Code never overwrites a file it did not write, and Settings lists each skipped name.
+- An installed Claude skill runs ahead of a project's own skill with the same name. Uninstall, or turn that playbook off before you install, if a repository brings its own.
 - A provider with no home folder on the machine shows as not found, and nothing is installed for it.
 - **Uninstall** removes only the files T3 Code wrote.
-- With the Labs switch off, the installed files stay as ordinary provider skills. **Uninstall** stays in Settings until you remove them.
+- With the Labs switch off, the installed files stay as ordinary provider skills, and T3 Code still keeps them up to date. **Uninstall** stays in Settings until you remove them.

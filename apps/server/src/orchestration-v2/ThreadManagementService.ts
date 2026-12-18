@@ -638,11 +638,10 @@ const FORCE_STOP_REASON = "Force stopped by user";
 const FORCE_STOP_RELEASE_WAIT = "10 seconds";
 const isForceStopThreadError = Schema.is(OrchestrationV2ForceStopThreadError);
 
-// Providers checked to load a typed `/name` skill and the reference files beside it.
-const NATIVE_PLAYBOOK_SKILL_DRIVERS: ReadonlySet<string> = new Set([
-  "claudeAgent",
-  "antigravityCli",
-]);
+// Claude gets T3 Code's instructions in its system prompt whatever the prompt starts with.
+// Antigravity CLI runs typed skills too, but an ACP prompt that starts with `/` is sent without
+// T3 Code's per-turn instructions, so its threads keep the linked file.
+const NATIVE_PLAYBOOK_SKILL_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent"]);
 
 const make = Effect.gen(function* () {
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -920,8 +919,10 @@ const make = Effect.gen(function* () {
         skill === undefined || Option.isNone(playbookSkills)
           ? undefined
           : yield* playbookSkills.value.inspect(skill.path);
-      if (installed?.playbook === parsed.playbook) {
-        return installed.current &&
+      // The snapshot's mark covers a copy removed since the scan: the provider no longer has it.
+      if (installed?.playbook === parsed.playbook || skill?.t3Playbook === parsed.playbook) {
+        return installed?.playbook === parsed.playbook &&
+          installed.current &&
           skill?.enabled === true &&
           NATIVE_PLAYBOOK_SKILL_DRIVERS.has(entries.driver)
           ? ("installed" as const)

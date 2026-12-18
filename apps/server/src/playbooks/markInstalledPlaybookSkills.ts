@@ -20,14 +20,15 @@ export const markInstalledPlaybookSkills = Effect.fn("markInstalledPlaybookSkill
   return yield* Effect.forEach(skills, (skill) => {
     if (!PLAYBOOK_COMMANDS.has(skill.name)) return Effect.succeed(skill);
     return fileSystem.readFileString(skill.path).pipe(
-      Effect.map((contents) => {
-        const playbook = managedPlaybook(readManagedMarker(contents));
+      Effect.map(readManagedMarker),
+      Effect.orElseSucceed(() => undefined),
+      Effect.map((marker) => {
+        const playbook = managedPlaybook(marker);
         const { t3Playbook: _stale, ...unmarked } = skill;
         return playbook !== undefined && PLAYBOOKS[playbook].command === skill.name
           ? { ...unmarked, t3Playbook: playbook }
           : unmarked;
       }),
-      Effect.orElseSucceed(() => skill),
     );
   });
 });

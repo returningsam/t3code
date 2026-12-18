@@ -12,7 +12,6 @@ import {
 } from "@t3tools/contracts";
 import { PLAYBOOKS } from "@t3tools/playbooks/registry";
 import {
-  isManagedAgent,
   type ManagedFileMarker,
   managedPlaybook,
   playbookSkillDigestSource,
@@ -30,10 +29,12 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { type CoordinatePrompts, renderPlaybookMain } from "./playbookMain.ts";
 
@@ -54,7 +55,7 @@ export class PlaybookSkills extends Context.Service<
     /** Writes every turned-on playbook whose name is free or already T3 Code's. */
     readonly install: Effect.Effect<ServerPlaybookSkillsStatus, ServerPlaybookSkillsError>;
     readonly uninstall: Effect.Effect<ServerPlaybookSkillsStatus, ServerPlaybookSkillsError>;
-    /** Rewrites installed copies that are out of date. Installs nothing new. */
+    /** Rewrites out-of-date copies this server installed. Installs nothing new. */
     readonly refresh: Effect.Effect<void>;
     /** Says whether the skill file a provider reports is T3 Code's copy of a playbook. */
     readonly inspect: (skillPath: string) => Effect.Effect<InstalledPlaybookSkill | undefined>;
@@ -67,6 +68,8 @@ interface Target {
   readonly home: string;
   readonly skills: string;
   readonly agents?: string;
+  /** Where the provider keeps user commands, which a skill of the same name would replace. */
+  readonly commands?: string;
 }
 
 interface Bundle {
@@ -75,6 +78,8 @@ interface Bundle {
   readonly owns: (marker: ManagedFileMarker | undefined) => boolean;
   /** A skill's own folder. An agent is one file in a folder it shares with the user's agents. */
   readonly directory?: string;
+  /** Files of the user's that installing this bundle would stop the provider from running. */
+  readonly replaces?: ReadonlyArray<string>;
   /** In write order. The last file is written last, so its version says the bundle landed. */
   readonly files: ReadonlyArray<{ readonly filePath: string; readonly contents: string }>;
 }
@@ -82,6 +87,9 @@ interface Bundle {
 type FileState = "absent" | "foreign" | { readonly version: string };
 
 const REFERENCES_DIRECTORY = "references";
+const MAX_MANAGED_FILE_BYTES = BigInt(1_000_000);
+// The folder `writeFileStringAtomically` works in, which a server killed mid-write leaves behind.
+const isWriteLeftover = (name: string) => name.startsWith("t3-write-");
 
 // A PR thread started from the installed Coordinate skill gets the typed command, which
 // dispatch then routes to the installed Implement copy or expands inline.
@@ -98,18 +106,25 @@ const failed = (cause: unknown) =>
 
 const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const config = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;
   const home = yield* HostProcess.HomeDirectory;
   const lock = yield* Semaphore.make(1);
+  // Present while this server has installed copies. A dev server shares the home folder but not
+  // the state folder, so it never rewrites copies the installed app owns.
+  const installedMarker = path.join(config.stateDir, "playbook-skills-installed");
 
+  // The provider folders may be links into a dotfiles checkout: T3 Code writes where the
+  // provider reads. Only a linked skill folder, `references` folder, or file is left alone.
   const targets: ReadonlyArray<Target> = [
     {
       provider: "claude",
       home: path.join(home, ".claude"),
       skills: path.join(home, ".claude", "skills"),
       agents: path.join(home, ".claude", "agents"),
+      commands: path.join(home, ".claude", "commands"),
     },
     {
       provider: "antigravity",
@@ -124,7 +139,12 @@ const make = Effect.gen(function* () {
       .pipe(Effect.map((hex) => hex.slice(0, 16)));
 
   const skillVersion = (settings: ServerSettingsValue, playbookId: PlaybookId) => {
-    const main = renderPlaybookMain(settings, playbookId, skillCoordinatePrompts(settings));
+    const main = renderPlaybookMain(
+      settings,
+      playbookId,
+      "skill",
+      skillCoordinatePrompts(settings),
+    );
     return versionOf(playbookSkillDigestSource(PLAYBOOKS[playbookId], main)).pipe(
       Effect.map((version) => ({ main, version })),
     );
@@ -144,6 +164,10 @@ const make = Effect.gen(function* () {
         version,
         owns: (marker) => managedPlaybook(marker) === playbookId,
         directory,
+        replaces:
+          target.commands === undefined
+            ? []
+            : [path.join(target.commands, `${playbook.command}.md`)],
         files: renderPlaybookSkill({ playbook, main, version }).map((file) => ({
           filePath: path.join(directory, ...file.relativePath.split("/")),
           contents: file.contents,
@@ -156,7 +180,7 @@ const make = Effect.gen(function* () {
         bundles.push({
           entry: { kind: "agent", name: agent.name },
           version,
-          owns: isManagedAgent,
+          owns: (marker) => marker?.managed === agent.name,
           files: [{ filePath: path.join(target.agents, agent.fileName), contents: agent.contents }],
         });
       }
@@ -176,8 +200,14 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
+  const isNotFound = (error: PlatformError.PlatformError) => error.reason._tag === "NotFound";
+
+  // Undefined when the folder exists but cannot be listed, so callers never read that as empty.
   const listDirectory = (directory: string) =>
-    fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+    fs.readDirectory(directory).pipe(
+      Effect.catchIf(isNotFound, () => Effect.succeed<ReadonlyArray<string>>([])),
+      Effect.orElseSucceed(() => undefined),
+    );
 
   // Anything that is not a plain file carrying this bundle's marker is someone else's.
   const fileState = Effect.fn("PlaybookSkills.fileState")(function* (
@@ -185,23 +215,31 @@ const make = Effect.gen(function* () {
     filePath: string,
   ): Effect.fn.Return<FileState> {
     if (yield* isSymlink(filePath)) return "foreign";
-    const contents = yield* fs.readFileString(filePath).pipe(
-      Effect.catchIf(
-        (error) => error.reason._tag === "NotFound",
-        () => Effect.succeed(null),
-      ),
+    const info = yield* fs.stat(filePath).pipe(
+      Effect.catchIf(isNotFound, () => Effect.succeed(null)),
       Effect.orElseSucceed(() => undefined),
     );
-    if (contents === null) return "absent";
+    if (info === null) return "absent";
+    // A pipe or device would block the read, and a file this large is not one T3 Code wrote.
+    if (info === undefined || info.type !== "File" || info.size > MAX_MANAGED_FILE_BYTES) {
+      return "foreign";
+    }
+    const contents = yield* fs.readFileString(filePath).pipe(Effect.orElseSucceed(() => undefined));
     const marker = contents === undefined ? undefined : readManagedMarker(contents);
     return marker !== undefined && bundle.owns(marker) ? { version: marker.version } : "foreign";
   });
 
+  const referencesDirectory = (bundle: Bundle) =>
+    bundle.directory === undefined ? undefined : path.join(bundle.directory, REFERENCES_DIRECTORY);
+
+  /** The files in the skill's `references` folder, or undefined when it cannot be listed. */
   const referenceFiles = (bundle: Bundle) => {
-    if (bundle.directory === undefined) return Effect.succeed<ReadonlyArray<string>>([]);
-    const directory = path.join(bundle.directory, REFERENCES_DIRECTORY);
+    const directory = referencesDirectory(bundle);
+    if (directory === undefined) return Effect.succeed<ReadonlyArray<string>>([]);
     return listDirectory(directory).pipe(
-      Effect.map((names) => names.map((name) => path.join(directory, name))),
+      Effect.map((names) =>
+        names?.filter((name) => !isWriteLeftover(name)).map((name) => path.join(directory, name)),
+      ),
     );
   };
 
@@ -212,25 +250,37 @@ const make = Effect.gen(function* () {
     directory: string,
   ) {
     const entries = yield* listDirectory(directory);
-    if (entries.some((entry) => entry !== REFERENCES_DIRECTORY)) return false;
-    const states = yield* Effect.forEach(yield* referenceFiles(bundle), (filePath) =>
-      fileState(bundle, filePath),
-    );
+    if (
+      entries === undefined ||
+      entries.some((entry) => entry !== REFERENCES_DIRECTORY && !isWriteLeftover(entry))
+    ) {
+      return false;
+    }
+    const references = yield* referenceFiles(bundle);
+    if (references === undefined) return false;
+    const states = yield* Effect.forEach(references, (filePath) => fileState(bundle, filePath));
     return states.every((state) => typeof state === "object");
   });
 
   const classify = Effect.fn("PlaybookSkills.classify")(function* (
     bundle: Bundle,
   ): Effect.fn.Return<PlaybookSkillState> {
+    // Where no copy is installed yet, a file whose name the skill would take keeps it.
+    const blocked = Effect.forEach(bundle.replaces ?? [], (filePath) =>
+      fs.exists(filePath).pipe(Effect.orElseSucceed(() => true)),
+    ).pipe(Effect.map((taken) => taken.includes(true)));
     if (bundle.directory !== undefined) {
       if (yield* isSymlink(bundle.directory)) return "conflict";
       const exists = yield* fs.exists(bundle.directory).pipe(Effect.orElseSucceed(() => true));
-      if (!exists) return "missing";
+      if (!exists) return (yield* blocked) ? "conflict" : "missing";
       if (!(yield* isDirectory(bundle.directory))) return "conflict";
+      // A linked `references` folder would send writes and removals somewhere else.
+      if (yield* isSymlink(path.join(bundle.directory, REFERENCES_DIRECTORY))) return "conflict";
     }
     const states = yield* Effect.forEach(bundle.files, (file) => fileState(bundle, file.filePath));
     if (states.includes("foreign")) return "conflict";
     if (states.at(-1) === "absent") {
+      if (yield* blocked) return "conflict";
       return bundle.directory !== undefined && !(yield* holdsOnlyOwnFiles(bundle, bundle.directory))
         ? "conflict"
         : "missing";
@@ -240,9 +290,17 @@ const make = Effect.gen(function* () {
       : "outdated";
   });
 
+  /** Removes the file when it carries this bundle's marker, and says whether it did. */
   const removeOwned = (bundle: Bundle, filePath: string) =>
     fileState(bundle, filePath).pipe(
-      Effect.flatMap((state) => (typeof state === "object" ? fs.remove(filePath) : Effect.void)),
+      Effect.flatMap((state) =>
+        typeof state === "object"
+          ? fs.remove(filePath).pipe(
+              Effect.as(true),
+              Effect.catchIf(isNotFound, () => Effect.succeed(false)),
+            )
+          : Effect.succeed(false),
+      ),
     );
 
   // rmdir, not a recursive remove: it fails on a folder that still holds a file of the user's.
@@ -262,19 +320,32 @@ const make = Effect.gen(function* () {
       );
     }
     const written = new Set(bundle.files.map((file) => file.filePath));
-    for (const filePath of yield* referenceFiles(bundle)) {
+    for (const filePath of (yield* referenceFiles(bundle)) ?? []) {
       if (!written.has(filePath)) yield* removeOwned(bundle, filePath);
     }
   });
 
   const remove = Effect.fn("PlaybookSkills.remove")(function* (bundle: Bundle) {
+    const references = referencesDirectory(bundle);
     if (bundle.directory !== undefined && (yield* isSymlink(bundle.directory))) return;
+    const linkedReferences = references !== undefined && (yield* isSymlink(references));
+    const inReferences = (filePath: string) => path.dirname(filePath) === references;
+    let removedReference = false;
+    let removedAny = false;
     // SKILL.md first, so a removal that stops early leaves nothing that claims to be installed.
-    for (const file of bundle.files.toReversed()) yield* removeOwned(bundle, file.filePath);
-    if (bundle.directory === undefined) return;
-    for (const filePath of yield* referenceFiles(bundle)) yield* removeOwned(bundle, filePath);
-    yield* removeDirectoryIfEmpty(path.join(bundle.directory, REFERENCES_DIRECTORY));
-    yield* removeDirectoryIfEmpty(bundle.directory);
+    const known = bundle.files.toReversed().map((file) => file.filePath);
+    const leftover = linkedReferences ? [] : ((yield* referenceFiles(bundle)) ?? []);
+    for (const filePath of new Set([...known, ...leftover])) {
+      if (linkedReferences && inReferences(filePath)) continue;
+      if (!(yield* removeOwned(bundle, filePath))) continue;
+      removedAny = true;
+      removedReference ||= inReferences(filePath);
+    }
+    // Only a folder T3 Code just emptied: an empty folder of the user's stays.
+    if (references !== undefined && removedReference) yield* removeDirectoryIfEmpty(references);
+    if (bundle.directory !== undefined && removedAny) {
+      yield* removeDirectoryIfEmpty(bundle.directory);
+    }
   });
 
   const wanted = (settings: ServerSettingsValue, bundle: Bundle) =>
@@ -295,22 +366,46 @@ const make = Effect.gen(function* () {
       }),
     ).pipe(Effect.map((providers) => ({ providers })));
 
-  /** Writes each bundle of the providers on this machine that `shouldWrite` picks. */
-  const writeBundles = Effect.fn("PlaybookSkills.writeBundles")(function* (
+  /**
+   * Runs `work` on every bundle, then fails with the first error, so one folder that cannot be
+   * written does not leave the bundles after it untouched.
+   */
+  const forEachBundle = Effect.fn("PlaybookSkills.forEachBundle")(function* <E, R>(
     settings: ServerSettingsValue,
-    shouldWrite: (bundle: Bundle, state: PlaybookSkillState) => boolean,
+    work: (bundle: Bundle) => Effect.Effect<void, E, R>,
+    options?: { readonly availableOnly?: boolean },
   ) {
+    const failures: Array<ServerPlaybookSkillsError> = [];
     for (const target of targets) {
-      if (!(yield* isDirectory(target.home))) continue;
+      if (options?.availableOnly === true && !(yield* isDirectory(target.home))) continue;
       for (const bundle of yield* bundlesFor(settings, target)) {
-        if (shouldWrite(bundle, yield* classify(bundle))) yield* write(bundle);
+        yield* work(bundle).pipe(
+          Effect.mapError(failed),
+          Effect.catch((error) => Effect.sync(() => void failures.push(error))),
+        );
       }
     }
+    const first = failures[0];
+    if (first !== undefined) return yield* first;
   });
 
-  const status = serverSettings.getSettings.pipe(
-    Effect.flatMap(readStatus),
-    Effect.mapError(failed),
+  /** Writes each bundle of the providers on this machine that `shouldWrite` picks. */
+  const writeBundles = (
+    settings: ServerSettingsValue,
+    shouldWrite: (bundle: Bundle, state: PlaybookSkillState) => boolean,
+  ) =>
+    forEachBundle(
+      settings,
+      (bundle) =>
+        Effect.flatMap(classify(bundle), (state) =>
+          shouldWrite(bundle, state) ? write(bundle) : Effect.void,
+        ),
+      { availableOnly: true },
+    );
+
+  // Under the lock, so a read never sees a half-written install and reports its folder as taken.
+  const status = lock.withPermits(1)(
+    serverSettings.getSettings.pipe(Effect.flatMap(readStatus), Effect.mapError(failed)),
   );
 
   const install = lock.withPermits(1)(
@@ -319,6 +414,8 @@ const make = Effect.gen(function* () {
       if (!settings.worktreeWorkflowEnabled) {
         return yield* new ServerPlaybookSkillsError({ reason: "disabled" });
       }
+      yield* fs.makeDirectory(config.stateDir, { recursive: true });
+      yield* fs.writeFileString(installedMarker, "");
       yield* writeBundles(
         settings,
         (bundle, state) =>
@@ -331,18 +428,19 @@ const make = Effect.gen(function* () {
   const uninstall = lock.withPermits(1)(
     Effect.gen(function* () {
       const settings = yield* serverSettings.getSettings;
-      for (const target of targets) {
-        for (const bundle of yield* bundlesFor(settings, target)) yield* remove(bundle);
-      }
+      yield* forEachBundle(settings, remove);
+      yield* fs.remove(installedMarker).pipe(Effect.catchIf(isNotFound, () => Effect.void));
       return yield* readStatus(settings);
     }).pipe(Effect.mapError(failed)),
   );
 
+  // Not gated on the Labs switch: an installed copy stays a provider skill with the switch off,
+  // and the provider must never run one that is out of date.
   const refresh = lock
     .withPermits(1)(
       Effect.gen(function* () {
+        if (!(yield* fs.exists(installedMarker))) return;
         const settings = yield* serverSettings.getSettings;
-        if (!settings.worktreeWorkflowEnabled) return;
         yield* writeBundles(settings, (_bundle, state) => state === "outdated");
       }),
     )
