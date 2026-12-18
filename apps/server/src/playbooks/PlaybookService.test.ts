@@ -286,3 +286,46 @@ it.effect("refuses Coordinate while Coordinate is turned off without blocking Im
     assert.isTrue(implement.filePath.endsWith(`/${PLAYBOOKS.implement.fileName}`));
   }).pipe(Effect.provide(TestLayer)),
 );
+
+it.effect("writes and repairs companion reference files beside built-in and edited playbooks", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const settings = yield* ServerSettingsService;
+    yield* settings.updateSettings({ worktreeWorkflowEnabled: true });
+
+    const builtIn = yield* prepareAndRead("implement");
+    const builtInDir = path.dirname(builtIn.filePath);
+    for (const ref of PLAYBOOKS.implement.references) {
+      const refPath = path.join(builtInDir, "references", ref.fileName);
+      assert.equal(yield* fs.readFileString(refPath), ref.text);
+    }
+
+    const firstRef = PLAYBOOKS.implement.references[0]!;
+    const firstRefPath = path.join(builtInDir, "references", firstRef.fileName);
+    yield* fs.remove(firstRefPath);
+    yield* prepareAndRead("implement");
+    assert.equal(yield* fs.readFileString(firstRefPath), firstRef.text);
+
+    yield* settings.updateSettings({
+      playbooks: { implement: { instructions: "# Edited\n\nRead `references/coordinated.md`.\n" } },
+    });
+    const edited = yield* prepareAndRead("implement");
+    const editedDir = path.dirname(edited.filePath);
+    assert.notEqual(editedDir, builtInDir);
+    assert.equal(
+      yield* fs.readFileString(path.join(editedDir, "references", "coordinated.md")),
+      PLAYBOOKS.implement.references.find((ref) => ref.fileName === "coordinated.md")?.text,
+    );
+    assert.equal(yield* fs.readFileString(firstRefPath), firstRef.text);
+
+    const coordinate = yield* prepareAndRead("coordinate");
+    const coordinateDir = path.dirname(coordinate.filePath);
+    for (const ref of PLAYBOOKS.coordinate.references) {
+      assert.equal(
+        yield* fs.readFileString(path.join(coordinateDir, "references", ref.fileName)),
+        ref.text,
+      );
+    }
+  }).pipe(Effect.provide(TestLayer)),
+);

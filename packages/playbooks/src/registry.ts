@@ -2,15 +2,21 @@ import type { PlaybookId } from "@t3tools/contracts";
 
 import { CLEAN_PLAYBOOK } from "./clean.ts";
 import { COORDINATE_PLAYBOOK } from "./coordinate.ts";
+import { COORDINATE_REFERENCES } from "./coordinateReferences.ts";
 import { IMPLEMENT_PLAYBOOK } from "./implement.ts";
+import { IMPLEMENT_REFERENCES } from "./implementReferences.ts";
 import { REVIEW_PLAYBOOK } from "./review.ts";
 import { SCREENSHOTS_PLAYBOOK } from "./screenshots.ts";
+import type { PlaybookReference } from "./shared.ts";
+
+export type { PlaybookReference };
 
 export interface Playbook {
   readonly id: PlaybookId;
   readonly command: string;
   readonly fileName: string;
   readonly text: string;
+  readonly references?: readonly PlaybookReference[];
 }
 
 export const PLAYBOOKS = {
@@ -19,6 +25,7 @@ export const PLAYBOOKS = {
     command: "implement",
     fileName: "implement-playbook.md",
     text: IMPLEMENT_PLAYBOOK,
+    references: IMPLEMENT_REFERENCES,
   },
   review: {
     id: "review",
@@ -37,6 +44,7 @@ export const PLAYBOOKS = {
     command: "coordinate",
     fileName: "coordinate-playbook.md",
     text: COORDINATE_PLAYBOOK,
+    references: COORDINATE_REFERENCES,
   },
   clean: {
     id: "clean",

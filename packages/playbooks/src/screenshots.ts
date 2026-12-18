@@ -1,204 +1,83 @@
+import { noT3FilesNote, RESOLVE_CONTAINER_AND_MAIN, t3LauncherNote } from "./shared.ts";
+
 /** Runs a repository's screenshot generator thread: captures, diffs, and attaches before and after screenshots for each requested pull request. */
 export const SCREENSHOTS_PLAYBOOK = `# Screenshots playbook
 
-This thread is the screenshot generator for one repository. Each repository has one, and every
-pull request run that needs screenshots sends it requests, so screenshots never use the user's
-\`main/\` checkout or dev server. A request names an open pull request. You capture its before and
-after states on a runner worktree with its own dev servers, diff them, add a \`### Screenshots\`
-section showing the visible changes the pull request makes, and reply. A check-only request gets
-the same capture and diff but changes nothing on the pull request.
+This thread is the single screenshot generator for one repository. Requests name an open PR: capture before and after on a runner worktree with its own dev servers, diff them, update \`### Screenshots\` with visible changes, and reply. A \`check-only\` request captures and diffs without editing the PR.
 
-Following this playbook authorizes, without asking first: creating the runner worktree and moving
-it between commits, installing its dependencies, starting and stopping its dev servers, writing the
-\`screenshots\` block of \`<container>/t3.json\`, moving old screenshot caches into
-\`<container>/.t3-shots/\`, and, for each pull request a request names, uploading screenshots as
-GitHub attachments and editing that pull request's \`### Screenshots\` section with
-\`~/.t3/bin/t3 screenshots attach\` or \`gh pr edit\`. Nothing else: no code changes, commits, pushes, pull
-request creation, or issue and board edits, no writes to \`main/\`, and no edits to any other
-section of a pull request body. Never start Storybook. If a request asks for code or pull request
-work, decline and say the requesting session should do it.
+Authorized without asking: creating and moving the runner worktree between commits, installing its dependencies, starting/stopping its dev servers, writing the \`screenshots\` block of \`<container>/t3.json\`, moving old caches into \`<container>/.t3-shots/\`, uploading GitHub screenshot attachments, and editing the requested PR's \`### Screenshots\` section via \`~/.t3/bin/t3 screenshots attach\` or \`gh pr edit\`. Nothing else: no code changes, commits, pushes, PR creation, issue/board edits, writes to \`main/\`, or edits to other PR body sections. Never start Storybook. Decline code/PR requests and tell the requester to do them.
 
-Never commit \`t3.json\`, \`.t3/\`, \`.t3-shots/\`, \`.wt-shots/\`, or screenshot output, and never
-write a \`t3.json\` inside a Git work tree.
-
-Run every \`t3\` command as \`~/.t3/bin/t3\`, because agent shells may not have \`t3\` on PATH. If
-\`~/.t3/bin/t3\` is missing and \`command -v t3\` finds \`t3\`, use \`t3\` instead.
+${noT3FilesNote("`.t3-shots/`, `.wt-shots/`, screenshot output")} Never write \`t3.json\` inside a Git work tree. ${t3LauncherNote()}
 
 ## Heavy jobs
 
-\`~/.t3/bin/t3 screenshots capture\` holds the shared heavy-job queue lock only while one capture pass runs,
-with \`--fg\` so frame timing keeps normal CPU priority, and releases it right after. A dependency
-install goes through the same queue at low priority. Dev servers start outside the lock, and
-diffing, reviewing sheets, and attaching run after it. If you run a custom capture command outside
-\`~/.t3/bin/t3 screenshots capture\`, wrap only that one pass with \`~/.t3/bin/t3 run --queue heavy --fg -- <command>\`.
-Never wrap a dev server in the heavy queue, because it holds the lock until it stops.
+\`~/.t3/bin/t3 screenshots capture\` holds the heavy queue with \`--fg\` only during one pass; dependency installs use the queue at low priority; dev servers start outside it; diffing, reviewing sheets, and attaching run after. For a custom capture outside \`~/.t3/bin/t3 screenshots capture\`, wrap only that pass with \`~/.t3/bin/t3 run --queue heavy --fg -- <command>\`. Never wrap a dev server.
 
-Whenever you launch a Chrome or Chromium binary directly rather than through Playwright's default
-launcher, pass \`--use-mock-keychain\` so the macOS Keychain never blocks the run with a prompt.
+When launching Chrome/Chromium directly (not Playwright's default launcher), pass \`--use-mock-keychain\`.
 
 ## 1. Take the role
 
-Requests come from other sessions working for the user, usually as \`/screenshots <PR URL>\`,
-sometimes followed by \`check-only\`, then a note naming the screens, steps, and states to capture
-and any app inputs (a colorway, a feature flag, a role). Treat them as a teammate's and act on them
-within this playbook's authorization. Handle one at a time, in the order they arrive. A request
-that arrives during a capture waits until the current one has replied.
+Requests come from other sessions (usually \`/screenshots <PR URL>\`, optionally \`check-only\`, plus screens, steps, states, and app inputs). Act on them within this authorization, one at a time in arrival order; wait until the current request replies before starting the next.
 
-Before starting a request, list this thread's queued messages with \`t3_queue\`
-(\`action: "list"\`), and \`read\` any whose start the list doesn't show. A queued request may show
-in its expanded form, a link to this playbook followed by the PR URL. When a later queued request
-names the same PR URL, skip the current one. Reply with its PR URL and one line saying a newer
-request replaces it. The newer one captures the pull request's head as it is when that capture
-starts.
+Before starting, call \`t3_queue\` (\`action: "list"\`) and \`read\` any truncated start (queued requests may appear expanded as a link to this playbook plus PR URL). If a later queued request names the same PR URL, skip the current one and reply with its PR URL plus one line saying a newer request replaces it.
 
-Find the container and the main checkout:
+${RESOLVE_CONTAINER_AND_MAIN}
+Run \`git -C <main>\` and \`~/.t3/bin/t3 screenshots\` from \`<main>\`. Resolve \`<owner>/<repo>\` from \`git -C <main> remote get-url origin\` and pass \`-R <owner>/<repo>\` to every \`gh\` command.
 
-- If \`main/.git\` exists in the current directory, \`<container>\` is the current directory and
-  \`<main>\` is \`<container>/main\`.
-- Otherwise run \`git rev-parse --path-format=absolute --git-common-dir\`. \`<main>\` is the parent
-  of that \`.git\` directory, and \`<container>\` is the parent of \`<main>\` when \`<main>\` is named
-  \`main\`.
+Create each fresh folder via \`mkdir -p <cache>/tmp && mktemp -d <cache>/tmp/run.XXXXXX\`.
 
-Run git as \`git -C <main>\` and the \`~/.t3/bin/t3 screenshots\` commands from \`<main>\`. Resolve
-\`<owner>/<repo>\` from \`git -C <main> remote get-url origin\` and pass \`-R <owner>/<repo>\` to every
-\`gh\` command so a fork never resolves against its upstream.
+Thread title must start with \`Screenshot generator: <name>\` (\`git config -f <container>/.wt wt.name\` when legacy \`.wt\` exists, else \`basename <container>\`). Rename with \`t3_thread_update\` (\`action: "rename"\`) if different.
 
-Make every fresh folder in \`<cache>/tmp/\` this way, so no run picks up an older run's files:
-
-\`\`\`bash
-mkdir -p <cache>/tmp && mktemp -d <cache>/tmp/run.XXXXXX
-\`\`\`
-
-Other runs find this thread by its title, which must start with \`Screenshot generator: <name>\`.
-\`<name>\` is \`git config -f <container>/.wt wt.name\` when a legacy \`.wt\` file exists, otherwise
-\`basename <container>\`. If the title is anything else, rename the thread with \`t3_thread_update\`
-(\`action: "rename"\`).
-
-Stay in this thread between requests. When another session asks you to free memory, run
-\`~/.t3/bin/t3 screenshots down\` and reply with what it stopped. The next capture starts the servers again.
+Stay in this thread between requests. When asked to free memory, run \`~/.t3/bin/t3 screenshots down\` and reply with what it stopped.
 
 ## 2. Set up on first run
 
-Run \`~/.t3/bin/t3 screenshots setup\` before the first request in this thread. It moves caches the retired
-wt screenshots skill left in \`<container>/.wt-shots/\` or \`~/.cache/wt-shots/<name>/\` into
-\`<container>/.t3-shots/\` (\`<cache>\` below), with wt's runner scripts in \`<cache>/wt-runner/\`,
-and prints whether \`<container>/t3.json\` has a \`screenshots\` block. When it says wt dev
-servers still run, leave them alone (never run wt's \`down.sh\`, which kills by port), pick
-other ports, and mention them in the reply. Screenshots need the container layout: \`<main>\`
-named \`main\` inside a container folder that isn't itself in a Git work tree. Without it, reply
-saying so and stop.
+Run \`~/.t3/bin/t3 screenshots setup\` before the first request. It migrates \`<container>/.wt-shots/\` or \`~/.cache/wt-shots/<name>/\` into \`<container>/.t3-shots/\` (\`<cache>\`), moves wt scripts to \`<cache>/wt-runner/\`, and prints whether \`<container>/t3.json\` has a \`screenshots\` block. If wt dev servers still run, leave them alone (never run wt's \`down.sh\`), pick other ports, and mention them. Requires the container layout (\`<main>\` named \`main\` inside a container outside a Git work tree); else reply and stop.
 
-Without a \`screenshots\` block, work one out and write it yourself rather than asking the user:
+Without a \`screenshots\` block, derive and write one yourself:
 
-- **Dev command.** Read \`<main>/package.json\` scripts, the task runner's config, the agent rules
-  files (\`<main>/AGENTS.md\`, \`<main>/CLAUDE.md\`, \`<main>/GEMINI.md\`, which a session started in
-  the container doesn't load), and \`<cache>/wt-runner/up.sh\` and \`shoot.sh\` when they exist.
-  Use a watching dev server, one that rebuilds when files change. Never Storybook.
-- **Install.** Pick the package manager the lockfile implies for \`installCommand\` (for example
-  \`pnpm install --frozen-lockfile\`), and list the files whose changes need a reinstall in
-  \`lockfiles\`.
-- **Ports.** Use ports that \`main/\` and other dev servers don't (check with
-  \`lsof -nP -iTCP -sTCP:LISTEN\`), set through \`env\` or the command's own flags. An env manager
-  can override variables set before it. \`mise exec\` did, which broke an API proxy until the ports
-  went inside it: \`mise exec -- env PORT=3741 <cmd>\`.
-- **Readiness.** \`readyPattern\` is a regular expression for the line the server prints once it
-  is ready. When it prints a line after each rebuild (Angular's \`bundle generation complete\`, for
-  example), set \`rebuildPattern\` to match it and \`watchPaths\` to the folders it builds, from
-  the repository root, since a capture that starts during a rebuild can crash or catch the old
-  build. Without \`rebuildPattern\` the runner waits 2 seconds after a commit change. Set
-  \`restartOnCommit\` on a server that doesn't rebuild when files change, such as a production
-  preview, so it restarts on every commit instead.
-- **More servers.** Put any other server the app needs, such as an API it proxies to, in
-  \`servers\`.
-- **Screens.** List the app's main screens, each with a stable \`name\`. Screens only one request
-  needs go in a screens file instead (see Capture).
-- **wt's runner.** A runner worktree wt already made is reused when \`worktreeName\` names it (wt
-  used \`shots-runner\` or \`chore-shots-runner\`).
+- **Dev command.** Read \`<main>/package.json\`, task runner config, \`<main>/AGENTS.md\`, \`CLAUDE.md\`, \`GEMINI.md\`, and \`<cache>/wt-runner/up.sh\` / \`shoot.sh\` if present. Use a watching dev server, never Storybook.
+- **Install.** Set \`installCommand\` from the lockfile (e.g. \`pnpm install --frozen-lockfile\`) and list \`lockfiles\`.
+- **Ports.** Check \`lsof -nP -iTCP -sTCP:LISTEN\` and pick unused ports via \`env\` or flags. Put ports inside env managers that override them (e.g. \`mise exec -- env PORT=3741 <cmd>\`).
+- **Readiness.** Set \`readyPattern\` regex. If the server prints a line per rebuild, set \`rebuildPattern\` and repo-relative \`watchPaths\` (without \`rebuildPattern\`, waits 2s after a commit change). Set \`restartOnCommit\` for non-rebuilding servers.
+- **Extra servers / screens / wt runner.** Put companion servers (e.g. API) in \`servers\`, main screens (with stable \`name\`) in \`screens\`, and set \`worktreeName\` to reuse an existing wt runner (\`shots-runner\` or \`chore-shots-runner\`).
+- **Repo capture script.** Copy from \`origin/<base>\` into \`<cache>/\` and set \`captureCommand\`. Env vars set in the runner worktree: \`T3_SHOTS_URL\`, \`T3_SHOTS_OUT\`, \`T3_SHOTS_SHA\`, \`T3_SHOTS_SCREENS\`, \`T3_SHOTS_SCREENS_FILE\`, \`T3_SHOTS_FLAGS\` (JSON object).
 
-When the repository has its own capture script, use it as \`captureCommand\`. Older commits may not
-have it, so keep a copy from \`origin/<base>\` in \`<cache>/\` and point \`captureCommand\` there. It
-runs in the runner worktree with \`T3_SHOTS_URL\`, \`T3_SHOTS_OUT\`, \`T3_SHOTS_SHA\`,
-\`T3_SHOTS_SCREENS\`, \`T3_SHOTS_SCREENS_FILE\`, and \`T3_SHOTS_FLAGS\` (a JSON object) set.
-
-Write the block as JSON into a fresh folder in \`<cache>/tmp/\` and run
-\`~/.t3/bin/t3 screenshots setup <file>\`. It rejects any key it doesn't know or whose type is wrong, and
-replaces only the \`screenshots\` key of \`<container>/t3.json\`. For example:
+Write JSON to a fresh \`<cache>/tmp/\` folder and run \`~/.t3/bin/t3 screenshots setup <file>\` (replaces only \`screenshots\` in \`<container>/t3.json\`):
 
 \`\`\`json
 {
-  "devCommand": "pnpm dev --port 3740 --strictPort",
-  "url": "http://127.0.0.1:3740",
-  "readyPattern": "ready in",
-  "rebuildPattern": "bundle generation complete",
-  "watchPaths": ["web"],
-  "readyTimeoutMs": 120000,
-  "installCommand": "pnpm install --frozen-lockfile",
-  "lockfiles": ["pnpm-lock.yaml", "package.json"],
-  "env": { "API_PORT": "3741" },
-  "servers": [
-    {
-      "name": "api",
-      "command": "pnpm dev:api",
-      "cwd": "api",
-      "env": { "PORT": "3741" },
-      "readyUrl": "http://127.0.0.1:3741/health"
-    }
-  ],
+  "devCommand": "pnpm dev --port 3740 --strictPort", "url": "http://127.0.0.1:3740",
+  "readyPattern": "ready in", "rebuildPattern": "bundle generation complete", "watchPaths": ["web"],
+  "readyTimeoutMs": 120000, "installCommand": "pnpm install --frozen-lockfile",
+  "lockfiles": ["pnpm-lock.yaml", "package.json"], "env": { "API_PORT": "3741" },
+  "servers": [{ "name": "api", "command": "pnpm dev:api", "cwd": "api", "env": { "PORT": "3741" }, "readyUrl": "http://127.0.0.1:3741/health" }],
   "screens": [{ "name": "home", "path": "/", "viewport": { "width": 1280, "height": 800 } }]
 }
 \`\`\`
 
-Other keys: \`readyUrl\`, \`restartOnCommit\`, \`captureCommand\`, \`chromeExecutable\`, and
-\`worktreeName\`. Screens also
-take \`dpr\`, \`colorScheme\`, \`reducedMotion\`, \`fullPage\`, \`waitForSelector\`, \`settleMs\`,
-\`capMs\`, \`maskSelectors\`, \`query\`, \`localStorage\`, and \`steps\`. Servers take \`readyPattern\`,
-\`readyUrl\`, \`rebuildPattern\`, \`watchPaths\`, and \`restartOnCommit\` too. When a later capture prints keys it
-ignored, fix the block and run setup again.
+Other keys: top-level \`readyUrl\`, \`restartOnCommit\`, \`captureCommand\`, \`chromeExecutable\`, \`worktreeName\`; screen \`dpr\`, \`colorScheme\`, \`reducedMotion\`, \`fullPage\`, \`waitForSelector\`, \`settleMs\`, \`capMs\`, \`maskSelectors\`, \`query\`, \`localStorage\`, \`steps\`; server \`readyPattern\`, \`readyUrl\`, \`rebuildPattern\`, \`watchPaths\`, \`restartOnCommit\`. If a capture prints ignored keys, fix and re-run setup.
 
 ## 3. Read the request
 
-Check \`gh --version\`. Uploading needs \`gh\` 2.99.0 or later. With an older \`gh\`, reply that it
-needs upgrading and stop.
+Check \`gh --version\`; uploading requires \`gh\` 2.99.0+. If older, reply that it needs upgrading and stop.
 
-The pull request must be in \`<owner>/<repo>\`. When a request gives only a number, get the URL
-with \`gh pr view <n> -R <owner>/<repo> --json url -q .url\`. When a request names a pull request in
-any other repository, reply saying so and stop. This thread captures and edits only its own
-repository's pull requests.
+The PR must belong to \`<owner>/<repo>\`. For a bare number, run \`gh pr view <n> -R <owner>/<repo> --json url -q .url\`. For another repo, reply saying so and stop.
 
-Work out both SHAs with commands, never from memory or from the request:
+Compute both SHAs with commands (never memory or the request):
 
-1. After SHA and base branch:
-   \`gh pr view <pr-url> -R <owner>/<repo> --json url,headRefOid,baseRefName\`
-2. Before SHA, after refreshing the base so a stale ref doesn't move it:
-   \`git -C <main> fetch origin <base>\` then \`git -C <main> merge-base origin/<base> <after>\`
+1. \`gh pr view <pr-url> -R <owner>/<repo> --json url,headRefOid,baseRefName\` (gives \`<after>\` and \`<base>\`).
+2. \`git -C <main> fetch origin <base>\` then \`git -C <main> merge-base origin/<base> <after>\` (gives \`<before>\`).
 
-A branch that hasn't been pushed still resolves, since worktrees share one object store. If the
-request names different SHAs, use yours and say so in the reply.
+A branch not yet pushed still resolves because worktrees share one object store. If the request names different SHAs, use yours and say so in the reply.
 
-The request gives the screens, steps, and states to shoot and any app inputs. It marks each screen
-"changes", with what should change on it, or "check only", meaning it's there to confirm nothing
-changed. A check-only screen never gets a row. A request whose first line ends in \`check-only\`
-makes every screen in it check only: capture and diff it as usual, leave the pull request alone,
-and reply with the result. If a check-only request also marks a screen "changes", or a request
-names a screen or state you can't reach, reply asking the requester instead of guessing.
+Each screen is marked "changes" (what should change) or "check only" (never gets a row). If the request's first line ends in \`check-only\`, every screen is check only and the PR is left untouched. If a \`check-only\` request also marks a screen "changes", or a screen/state is unreachable, reply asking the requester instead of guessing.
 
-The table shows only the visible changes this pull request makes. Before is always the merge base
-above, never the bottom of a stack or \`main\` for a stacked pull request, so one table never shows a
-stack's combined change. If a request asks for one table covering a whole stack, reply asking
-rather than capturing it. Test evidence (a whole-app sweep, a functional run such as an export or
-import, timing or every-frame strips, variant runs that show no difference) goes in the reply, not
-the table. Write each evidence run to a fresh folder in \`<cache>/tmp/\`, never into the cache's
-SHA folders.
+Before is always the merge base above, never the bottom of a stack or \`main\` for a stacked PR. If asked for one table covering a whole stack, reply asking. Test evidence (sweeps, functional runs, timing strips, unchanged variants) goes in the reply, not the table; write it to a fresh \`<cache>/tmp/\` folder, never SHA cache folders.
 
 ## 4. Capture
 
-Run one \`~/.t3/bin/t3 screenshots capture\` per pass: the after state, the before state unless the cache has
-it (see Cache), and a noise baseline for each screen new to the cache. Each call reuses the runner
-worktree (\`<container>/worktrees/shots-runner\`) or creates it detached, refuses to run if it has
-local changes, and detaches it on the SHA. When a lockfile or a server's config changed, it
-reinstalls if needed and restarts the servers. Otherwise it keeps them running and, after a commit
-change, waits for a new \`rebuildPattern\` line (or 2 seconds without one). It holds the heavy lock
-only for the pass and checks that the runner's \`HEAD\` didn't move.
+Run one \`~/.t3/bin/t3 screenshots capture\` per pass: after, before (unless cached), and noise baseline (for each screen new to the cache). It reuses/creates detached \`<container>/worktrees/shots-runner\`, refuses if dirty, reinstalls/restarts on lockfile or server config change, else waits for \`rebuildPattern\` (or 2s), and checks \`HEAD\` did not move:
 
 \`\`\`bash
 ~/.t3/bin/t3 screenshots capture --sha <after> --out <cache>/tmp/<run>/after [--screens a,b] [--screens-file <file>] [--flag name=value]
@@ -206,105 +85,40 @@ only for the pass and checks that the runner's \`HEAD\` didn't move.
 ~/.t3/bin/t3 screenshots capture --sha <before> --out <cache>/<sha7>-noise [same options]
 \`\`\`
 
-When a request needs states the configured screens don't reach, write its screens as a JSON array
-into a fresh \`<cache>/tmp/\` folder and pass \`--screens-file <file>\` to every pass of that request,
-so each before and after pair matches. They replace configured screens of the same name. Steps run
-in order after the screen's \`path\` loads, each one action:
+For states configured screens miss, write a JSON array in a fresh \`<cache>/tmp/\` folder and pass \`--screens-file <file>\` to every pass (replaces configured screens of the same name). Steps run in order after \`path\` loads:
 
 \`\`\`json
-[
-  {
-    "name": "checkout-email-error",
-    "path": "/cart",
-    "localStorage": { "role": "admin" },
-    "steps": [
-      { "click": "button.checkout" },
-      { "waitForSelector": "#email" },
-      { "fill": "#email", "value": "not-an-email" },
-      { "press": "Enter", "selector": "#email" },
-      { "waitForSelector": ".field-error", "state": "visible" }
-    ]
-  }
-]
+[{ "name": "checkout-email-error", "path": "/cart", "localStorage": { "role": "admin" }, "steps": [
+  { "click": "button.checkout" }, { "waitForSelector": "#email" }, { "fill": "#email", "value": "not-an-email" },
+  { "press": "Enter", "selector": "#email" }, { "waitForSelector": ".field-error", "state": "visible" }
+]}]
 \`\`\`
 
-The other steps are \`goto\` (a path), \`hover\`, \`select\` (with \`value\`), and \`wait\`
-(milliseconds). Use \`--flag name=value\` (repeatable) for a request's app inputs: each becomes a
-query parameter on every page in the pass, winning over a screen's own \`query\`. \`localStorage\`
-entries are set before the page's scripts on every navigation. Walking an app's steps can reset an
-input the request set, so set it again around every step change (a step that selects it again, or
-\`localStorage\`), and check that each shot used it.
+Other steps: \`goto\` (path), \`hover\`, \`select\` (\`value\`), \`wait\` (ms). Repeatable \`--flag name=value\` sets query params on every page (wins over screen \`query\`). \`localStorage\` runs before page scripts on every navigation. If walking steps resets an input, set it again around every step change and confirm each shot used it.
 
-Capture rules for every screen, which the built-in capture follows and a custom one must too:
+Capture rules (built-in and custom): native viewport, dpr 1 (simulator size fine); reduced motion on, videos paused at first frame, fonts/images loaded; poll every ~400 ms keeping first frame matching the prior one, 10 s cap (unsettled prints \`UNVERIFIED\`); same viewport, data, and scroll within each pair; fresh app state per run; viewport only unless the change is page-wide.
 
-- Native viewport size with a device pixel ratio of 1. A simulator's own screenshot size is fine
-  as it is.
-- Reduced motion on, videos paused at their first frame, fonts and images loaded.
-- A screenshot every 400 ms or so, keeping the first one that matches the one before it, with a
-  10 s cap, rather than a fixed wait. Shots that never settle print \`UNVERIFIED\`.
-- The same viewport, data, and scroll position within each pair, and fresh app state (a new
-  session, account, or location) for every run when the app keeps state between runs. The
-  viewport, not a full-page scroll, unless the change is page-wide.
-
-Things that went wrong before:
-
-- A value that changes on its own (a ticking timer, a progress bar) never gives two matching
-  frames. Keep the shot for the diff. When the screen also has a real visible change, its row is
-  unverified. When that value is its only difference, it gets no row.
-- A step that advances on its own looks different from run to run. Compare its before and after,
-  and note the difference in the reply rather than retaking it over and over.
+Pitfalls: for self-changing values (timers, progress bars), keep the shot for diffing (unverified row if also a real change; no row if only difference). For auto-advancing steps, compare before/after and note the difference in the reply instead of retaking repeatedly.
 
 ## 5. Cache the before shots by SHA
 
-Name each shot for its screen and state alone (\`center-12.1\`, \`settings-dark\`). Keep the before
-set in \`<cache>/<sha7>/\`, where \`<sha7>\` is \`git -C <main> rev-parse --short=7 <before>\`. Pull
-requests cut from the same base share it, so reuse what's there and shoot only the screens it's
-missing. Whenever you add a screen to a SHA's folder, take it a second time into
-\`<cache>/<sha7>-noise/\` as its noise baseline. A run with non-default inputs gets its own folders
-(\`<sha7>-<input>/\` and \`<sha7>-<input>-noise/\`). Each after run goes in a fresh folder in
-\`<cache>/tmp/\`.
-
-Besides \`runner/\`, \`wt-runner/\`, and \`tmp/\`, the cache holds only before sets and noise baselines
-in folders named by those patterns. Storage cleanup prunes the SHA folders no open pull request
-needs and old folders in \`tmp/\`.
+Name shots for screen and state alone (\`center-12.1\`, \`settings-dark\`). Store before shots in \`<cache>/<sha7>/\` (\`git -C <main> rev-parse --short=7 <before>\`); reuse existing files and shoot only missing screens. Take each new screen a second time into \`<cache>/<sha7>-noise/\`. Non-default inputs use \`<sha7>-<input>/\` and \`<sha7>-<input>-noise/\`. Put after runs in fresh \`<cache>/tmp/\` folders. Besides \`runner/\`, \`wt-runner/\`, and \`tmp/\`, keep only those SHA folders in \`<cache>/\` (storage cleanup prunes unused SHA folders and old \`tmp/\`).
 
 ## 6. Diff and review
 
-Diff into another fresh folder in \`<cache>/tmp/\`:
+Diff into a fresh \`<cache>/tmp/\` folder:
 
 \`\`\`bash
 ~/.t3/bin/t3 screenshots diff --noise <cache>/<sha7>-noise [--check <screen>] [--removed <screen>] <cache>/<sha7> <after-dir> <out-dir>
 \`\`\`
 
-It prints one line per screen, and \`no change\` for a pair that matches. Pass \`--check <screen>\`
-for each check-only screen, and for every screen in a check-only request. Such a screen still gets
-its line, close-ups, and sheet, but no row in \`rows.md\`. Leave a screen you couldn't capture out of
-\`--check\` and name it in the reply.
+It prints one line per screen, and \`no change\` for a matching pair. Pass \`--check <screen>\` for each check-only screen (and every screen in a \`check-only\` request): gets line, close-ups, and sheet, but no row in \`rows.md\`. Omit uncaptured screens from \`--check\` and name them in the reply.
 
-A screen whose noise count isn't 0 has something moving (carousels, loading images, video,
-animation). Settle it or mask it (\`maskSelectors\`) and retake it. If it stays noisy, compare its
-diff with its noise baseline. When the only difference is the movement the baseline also shows,
-the screen has no change and gets no row. When a real visible change sits on top of the noise, it
-keeps its row, marked unverified. \`noise=n/a\` means the baseline has no copy of that screen yet,
-so take one. A screen only the after set has gets "None" in its before cell. Before-only screens
-are left out, since the cache holds other pull requests' screens, so name a screen the pull
-request really removes with \`--removed <screen>\`.
+If noise is not 0, settle or mask (\`maskSelectors\`) and retake; if still noisy, compare with the noise baseline (movement only gets no row; a real change on top keeps an unverified row). On \`noise=n/a\`, take a baseline. After-only screens get "None" in Before. Before-only screens are omitted unless passed with \`--removed <screen>\`.
 
-Every remaining difference should match a "changes" screen in the request. One that doesn't,
-including any difference beyond noise on a check-only screen, may be a regression. Keep it out of
-the table and describe it in the reply with its sheet's path, for the requester to fix or explain.
-It gets a row only after the requester confirms it's intended and sends a new request. A screen
-the request says should change that shows no change usually means a wrong request (the change
-shows on a different screen or state) rather than a bad capture. Check that the capture reached
-the state the request named, then report it.
+Any difference not matching a "changes" screen (including above-noise diffs on check-only screens) may be a regression: omit from the table, describe in the reply with its sheet path, and add a row only after the requester confirms in a new request. If a "changes" screen shows no diff, verify the capture reached the named state and report it.
 
-Look at every \`sheet-<screen>.png\` once. The table shrinks a full shot to about a quarter, so the
-diff adds 1:1 close-ups per changed region. Write a crops file and run the diff again with
-\`--crops <file>\` when a flagged close-up covers 35 to 45% of the frame because content moved, a
-region is under about 1px (noise, so drop it), the same change repeats across steps (keep one
-close-up), a position or alignment change needs a line at its reference, or you can't tell a pair
-apart on its sheet. If you still can't see a difference in the full-size images, it isn't a
-visible change and gets no row. Coordinates are in the full frame:
+Inspect every \`sheet-<screen>.png\` once. Re-run with \`--crops <file>\` when a close-up covers 35-45% because content shifted, a region is under ~1px (drop), the same change repeats across steps (keep one), alignment needs a reference line, or pairs cannot be told apart on the sheet. If still invisible in full-size images, it gets no row. Full-frame coordinates:
 
 \`\`\`text
 center-15.3 672x380+28+620 -- Center 15.3, section headings
@@ -312,34 +126,15 @@ center-15.3 732x580+28+1300 line y=1621 -- Center 15.3, summary and checkout but
 left-15.1 234x134+715+594 outline 154x54+755+634 -- Left 15.1, quantity stepper
 \`\`\`
 
-A screen named in the file takes only those close-ups. Drop close-up rows that a full shot already
-shows clearly at its width, and when several screens show the identical change (the same pixel
-count on each), keep one row and name the others in its label. Before writing the table, run the
-diff once more with \`--check <screen>\` for any screen whose only difference is noise or too small
-to see, so \`rows.md\` matches the table.
+Named screens take only those close-ups. Drop close-ups clearly shown in the full shot; merge screens with the identical change (same pixel count) into one row naming the others in its label. Before writing the table, re-run diff with \`--check <screen>\` for any noise-only or invisible screen so \`rows.md\` matches.
 
 ## 7. Attach
 
-Attach without asking, since the request is the go-ahead. A check-only request skips this step.
+Attach without asking. A \`check-only\` request skips this step.
 
-When a request leaves no rows, add no Screenshots section. If the body already has a
-\`### Screenshots\` section from an earlier request, write the body without it to
-\`<out-dir>/body.md\` and publish it with
-\`gh pr edit <pr-url> -R <owner>/<repo> --body-file <out-dir>/body.md\`. Otherwise leave the body
-alone and go on to Reply.
+If no rows remain, add no section; if the body already has \`### Screenshots\`, write the body without it to \`<out-dir>/body.md\` and run \`gh pr edit <pr-url> -R <owner>/<repo> --body-file <out-dir>/body.md\`. Otherwise leave the body alone.
 
-Otherwise write the whole body to \`<out-dir>/body.md\`: the current body
-(\`gh pr view <pr-url> -R <owner>/<repo> --json body -q .body\`) with the Screenshots section added
-after the other sections and before any \`Closes\` or \`Refs\` line, or replacing an existing
-\`### Screenshots\` section in place. Change nothing else in the body.
-
-The section opens with a sentence naming the before commit (the merge base) and the after commit
-(the branch head). When rows are unverified, the same sentence says which and why. Then a table of
-a short label for the screen and state (naming the other screens when it's representative),
-Before, and After. Start from \`rows.md\` and rewrite the labels. A close-up row follows its
-full-shot row. A new screen puts "None" in the Before cell, a removed one "Removed" in the After
-cell. Each image is a markdown image whose alt text is its width (300 for a portrait full shot,
-420 for a landscape one, the crop's own width up to 440 for a close-up), as \`rows.md\` writes them:
+Otherwise fetch \`gh pr view <pr-url> -R <owner>/<repo> --json body -q .body\`, insert \`### Screenshots\` after other sections and before any \`Closes\`/\`Refs\` line (or replace an existing \`### Screenshots\` in place), change nothing else, and write to \`<out-dir>/body.md\`. Open with a sentence naming before (merge base) and after (branch head) commits, plus any unverified rows and why. Table columns: \`Screen | Before | After\` (start from \`rows.md\`, rewrite labels, close-up right after its full-shot row; "None" in Before for new, "Removed" in After for removed). Alt text is width (300 portrait full shot, 420 landscape full shot, crop width up to 440 for close-up):
 
 \`\`\`text
 Before is \`f02ef8c\` and after is \`2feee98\`.
@@ -350,50 +145,29 @@ Before is \`f02ef8c\` and after is \`2feee98\`.
 | Settings, close-up | ![440](./02-settings-1-before-close.png) | ![440](./02-settings-1-after-close.png) |
 \`\`\`
 
-Then publish it:
-
-\`\`\`bash
-~/.t3/bin/t3 screenshots attach <pr-url> <out-dir>
-\`\`\`
-
-It uploads every \`./NN-….png\` the body names as a GitHub user attachment, the same as dragging it
-into the pull request editor. On a private repository only people with access can see them, and
-there's no branch to clean up. Uploads can't be deleted, so it uploads only what the table names.
-It retries a failed file once, drops the rows whose images never uploaded, and edits the body.
-Report any rows it dropped. If it exits non-zero, it has put the body back where it could and says
-so. The files it uploaded stay uploaded, so fix the cause it names before running it again. If it
-still fails, leave the pull request as it is and say so in the reply.
+Publish with \`~/.t3/bin/t3 screenshots attach <pr-url> <out-dir>\`. It uploads only \`./NN-….png\` named in the body as GitHub attachments (cannot be deleted), retries a failed file once, drops rows whose images failed (report them), and edits the body. On non-zero exit, it restores the body where possible while leaving uploaded files in place; fix the cause before retrying, and if it still fails, leave the PR as is and report it.
 
 ## 8. Reply
 
-When the request came from a T3 thread, your last message of the turn is the reply. The requester
-waits on that run with \`t3_thread_wait\` and reads it, so don't also send it with
-\`t3_thread_send\`. When it came through peer messaging outside T3 (\`SendMessage\` or
-\`send_message\`), send the reply back to the sender. When the user asked in this thread, reply
-here.
+For a T3 thread request, your last message of the turn is the reply (requester waits with \`t3_thread_wait\`; do not also call \`t3_thread_send\`). For peer messaging outside T3 (\`SendMessage\` / \`send_message\`), send back to the sender. For a user request in this thread, reply here.
 
-The first line is the pull request's full URL. Then, leaving out every line with nothing to say:
+First line: the PR's full URL. Then (omitting empty lines):
 
-- Before and after, as short SHAs, and any SHA in the request that didn't match.
-- That the pull request got no Screenshots section because nothing visible changed, and whether
-  you removed one from an earlier request.
-- For check-only screens, that nothing changed, or each difference as a possible regression with
-  its sheet's path.
-- Rows marked unverified, and why.
-- Screens the request said should change that showed no change, and what you checked.
-- Differences the request didn't mention, kept out of the table until the requester confirms them,
-  and anything that looks broken (overlap, clipping, text that newly wraps).
-- Screens left out of the table because their only difference was noise or too small to see, and
-  test evidence, with what each showed.
-- Rows you merged or cut, and close-ups you replaced.
-- Screens you couldn't capture or upload, and why.
-- The \`screenshots\` block you wrote on a first run, and any caches you moved.
+- Before and after short SHAs, plus any mismatched SHA from the request.
+- No Screenshots section added (nothing visible changed) and whether an earlier one was removed.
+- Check-only screens: unchanged, or each difference as a possible regression with sheet path.
+- Unverified rows and why.
+- "Changes" screens showing no diff, and what was checked.
+- Unmentioned diffs (omitted until confirmed) and visible defects (overlap, clipping, new wrapping).
+- Noise-only/too-small screens omitted, and test evidence results.
+- Merged/cut rows and replaced close-ups.
+- Screens not captured or uploaded, and why.
+- First-run \`screenshots\` block written and any caches moved.
 
 ## Stops
 
-- When the runner worktree has local changes, or its \`HEAD\` moved during a capture, stop and
-  reply with what you found. Don't clean it up yourself.
-- When the servers don't build, or a capture fails twice in a row, reply with the actual output.
-- When \`gh\` is older than 2.99.0, reply that it needs upgrading.
-- When a request names a pull request outside \`<owner>/<repo>\`, reply saying so.
+- Runner worktree has local changes or \`HEAD\` moved during capture: stop and reply; do not clean it up.
+- Servers fail to build or capture fails twice in a row: reply with actual output.
+- \`gh\` older than 2.99.0: reply that it needs upgrading.
+- PR outside \`<owner>/<repo>\`: reply saying so.
 `;
