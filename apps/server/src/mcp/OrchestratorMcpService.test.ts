@@ -2264,6 +2264,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         input: OrchestratorMcpDelegateTaskInput,
         worktreeWorkflowEnabled = true,
         parentSelection = { instanceId: claudeInstanceId, model: "claude-opus-5-5" },
+        agyEscalations?: "ask",
       ) =>
         Effect.gen(function* () {
           const commands: Array<unknown> = [];
@@ -2303,6 +2304,9 @@ describe("OrchestratorMcpService provider resolution", () => {
                 [agyInstanceId]: {
                   driver: ProviderDriverKind.make("antigravityCli"),
                   enabled: true,
+                  ...(agyEscalations === undefined
+                    ? {}
+                    : { config: { autoModeEscalations: agyEscalations } }),
                 },
                 [denyInstanceId]: {
                   driver: ProviderDriverKind.make("antigravityCli"),
@@ -2544,6 +2548,38 @@ describe("OrchestratorMcpService provider resolution", () => {
         mixedReview: { slot: 0 },
       }).pipe(Effect.flip);
       assert.equal("code" in invalidMixed ? invalidMixed.code : undefined, "invalid_request");
+
+      // A child the caller sends to an "Ask me" instance runs on the deny one, with a note.
+      const askTarget = {
+        task: "Check.",
+        target: { providerInstanceId: agyInstanceId, model: "gemini-4-neon-2" },
+      };
+      const moved = yield* run(true, askTarget, true, undefined, "ask");
+      assert.deepEqual(moved.modelSelection, {
+        instanceId: denyInstanceId,
+        model: "gemini-4-neon-2",
+      });
+      assert.equal(moved.result.ok, true);
+      if (moved.result.ok) assert.include(moved.result.value.note, `(${denyInstanceId}) instead`);
+
+      // Moved onto its parent's instance, the child inherits the parent's options like any pick of it.
+      const onDeny = {
+        instanceId: denyInstanceId,
+        model: "gemini-4-neon-2",
+        options: [{ id: "effort", value: "low" }],
+      };
+      const joined = yield* run(true, askTarget, true, onDeny, "ask");
+      assert.deepEqual(joined.modelSelection, onDeny);
+
+      const kept = { instanceId: agyInstanceId, model: "gemini-4-neon-2" };
+      const labsOff = yield* run(true, askTarget, false, undefined, "ask");
+      assert.deepEqual(labsOff.modelSelection, kept);
+      assert.equal(labsOff.result.ok, true);
+      if (labsOff.result.ok) assert.isUndefined(labsOff.result.value.note);
+
+      // A child that inherits its parent's own "Ask me" instance stays on it.
+      const inherited = yield* run(true, { task: "Check." }, true, kept, "ask");
+      assert.deepEqual(inherited.modelSelection, kept);
     }),
   );
 

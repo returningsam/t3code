@@ -19,6 +19,7 @@ import {
   OrchestratorMcpClientRequestId,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
+  OrchestratorMcpInstanceNote,
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
   OrchestratorMcpThreadImportInput,
@@ -180,11 +181,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     modelSelection: ModelSelection,
     runId: Schema.NullOr(RunId),
     status: Schema.NullOr(OrchestrationV2RunStatus),
-    note: Schema.optional(
-      Schema.String.annotate({
-        description: "Why T3 Code started the thread on another provider instance.",
-      }),
-    ),
+    note: Schema.optional(OrchestratorMcpInstanceNote),
   }),
   dependencies: [
     ...shared.dependencies,

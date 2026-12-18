@@ -23,6 +23,8 @@ import {
 import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
+import { coordinatedAntigravityLaunch } from "../../coordinatedAntigravity.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
@@ -237,14 +239,30 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
     writesThread((input) =>
       Effect.gen(function* () {
-        const modelSelection = yield* required(input.modelSelection, "modelSelection");
+        const requested = yield* required(input.modelSelection, "modelSelection");
         const {
+          caller,
+          limits,
           threads,
           projection: { thread },
         } = yield* readThread(input.threadId);
         const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+        // A switch an agent makes is its pick; a model change keeps the instance the thread is on.
+        const moved =
+          caller !== undefined && thread.providerInstanceId !== requested.instanceId
+            ? coordinatedAntigravityLaunch({
+                settings: yield* ServerSettings.ServerSettingsService.pipe(
+                  Effect.flatMap((service) => service.getSettings),
+                  Effect.mapError(unavailable),
+                ),
+                providers,
+                projectId: thread.projectId,
+                modelSelection: requested,
+              })
+            : undefined;
+        const modelSelection = moved?.modelSelection ?? requested;
         yield* refuseAgentModePick({
-          callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
+          callerRuntimeMode: limits.runtimeMode,
           picked: modelSelection.options,
           descriptors: providerOptionDescriptors(
             providers.find((provider) => provider.instanceId === modelSelection.instanceId),
@@ -258,7 +276,10 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         const result = yield* threads
           .dispatch({ type, threadId: thread.id, commandId: yield* newCommandId(), modelSelection })
           .pipe(Effect.mapError(dispatchFailure));
-        return { sequence: result.sequence };
+        return {
+          sequence: result.sequence,
+          ...(moved === undefined ? {} : { note: moved.note }),
+        };
       }),
     ),
   ),

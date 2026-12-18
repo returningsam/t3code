@@ -17,6 +17,7 @@ import {
   TurnItemId,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadShell,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
@@ -84,6 +85,7 @@ const layerThreadToolkit = McpHttpServer.layerThreadToolkit.pipe(
   Layer.provide(
     Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
   ),
+  Layer.provide(ServerSettings.layerTest()),
 );
 
 const threadId = ThreadId.make("mcp-core-thread");
@@ -668,6 +670,125 @@ it.effect("only a full-access client may change a thread's own agent mode", () =
     expect((yield* configure("approval-required", "ask")).isError).toBe(false);
     expect((yield* configure("full-access", "yolo")).isError).toBe(false);
     expect(picks).toHaveLength(2);
+  }).pipe(
+    Effect.provide(
+      layerThreadToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
+      ),
+    ),
+  ),
+);
+
+it.effect("an agent's switch onto an asking Antigravity instance lands on the deny one", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const ask = ProviderInstanceId.make("antigravityCli");
+    const deny = ProviderInstanceId.make("antigravityCli_deny_and_continue");
+    const agy = (instanceId: ProviderInstanceId): ServerProvider => ({
+      instanceId,
+      driver: ProviderDriverKind.make("antigravityCli"),
+      enabled: true,
+      installed: true,
+      status: "ready",
+      version: null,
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00Z",
+      models: ["gemini-4-neon", "hydrogen-l"].map((slug) => ({
+        slug,
+        name: slug,
+        isCustom: false,
+        capabilities: null,
+      })),
+      slashCommands: [],
+      skills: [],
+    });
+    const configure = (options: {
+      readonly threadOn: string;
+      readonly worktreeWorkflowEnabled?: false;
+      readonly invocation?: McpInvocationContext.McpInvocationScope;
+    }) => {
+      const commands: Array<{ readonly type?: string; readonly modelSelection?: unknown }> = [];
+      const shell = {
+        projectId: "project",
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        providerInstanceId: "codex",
+        activeRunId: "run",
+        archivedAt: null,
+        deletedAt: null,
+      };
+      return server
+        .callTool({
+          name: "t3_thread_configure",
+          arguments: {
+            threadId: "worker-thread",
+            modelSelection: { instanceId: ask, model: "gemini-4-neon" },
+          },
+        })
+        .pipe(
+          Effect.map((result) => ({ result: result.structuredContent, command: commands[0] })),
+          Effect.provideService(
+            McpInvocationContext.McpInvocationContext,
+            options.invocation ?? scope,
+          ),
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.provideService(ProviderRegistry.ProviderRegistry, {
+            getProviders: Effect.succeed([agy(ask), agy(deny)]),
+          } as never),
+          Effect.provide(
+            ServerSettings.layerTest({
+              worktreeWorkflowEnabled: options.worktreeWorkflowEnabled ?? true,
+              providerInstances: {
+                [ask]: {
+                  driver: ProviderDriverKind.make("antigravityCli"),
+                  config: { autoModeEscalations: "ask" },
+                },
+                [deny]: { driver: ProviderDriverKind.make("antigravityCli"), enabled: true },
+              },
+            }),
+          ),
+          Effect.provideService(ThreadManagement.ThreadManagementService, {
+            getThreadShell: (id: ThreadId) => Effect.succeed({ ...shell, id }),
+            getProjectThreadRecords: () =>
+              Effect.succeed({
+                thread: {
+                  ...shell,
+                  id: ThreadId.make("worker-thread"),
+                  providerInstanceId: options.threadOn,
+                  modelSelection: { instanceId: options.threadOn, model: "hydrogen-l" },
+                },
+              }),
+            dispatch: (command: (typeof commands)[number]) =>
+              Effect.sync(() => {
+                commands.push(command);
+                return { sequence: 7 };
+              }),
+          } as never),
+        );
+    };
+
+    const switched = yield* configure({ threadOn: "claudeAgent" });
+    expect(switched.command).toMatchObject({
+      type: "provider.switch",
+      modelSelection: { instanceId: deny, model: "gemini-4-neon" },
+    });
+    expect(switched.result).toMatchObject({
+      sequence: 7,
+      note: expect.stringContaining(`Uses ${deny} instead of ${ask}.`),
+    });
+
+    // The Labs switch is off, the thread already runs there, or a client asked: the pick stays.
+    for (const options of [
+      { threadOn: "claudeAgent", worktreeWorkflowEnabled: false as const },
+      { threadOn: ask },
+      { threadOn: "claudeAgent", invocation: clientScope("full-access") },
+    ]) {
+      const kept = yield* configure(options);
+      expect(kept.command?.modelSelection).toMatchObject({ instanceId: ask });
+      expect(kept.result).toEqual({ sequence: 7 });
+    }
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(

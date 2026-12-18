@@ -121,7 +121,7 @@ Query \`orchestrator_capabilities\` before planning and before each dispatch bat
 - Screenshot helper: \`shots\` (top coding model on first run if neither \`<container>/worktrees/shots-runner\` nor \`<container>/.t3-shots/\` exists).
 - Question threads: \`question\` (sticky to your provider when eligible, else highest headroom).
 
-**Coordinated \`antigravityCli\` instance.** PR threads on \`driverKind: "antigravityCli"\` run on an enabled instance whose Auto mode escalations setting is "Deny and continue" (routing picks it; \`t3_thread_launch\` moves worktree launches from "Ask me" to it and notes this in \`note\`). Keep question threads and the screenshot helper on the default instance. Store the chosen \`providerInstanceId\` in the ledger and \`record_pr_outcome\`, and read \`usage\` from it when reported, else from the default instance.
+**Coordinated \`antigravityCli\` instance.** Threads you start or switch on \`driverKind: "antigravityCli"\` run on an enabled instance whose Auto mode escalations setting is "Deny and continue" (routing picks it for PR threads; T3 moves any other pick from "Ask me" to it and says so in \`note\`). Store the instance the result reports as \`providerInstanceId\` in the ledger and \`record_pr_outcome\`, and read \`usage\` from it when reported, else from the default instance.
 
 **Pin active PR threads.** Keep all turns and fix rounds on the starting provider/instance; switch only after a usage-limit failure.
 
