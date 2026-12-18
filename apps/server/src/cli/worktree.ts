@@ -958,7 +958,7 @@ const GC_ENV = {
 };
 
 /** `host/owner/repo` for gh's -R, from an origin URL such as `git@github.com:owner/repo.git`. */
-export const ghRepositoryFromRemoteUrl = (url: string): string | null => {
+const ghRepositoryFromRemoteUrl = (url: string): string | null => {
   const match = /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^:/]+)[:/](.+\/[^/]+)$/.exec(url.trim());
   return match === null ? null : `${match[1]}/${match[2]!.replace(/\.git$/, "")}`;
 };
@@ -977,7 +977,7 @@ export interface WorktreeGcOptions {
  * committed on, and contained in the default branch or a merged same-repo pull request. After a
  * squash merge, main/'s `<branch>` goes too when the pull request contains it and nothing has it.
  */
-export const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: WorktreeGcOptions) {
+const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: WorktreeGcOptions) {
   const gate = yield* requireWorktreeWorkflowEnabledOffline(
     Option.fromUndefinedOr(options.baseDir),
   );

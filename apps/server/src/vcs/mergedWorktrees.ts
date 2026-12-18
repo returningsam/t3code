@@ -3,7 +3,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 
 /** A worktree whose index or reflogs changed this recently is still being worked in. */
-export const WORKTREE_ACTIVE_WINDOW_MS = 60 * 60 * 1000;
+const WORKTREE_ACTIVE_WINDOW_MS = 60 * 60 * 1000;
 
 export interface CommandResult {
   readonly code: number | null;

@@ -206,7 +206,7 @@ const COMMIT_SHA_PATTERN = /^[0-9a-f]{40,64}$/i;
  * Merged pull requests for a branch, from `gh pr list` and the host's own lookup, without repeats.
  * The host lookup only answers for the branch's own head repository, so it never counts as a fork.
  */
-export function storageCleanupMergedPullRequestHeads(
+function storageCleanupMergedPullRequestHeads(
   listed: ReadonlyArray<MergedPullRequestHead>,
   lookedUp: ReadonlyArray<Pick<
     GitManager.GitBranchPullRequest,
