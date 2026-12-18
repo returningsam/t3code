@@ -15,7 +15,7 @@ the machine until independent reviews are triaged and the confirmed findings are
 message says \`Coordinated run for the <name> coordinator\`, follow the "Coordinated runs" section
 below alongside these steps.
 
-Following this playbook authorizes creating a worktree with \`t3 worktree new\` when started in
+Following this playbook authorizes creating a worktree with \`~/.t3/bin/t3 worktree new\` when started in
 the main checkout or container folder, commits on that worktree's branch, creating or updating the
 local \`<branch>\` tracking ref in \`<main>\` (without editing its working tree), one push of it,
 one pull request, and the two status moves on the issue's project-board item described below. When
@@ -38,7 +38,7 @@ queue so they don't sit behind long-running jobs. Never wrap a dev server, since
 queue until it stops.
 
 Use \`t3_heavy_run\` (always passing \`cwd: "<worktree path>"\` when working in a worktree
-different from this thread's own checkout, including after \`t3 worktree new\`). When the tool is
+different from this thread's own checkout, including after \`~/.t3/bin/t3 worktree new\`). When the tool is
 missing or refuses the call, run \`~/.t3/bin/t3 run --queue heavy -- <command>\` in your shell (agent
 shells may not have \`t3\` on PATH). In a line with \`&&\` or \`;\`, put it in front of each heavy
 command, as \`cd <dir> && ~/.t3/bin/t3 run --queue heavy -- <command>\`; before the whole line it queues
@@ -131,7 +131,7 @@ Run \`pwd && git status -sb\` and compare \`git rev-parse --path-format=absolute
   \`isolation: "shared"\` subagent's checkout) stays in \`main/\` or the container, pass
   \`cwd: "<worktree path>"\` on every \`t3_heavy_run\` call and run every shell or git command with
   \`cd <worktree path> && ...\` or \`git -C <worktree path>\` (do not assume \`cd\` persists across
-  shell commands). If \`t3 worktree new\` exits 3, the repo is not in the container layout (\`main/\`
+  shell commands). If \`worktree new\` exits 3 (either form), the repo is not in the container layout (\`main/\`
   + \`worktrees/\`) or \`containerLayout\` is off; relay its instructions and stop. On any other
   non-zero exit (such as worktree workflow tools off or a branch conflict), relay its message and
   stop. If the \`t3\` CLI is unavailable, stop and ask before editing in the main checkout.
@@ -401,7 +401,7 @@ Then:
 - Screenshots: the generator thread's link and that the request is queued (noting when it is
   check-only), or why no request went out plus the request in a code block to paste.
 
-Leave out every line with nothing to say. Leave the worktree on disk; \`t3 worktree rm --merged\`
+Leave out every line with nothing to say. Leave the worktree on disk; \`~/.t3/bin/t3 worktree rm --merged\`
 removes it after the PR merges.
 
 Log a \`pr_outcome\` event with \`event: "opened"\` (or \`event: "stopped"\` when ending without a PR)
@@ -518,7 +518,7 @@ Ask even when the change looks small. Apply confirmed review findings per step 4
 finding on this list: ask about that one instead.
 
 **Worktree setup.** T3 Code already made this worktree from the brief's starting point and
-named its branch. Do not run \`t3 worktree new\`. If \`HEAD\` is not at the starting point, move
+named its branch. Do not run \`worktree new\` in any form. If \`HEAD\` is not at the starting point, move
 it there once before your first commit, only while the working tree is clean and this worktree
 has no commits of its own (\`git reflog show --format=%gs HEAD | grep -q '^commit'\` finds
 none): run \`git fetch origin\` and \`git reset --hard <start-from>\`. If git reports a locked

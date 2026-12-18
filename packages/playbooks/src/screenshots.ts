@@ -13,7 +13,7 @@ it between commits, installing its dependencies, starting and stopping its dev s
 \`screenshots\` block of \`<container>/t3.json\`, moving old screenshot caches into
 \`<container>/.t3-shots/\`, and, for each pull request a request names, uploading screenshots as
 GitHub attachments and editing that pull request's \`### Screenshots\` section with
-\`t3 screenshots attach\` or \`gh pr edit\`. Nothing else: no code changes, commits, pushes, pull
+\`~/.t3/bin/t3 screenshots attach\` or \`gh pr edit\`. Nothing else: no code changes, commits, pushes, pull
 request creation, or issue and board edits, no writes to \`main/\`, and no edits to any other
 section of a pull request body. Never start Storybook. If a request asks for code or pull request
 work, decline and say the requesting session should do it.
@@ -21,13 +21,16 @@ work, decline and say the requesting session should do it.
 Never commit \`t3.json\`, \`.t3/\`, \`.t3-shots/\`, \`.wt-shots/\`, or screenshot output, and never
 write a \`t3.json\` inside a Git work tree.
 
+Run every \`t3\` command as \`~/.t3/bin/t3\`, because agent shells may not have \`t3\` on PATH. If
+\`~/.t3/bin/t3\` is missing and \`command -v t3\` finds \`t3\`, use \`t3\` instead.
+
 ## Heavy jobs
 
-\`t3 screenshots capture\` holds the shared heavy-job queue lock only while one capture pass runs,
+\`~/.t3/bin/t3 screenshots capture\` holds the shared heavy-job queue lock only while one capture pass runs,
 with \`--fg\` so frame timing keeps normal CPU priority, and releases it right after. A dependency
 install goes through the same queue at low priority. Dev servers start outside the lock, and
 diffing, reviewing sheets, and attaching run after it. If you run a custom capture command outside
-\`t3 screenshots capture\`, wrap only that one pass with \`~/.t3/bin/t3 run --queue heavy --fg -- <command>\`.
+\`~/.t3/bin/t3 screenshots capture\`, wrap only that one pass with \`~/.t3/bin/t3 run --queue heavy --fg -- <command>\`.
 Never wrap a dev server in the heavy queue, because it holds the lock until it stops.
 
 Whenever you launch a Chrome or Chromium binary directly rather than through Playwright's default
@@ -56,7 +59,7 @@ Find the container and the main checkout:
   of that \`.git\` directory, and \`<container>\` is the parent of \`<main>\` when \`<main>\` is named
   \`main\`.
 
-Run git as \`git -C <main>\` and the \`t3 screenshots\` commands from \`<main>\`. Resolve
+Run git as \`git -C <main>\` and the \`~/.t3/bin/t3 screenshots\` commands from \`<main>\`. Resolve
 \`<owner>/<repo>\` from \`git -C <main> remote get-url origin\` and pass \`-R <owner>/<repo>\` to every
 \`gh\` command so a fork never resolves against its upstream.
 
@@ -72,11 +75,11 @@ Other runs find this thread by its title, which must start with \`Screenshot gen
 (\`action: "rename"\`).
 
 Stay in this thread between requests. When another session asks you to free memory, run
-\`t3 screenshots down\` and reply with what it stopped. The next capture starts the servers again.
+\`~/.t3/bin/t3 screenshots down\` and reply with what it stopped. The next capture starts the servers again.
 
 ## 2. Set up on first run
 
-Run \`t3 screenshots setup\` before the first request in this thread. It moves caches the retired
+Run \`~/.t3/bin/t3 screenshots setup\` before the first request in this thread. It moves caches the retired
 wt screenshots skill left in \`<container>/.wt-shots/\` or \`~/.cache/wt-shots/<name>/\` into
 \`<container>/.t3-shots/\` (\`<cache>\` below), with wt's runner scripts in \`<cache>/wt-runner/\`,
 and prints whether \`<container>/t3.json\` has a \`screenshots\` block. When it says wt dev
@@ -118,7 +121,7 @@ runs in the runner worktree with \`T3_SHOTS_URL\`, \`T3_SHOTS_OUT\`, \`T3_SHOTS_
 \`T3_SHOTS_SCREENS\`, \`T3_SHOTS_SCREENS_FILE\`, and \`T3_SHOTS_FLAGS\` (a JSON object) set.
 
 Write the block as JSON into a fresh folder in \`<cache>/tmp/\` and run
-\`t3 screenshots setup <file>\`. It rejects any key it doesn't know or whose type is wrong, and
+\`~/.t3/bin/t3 screenshots setup <file>\`. It rejects any key it doesn't know or whose type is wrong, and
 replaces only the \`screenshots\` key of \`<container>/t3.json\`. For example:
 
 \`\`\`json
@@ -189,7 +192,7 @@ SHA folders.
 
 ## 4. Capture
 
-Run one \`t3 screenshots capture\` per pass: the after state, the before state unless the cache has
+Run one \`~/.t3/bin/t3 screenshots capture\` per pass: the after state, the before state unless the cache has
 it (see Cache), and a noise baseline for each screen new to the cache. Each call reuses the runner
 worktree (\`<container>/worktrees/shots-runner\`) or creates it detached, refuses to run if it has
 local changes, and detaches it on the SHA. When a lockfile or a server's config changed, it
@@ -198,9 +201,9 @@ change, waits for a new \`rebuildPattern\` line (or 2 seconds without one). It h
 only for the pass and checks that the runner's \`HEAD\` didn't move.
 
 \`\`\`bash
-t3 screenshots capture --sha <after> --out <cache>/tmp/<run>/after [--screens a,b] [--screens-file <file>] [--flag name=value]
-t3 screenshots capture --sha <before> --out <cache>/<sha7> [same options]
-t3 screenshots capture --sha <before> --out <cache>/<sha7>-noise [same options]
+~/.t3/bin/t3 screenshots capture --sha <after> --out <cache>/tmp/<run>/after [--screens a,b] [--screens-file <file>] [--flag name=value]
+~/.t3/bin/t3 screenshots capture --sha <before> --out <cache>/<sha7> [same options]
+~/.t3/bin/t3 screenshots capture --sha <before> --out <cache>/<sha7>-noise [same options]
 \`\`\`
 
 When a request needs states the configured screens don't reach, write its screens as a JSON array
@@ -270,7 +273,7 @@ needs and old folders in \`tmp/\`.
 Diff into another fresh folder in \`<cache>/tmp/\`:
 
 \`\`\`bash
-t3 screenshots diff --noise <cache>/<sha7>-noise [--check <screen>] [--removed <screen>] <cache>/<sha7> <after-dir> <out-dir>
+~/.t3/bin/t3 screenshots diff --noise <cache>/<sha7>-noise [--check <screen>] [--removed <screen>] <cache>/<sha7> <after-dir> <out-dir>
 \`\`\`
 
 It prints one line per screen, and \`no change\` for a pair that matches. Pass \`--check <screen>\`
@@ -350,7 +353,7 @@ Before is \`f02ef8c\` and after is \`2feee98\`.
 Then publish it:
 
 \`\`\`bash
-t3 screenshots attach <pr-url> <out-dir>
+~/.t3/bin/t3 screenshots attach <pr-url> <out-dir>
 \`\`\`
 
 It uploads every \`./NN-….png\` the body names as a GitHub user attachment, the same as dragging it

@@ -5,6 +5,8 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  cleanOfferedAtom,
+  cleanSettingsAvailable,
   coordinateOfferedAtom,
   coordinateSettingsAvailable,
   implementOfferedAtom,
@@ -45,6 +47,7 @@ function makeConfig(overrides?: {
   readonly playbooksCapability?: boolean;
   readonly screenshotsCapability?: boolean;
   readonly coordinateCapability?: boolean;
+  readonly cleanCapability?: boolean;
   readonly worktreeWorkflowEnabled?: boolean;
   readonly workflowsEnabled?: boolean;
   readonly implementEnabled?: boolean;
@@ -63,6 +66,7 @@ function makeConfig(overrides?: {
         ...(overrides?.playbooksCapability === false ? {} : { playbooks: true }),
         ...(overrides?.screenshotsCapability === false ? {} : { screenshots: true }),
         ...(overrides?.coordinateCapability === false ? {} : { coordinate: true }),
+        ...(overrides?.cleanCapability === false ? {} : { clean: true }),
       },
     },
     settings: {
@@ -111,6 +115,9 @@ describe("playbooks state", () => {
     expect(coordinateSettingsAvailable(offConfig)).toBe(false);
     expect(coordinateSettingsAvailable(makeConfig({ coordinateCapability: false }))).toBe(false);
     expect(coordinateSettingsAvailable(makeConfig({ workflowsEnabled: false }))).toBe(true);
+    expect(cleanSettingsAvailable(offConfig)).toBe(false);
+    expect(cleanSettingsAvailable(makeConfig({ cleanCapability: false }))).toBe(false);
+    expect(cleanSettingsAvailable(makeConfig())).toBe(true);
 
     registry.set(serverConfigsAtom, new Map([[ENV_ID, offConfig]]));
     registry.set(permissionAtom, true);
@@ -118,9 +125,10 @@ describe("playbooks state", () => {
     expect(registry.get(reviewOfferedAtom(ENV_ID))).toBe(false);
     expect(registry.get(screenshotsOfferedAtom(ENV_ID))).toBe(false);
     expect(registry.get(coordinateOfferedAtom(ENV_ID))).toBe(false);
+    expect(registry.get(cleanOfferedAtom(ENV_ID))).toBe(false);
   });
 
-  it("gates Implement, Review, Screenshots, and Coordinate independently by capability, switch, and permission", () => {
+  it("gates each playbook independently by capability, switch, and permission", () => {
     const registry = AtomRegistry.make();
     const serverConfigsAtom = environmentPresentations.serverConfigsAtom;
     const permissionAtom = serverEnvironment.preparePlaybook.permissionAtom(ENV_ID);
@@ -136,6 +144,7 @@ describe("playbooks state", () => {
             reviewEnabled: false,
             screenshotsCapability: false,
             coordinateCapability: false,
+            cleanCapability: false,
           }),
         ],
       ]),
@@ -146,6 +155,7 @@ describe("playbooks state", () => {
     expect(registry.get(reviewOfferedAtom(ENV_ID))).toBe(false);
     expect(registry.get(screenshotsOfferedAtom(ENV_ID))).toBe(false);
     expect(registry.get(coordinateOfferedAtom(ENV_ID))).toBe(false);
+    expect(registry.get(cleanOfferedAtom(ENV_ID))).toBe(false);
 
     registry.set(
       serverConfigsAtom,
@@ -158,11 +168,13 @@ describe("playbooks state", () => {
     registry.set(serverConfigsAtom, new Map([[ENV_ID, makeConfig({ workflowsEnabled: false })]]));
     expect(registry.get(screenshotsOfferedAtom(ENV_ID))).toBe(true);
     expect(registry.get(coordinateOfferedAtom(ENV_ID))).toBe(true);
+    expect(registry.get(cleanOfferedAtom(ENV_ID))).toBe(true);
 
     registry.set(permissionAtom, false);
     expect(registry.get(implementOfferedAtom(ENV_ID))).toBe(false);
     expect(registry.get(reviewOfferedAtom(ENV_ID))).toBe(false);
     expect(registry.get(screenshotsOfferedAtom(ENV_ID))).toBe(false);
     expect(registry.get(coordinateOfferedAtom(ENV_ID))).toBe(false);
+    expect(registry.get(cleanOfferedAtom(ENV_ID))).toBe(false);
   });
 });

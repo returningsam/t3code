@@ -1,5 +1,6 @@
 import type { PlaybookId } from "@t3tools/contracts";
 
+import { CLEAN_PLAYBOOK } from "./clean.ts";
 import { COORDINATE_PLAYBOOK } from "./coordinate.ts";
 import { IMPLEMENT_PLAYBOOK } from "./implement.ts";
 import { REVIEW_PLAYBOOK } from "./review.ts";
@@ -36,5 +37,11 @@ export const PLAYBOOKS = {
     command: "coordinate",
     fileName: "coordinate-playbook.md",
     text: COORDINATE_PLAYBOOK,
+  },
+  clean: {
+    id: "clean",
+    command: "clean",
+    fileName: "clean-playbook.md",
+    text: CLEAN_PLAYBOOK,
   },
 } as const satisfies Record<PlaybookId, Playbook>;

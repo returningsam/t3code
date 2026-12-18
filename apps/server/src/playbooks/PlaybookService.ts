@@ -68,7 +68,7 @@ const make = Effect.gen(function* () {
   ): string => {
     const playbook = PLAYBOOKS[playbookId];
     const instructions = settings.playbooks[playbookId].instructions ?? playbook.text;
-    if (playbookId === "screenshots") {
+    if (playbookId === "screenshots" || playbookId === "clean") {
       return `${instructions.trimEnd()}\n`;
     }
     const reviewSettings = reviewSettingsSection(settings.playbooks.reviewers, { sizing: "risk" });

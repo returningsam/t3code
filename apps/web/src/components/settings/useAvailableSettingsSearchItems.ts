@@ -10,6 +10,7 @@ import { desktopWslStateAtom } from "~/state/desktopWslState";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { usePeerLinkHosts } from "~/state/peerLinks";
 import {
+  cleanSettingsAvailable,
   coordinateSettingsAvailable,
   playbookSettingsAvailable,
   screenshotsSettingsAvailable,
@@ -90,6 +91,12 @@ export function useAvailableSettingsSearchItems() {
         environment.connection.phase === "connected" &&
         coordinateSettingsAvailable(environment.serverConfig),
     ) === true;
+  const hasCleanEnvironment =
+    environments.some(
+      (environment) =>
+        environment.connection.phase === "connected" &&
+        cleanSettingsAvailable(environment.serverConfig),
+    ) === true;
   const hasHeavyQueueEnvironment =
     environments.some(
       (environment) =>
@@ -152,6 +159,7 @@ export function useAvailableSettingsSearchItems() {
     hasPlaybooksEnvironment,
     hasScreenshotsEnvironment,
     hasCoordinateEnvironment,
+    hasCleanEnvironment,
     hasHeavyQueueEnvironment,
     hasContainerLayoutConvertEnvironment,
     hasWorktreeWorkflowEnvironment,

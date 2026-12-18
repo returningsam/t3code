@@ -95,3 +95,16 @@ Coordinate needs **Settings → Labs → Worktree workflow tools** turned on (it
 - **Default concurrency** sets how many pull request threads run at once (3 by default).
 - **Max automatic fix rounds** sets how many automatic fix rounds Coordinate sends a pull request thread before asking you (2 by default; 0 asks before the first round).
 - **Playbook** holds the instructions Coordinate follows, with the concurrency limit, fix-round limit, and prepared links to the enabled Implement and Screenshots playbooks added at the end. Your edited copy is saved in the machine's T3 Code settings, never in the repository. Reset it to go back to the built-in text.
+
+## Clean up worktrees
+
+Clean is a skill built into T3 Code, offered as `/clean` and `$clean`. It works in the current chat thread, started from the repository's container folder, its `main/` checkout, or any of its worktrees. It fetches, runs `t3 worktree gc --dry-run`, and sorts the repository's worktrees into four groups: merged, safe to remove, needs a decision (uncommitted changes, unpushed commits, a closed pull request, or commits after a merge), and keep (an open pull request or activity in the last 3 days).
+
+It shows each worktree's pull request link and any process still using it, removes the merged ones, then asks which of the others to remove. It drops uncommitted or unpushed work only from worktrees you pick knowing what they hold. Older worktrees under `.claude/worktrees/` show up under needs a decision, so you can remove them too.
+
+Pick `/clean` from the `/` menu or `$clean` from the `$` menu in the composer. It adds a line that links the playbook. Send it as-is.
+
+Clean needs **Settings → Labs → Worktree workflow tools** turned on. Its settings sit under that switch, right after Coordinate:
+
+- **Offer `/clean`** adds it to the composer menus. It is on by default.
+- **Playbook** holds the instructions Clean follows. Your edited copy is saved in the machine's T3 Code settings, never in the repository. Reset it to go back to the built-in text.

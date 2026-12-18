@@ -68,6 +68,7 @@ export interface SettingsSearchItem {
   readonly playbooksOnly?: boolean;
   readonly screenshotsOnly?: boolean;
   readonly coordinateOnly?: boolean;
+  readonly cleanOnly?: boolean;
   readonly heavyQueueOnly?: boolean;
   readonly containerLayoutConvertOnly?: boolean;
   readonly worktreeWorkflowOnly?: boolean;
@@ -107,6 +108,7 @@ export interface SettingsSearchAvailability {
   readonly hasPlaybooksEnvironment?: boolean;
   readonly hasScreenshotsEnvironment?: boolean;
   readonly hasCoordinateEnvironment?: boolean;
+  readonly hasCleanEnvironment?: boolean;
   readonly hasHeavyQueueEnvironment?: boolean;
   readonly hasContainerLayoutConvertEnvironment?: boolean;
   readonly hasWorktreeWorkflowEnvironment?: boolean;
@@ -621,6 +623,16 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
   },
   {
+    id: "clean",
+    title: msg("Clean"),
+    to: "/settings/labs",
+    searchTerms: [msg("playbook skill clean worktrees stale merged remove prune gc instructions")],
+    environmentOnly: true,
+    cleanOnly: true,
+    worktreeWorkflowOnly: true,
+    scope: "environment-defaults",
+  },
+  {
     id: "heavy-queue",
     title: msg("Heavy queue"),
     to: "/settings/labs",
@@ -718,7 +730,7 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
     searchTerms: [
       msg(
-        "worktree workflow agent routing roles delegate implement review screenshots coordinate container layout pr outcomes",
+        "worktree workflow agent routing roles delegate implement review screenshots coordinate clean container layout pr outcomes",
       ),
     ],
   },
@@ -1916,6 +1928,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.playbooksOnly || availability.hasPlaybooksEnvironment === true) &&
       (!item.screenshotsOnly || availability.hasScreenshotsEnvironment === true) &&
       (!item.coordinateOnly || availability.hasCoordinateEnvironment === true) &&
+      (!item.cleanOnly || availability.hasCleanEnvironment === true) &&
       (!item.heavyQueueOnly || availability.hasHeavyQueueEnvironment === true) &&
       (!item.containerLayoutConvertOnly ||
         availability.hasContainerLayoutConvertEnvironment === true) &&

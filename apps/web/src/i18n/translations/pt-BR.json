@@ -11648,6 +11648,7 @@
   "fd330c6acefde98d": "Revisar alterações ou um pull request com revisores independentes",
   "26daf75bb537f837": "Capturar, comparar e anexar capturas de tela de pull requests",
   "957ff6ef03e38110": "Plan and coordinate pull requests across multiple threads",
+  "27e6982c6261d6b2": "Encontrar worktrees obsoletos e remover os que você escolher",
   "9b9e4718603d7ee4": "Trocar o modelo de resposta desta thread",
   "7622fc5f36567f48": "Fazer uma pergunta paralela em um novo chat paralelo",
   "fc03ea4f0b8998b7": "Igual a /side",
@@ -16491,6 +16492,24 @@
       "v": "v"
     }
   ],
+  "84a12ad0e725160c": [
+    "O Clean remove os worktrees mesclados do repositório e depois pergunta na conversa quais dos outros remover. Inicie-o com ",
+    ["slashCommand"],
+    " ou ",
+    ["skillCommand"],
+    " no editor de mensagens."
+  ],
+  "b42a1e16395ed834": ["Oferecer ", ["slashCommand"]],
+  "23c2042828f94b7a": [
+    "Mostrar ",
+    ["slashCommand"],
+    " e ",
+    ["skillCommand"],
+    " nos menus / e $ do editor de mensagens."
+  ],
+  "f360568491d69a50": "As instruções que o Clean segue.",
+  "9e3cde55663298f6": "Redefinir o playbook do Clean para o texto integrado",
+  "5f84200887380e80": "Playbook do Clean",
   "e2965944edd98775": "Não foi possível instalar o t3",
   "53d25c6a8148e181": "Não foi possível remover o t3",
   "c5e4d388ae5d901d": "Não foi possível adicionar o t3 ao PATH",
@@ -16889,14 +16908,6 @@
     " or ",
     ["skillCommand"],
     " in the composer."
-  ],
-  "b42a1e16395ed834": ["Oferecer ", ["slashCommand"]],
-  "23c2042828f94b7a": [
-    "Mostrar ",
-    ["slashCommand"],
-    " e ",
-    ["skillCommand"],
-    " nos menus / e $ do editor de mensagens."
   ],
   "7e0ca94953299ebe": "Maximum pull request threads working at the same time in a Coordinate run.",
   "b34c0c605546b69a": "How many times Coordinate asks a pull request thread to fix failing checks or merge conflicts before escalating to you.",
@@ -21482,7 +21493,7 @@
   "625f25278bc683ba": "Ambiente escolhido (indisponível)",
   "e69e34d4f44d4136": "Integrado",
   "ebc22f728cf4c02e": "Fluxo de trabalho com worktrees",
-  "e99c81f7f5ca49f7": "Roteamento de agentes por função, layout de worktrees em contêiner, fila compartilhada de tarefas pesadas, resultados de PR na página Uso e os comandos /implement, /herd-review, /screenshots e /coordinate. Desativado mantém o comportamento padrão.",
+  "a0a7f15487824152": "Roteamento de agentes por função, layout de worktrees em contêiner, fila compartilhada de tarefas pesadas, resultados de PR na página Uso e os comandos /implement, /herd-review, /screenshots, /coordinate e /clean. Desativado mantém o comportamento padrão.",
   "6f8581c081cc2162": "Ferramentas do fluxo de trabalho com worktrees",
   "cddc988a3dec56bf": "Usa o commit mais recente do branch remoto rastreado pelo branch base, mesmo que o nome seja diferente. Caso contrário, usa o branch de mesmo nome no origin. Usa seu branch local se esse branch remoto não existir.",
   "16c4d5f3c37666d0": "Redefinir \"Novos worktrees começam a partir do remoto\" para o padrão",
@@ -21697,6 +21708,8 @@
   "c1496ce8331fed38": "playbook skill pull request screenshots capturas capturar diff anexar executor runner cache retenção instruções",
   "36373905fc3b64bb": "Coordinate",
   "dfc862db550f6c0b": "playbook skill coordinate pull requests lote concorrência rodadas de correção compositor instruções",
+  "d86d6a01b44b3584": "Clean",
+  "f023e8925f8c9dd4": "playbook skill clean worktrees obsoletos mesclados remover limpar gc instruções",
   "8c94b1bae9a4fd5a": "Fila pesada",
   "8fb96e7b3beb9da8": "fila pesada tarefas bloqueio status heavy queue lock t3 run tests typecheck build",
   "cac7d70a0cd22347": "ocultar agrupar em execução monitoramento threads caixa de entrada barra lateral prateleira",
@@ -21709,7 +21722,7 @@
   "5100b41c18d510a4": "beta vincular outra máquina vps par agentes trabalham lá delegar",
   "250a9fc4b7e8bbda": "beta workflow execuções duráveis automação etapas agendamento webhook pasta",
   "ad9c3407cab83d7a": "workflow histórico retenção excluir antigas execuções ignoradas webhook history retention skipped runs",
-  "babad1639f8ed429": "worktree workflow agent routing roles delegate implement review screenshots capturas coordinate container layout pr outcomes",
+  "bba096172fc347d8": "worktree workflow agent routing roles delegate implement review screenshots capturas coordinate clean container layout pr outcomes",
   "7e4e0b984dd8e00d": "beta tab autocompletar prever próxima mensagem claude codex texto fantasma",
   "68cb5aca87d53d1d": "beta mcp servidor gateway login entrar oauth token claude codex conector proxy",
   "6c09c8eca7fa5da8": "Hosts de dispositivos Simlock (alfa)",

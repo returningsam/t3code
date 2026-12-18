@@ -15,6 +15,7 @@ const SCREENSHOTS_A = "[screenshots-playbook.md](/a/playbooks/1/screenshots-play
 const SCREENSHOTS_B = "[screenshots-playbook.md](/b/playbooks/2/screenshots-playbook.md)";
 const COORDINATE_A = "[coordinate-playbook.md](/a/playbooks/1/coordinate-playbook.md)";
 const COORDINATE_B = "[coordinate-playbook.md](/b/playbooks/2/coordinate-playbook.md)";
+const CLEAN_A = "[clean-playbook.md](/a/playbooks/1/clean-playbook.md)";
 
 describe("playbook prompt links", () => {
   it("detects implement, review, screenshots, coordinate, and combined playbook links", () => {
@@ -23,6 +24,7 @@ describe("playbook prompt links", () => {
     expect(linkedPlaybooks(`Read ${REVIEW_A} and follow it. #456`)).toEqual(["review"]);
     expect(linkedPlaybooks(`Read ${SCREENSHOTS_A} and follow it. #789`)).toEqual(["screenshots"]);
     expect(linkedPlaybooks(`Read ${COORDINATE_A} and follow it. Batch #1`)).toEqual(["coordinate"]);
+    expect(linkedPlaybooks(`Read ${CLEAN_A} and follow it.`)).toEqual(["clean"]);
     expect(
       linkedPlaybooks(`Read ${IMPLEMENT_A}, ${REVIEW_A}, ${SCREENSHOTS_A}, and ${COORDINATE_A}.`),
     ).toEqual(["implement", "review", "screenshots", "coordinate"]);
@@ -96,6 +98,12 @@ describe("playbook command parsing", () => {
       sigil: "$",
       command: "coordinate",
       rest: "\n\nBatch #1",
+    });
+    expect(parsePlaybookCommand("$clean")).toEqual({
+      playbook: "clean",
+      sigil: "$",
+      command: "clean",
+      rest: "",
     });
     expect(parsePlaybookCommand("/implement\r\nLine 2")).toEqual({
       playbook: "implement",

@@ -33,11 +33,14 @@ For plans the user approved, this playbook authorizes:
   description when its PR thread is gone;
 - marking a PR ready with \`gh pr ready\` and back to draft with \`--undo\`;
 - linking each PR to this thread and unlinking it on merge or close;
-- recreating a missing worktree for a fix round with \`t3 worktree new\`, and removing a merged PR's
-  clean worktree with \`t3 worktree rm --merged\` (never \`-f\`);
+- recreating a missing worktree for a fix round with \`~/.t3/bin/t3 worktree new\`, and removing a merged PR's
+  clean worktree with \`~/.t3/bin/t3 worktree rm --merged\` (never \`-f\`);
 - taking over from a retired coordinator thread and sending \`Coordinator moved:\` to live PR threads;
 - writing and deleting files in \`<container>/.coordinator/\`, and logging outcomes with
   \`record_pr_outcome\`.
+
+Run every \`t3\` command as \`~/.t3/bin/t3\`, because agent shells may not have \`t3\` on PATH. If
+\`~/.t3/bin/t3\` is missing and \`command -v t3\` finds \`t3\`, use \`t3\` instead.
 
 Everything on the "Ask first" list needs the user's yes. Never edit code, merge, force-push,
 rewrite a worktree branch, write in \`<main>\`, publish a release, or comment or review on GitHub.
@@ -165,13 +168,13 @@ Handle pending autonomous work first, then ask via a question thread (section 7)
 8. **GitHub.** Filing, commenting on, editing, or closing issues, closing PRs, requesting
    reviewers, and project board moves.
 9. **Stopping and cleanup.** Cancelling a running PR thread, closing a helper session,
-   \`t3 worktree rm\` for an unmerged PR, deleting branches outside merged-worktree cleanup, and
+   \`~/.t3/bin/t3 worktree rm\` for an unmerged PR, deleting branches outside merged-worktree cleanup, and
    closing PRs.
 
 **Decide alone (log in \`decisions.md\`):** dispatch order in an approved plan; answers settled by the
 plan, standing approvals, or \`decisions.md\`; one retry after a transient failure; automatic fix
 rounds within the configured limit; retargeting a stacked PR after its parent merges; running
-\`t3 worktree rm --merged\` on merged clean worktrees; starting a helper session and asking it to free
+\`~/.t3/bin/t3 worktree rm --merged\` on merged clean worktrees; starting a helper session and asking it to free
 resources; and quota-aware routing.
 
 ### Ending each reply
@@ -395,7 +398,7 @@ the Screenshots playbook prompt (or \`/screenshots\`, which expands to the lates
 enabled) followed by the first request. The generator attaches its table to the PR without asking.
 Send requests with \`t3_thread_send\` (\`mode: "queue"\`), wait with \`t3_thread_wait\` (if it times
 out with \`next\`, follow it and end the turn), and read replies with \`t3_thread_read\`. When
-idle, ask it to stop its dev servers (\`t3 screenshots down\`) and keep the thread open until the
+idle, ask it to stop its dev servers (\`~/.t3/bin/t3 screenshots down\`) and keep the thread open until the
 user stops it.
 
 On \`P3 screenshots: <path>\` (default \`.shots-request/request.md\` in the worktree), handle PR opened
@@ -447,7 +450,7 @@ Watch each open PR with \`watch_pull_request\` (never poll). On a wake:
 **Merges:** mark \`merged\`, cancel \`sent\` shots, \`unwatch_pull_request\`, \`unlink_pull_request\`,
 settle thread, log \`merged\`, retarget stacked PRs (\`gh pr edit <n> -R <owner>/<repo> --base
 <target>\`, fix round on conflict), dispatch unblocked PRs, clear from \`Depends\`, move row to
-\`archive.md\`, and if its worktree remains, run \`t3 worktree rm --merged <worktree path or branch>\`
+\`archive.md\`, and if its worktree remains, run \`~/.t3/bin/t3 worktree rm --merged <worktree path or branch>\`
 from \`<main>\` (never \`-f\`; storage cleanup handles automatic deletion and stale screenshot caches).
 Log removals in \`decisions.md\` and report skipped dirty trees.
 
@@ -479,7 +482,7 @@ message for the batch. Ask before any branching decision or out-of-scope edit, a
 After using Coordinate settings' max automatic fix rounds, ask before another (when 0, ask before
 the first). If the PR thread is gone, launch a replacement with
 \`workspaceStrategy: { "type": "existing_worktree", "worktreePath": "<path>" }\` and a new
-\`clientRequestId\`. If the worktree is gone too, recreate it with \`t3 worktree new <branch>\` (or
+\`clientRequestId\`. If the worktree is gone too, recreate it with \`~/.t3/bin/t3 worktree new <branch>\` (or
 \`--base origin/<branch>\`) from \`<main>\`. Start the replacement brief with the Implement playbook
 prompt, "Run the Implement playbook for one fix round only. Coordinated run for the <name>
 coordinator.", key, coordinator thread ID, container path, PR base, and fix-round message.
@@ -532,8 +535,8 @@ request), reading each \`running\` thread's last message for its latest step. Fo
 dependencies first, then run \`git -C <main> fetch origin\` and \`git -C <main> merge-tree
 --write-tree origin/<a> origin/<b>\` across open sibling pairs.
 
-Clean merged worktrees on merge with \`t3 worktree rm --merged\` (or rely on T3 Code storage cleanup).
-Batch \`t3 worktree rm\` asks for dropped PRs into one question and append \`removed <date>\` to
+Clean merged worktrees on merge with \`~/.t3/bin/t3 worktree rm --merged\` (or rely on T3 Code storage cleanup).
+Batch \`~/.t3/bin/t3 worktree rm\` asks for dropped PRs into one question and append \`removed <date>\` to
 \`archive.md\`.
 
 **Stops:** \`t3_thread_launch\`, \`gh\`, or \`git fetch\` fails after a retry (report output); a fix
