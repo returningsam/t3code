@@ -335,16 +335,16 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                 ),
               }
             : input.workspaceStrategy;
+        // The thread runs in this folder, whose own provider config can add models.
+        const cwd =
+          workspaceStrategy?.type === "existing_worktree"
+            ? workspaceStrategy.worktreePath
+            : project?.workspaceRoot;
         let validatedModelSelection = input.modelSelection;
         if (!replaying && input.modelSelection !== undefined) {
           const requestedSelection = input.modelSelection;
           const { instanceId, model } = requestedSelection;
           const registry = yield* ProviderRegistry.ProviderRegistry;
-          // The thread runs in this folder, whose own provider config can add models.
-          const cwd =
-            workspaceStrategy?.type === "existing_worktree"
-              ? workspaceStrategy.worktreePath
-              : project?.workspaceRoot;
           const validateSelection = Effect.fn("mcp.validateLaunchModelSelection")(function* (
             providers: ReadonlyArray<ServerProvider>,
           ): Effect.fn.Return<ModelSelection, OrchestratorMcpFailure> {
@@ -470,32 +470,24 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             message:
               "Pass modelSelection: the project has no default model. orchestrator_capabilities lists providers and models.",
           });
-        // An agent's worktree thread is a coordinated PR thread; question threads and the
-        // screenshot generator name no workspace strategy, so a project default never moves them.
+        // Only an agent's launch moves: a client outside a thread keeps the instance it names.
         const coordinated =
           !replaying &&
-          (workspaceStrategy?.type === "worktree" ||
-            workspaceStrategy?.type === "existing_worktree") &&
           (caller !== undefined || (linkOrigin !== undefined && input.delegatedFrom !== undefined))
-            ? yield* ServerSettings.ServerSettingsService.pipe(
-                Effect.flatMap((service) => service.getSettings),
-                Effect.mapError(unavailable),
-                Effect.flatMap((settings) =>
-                  settings.worktreeWorkflowEnabled
-                    ? ProviderRegistry.ProviderRegistry.pipe(
-                        Effect.flatMap((registry) => registry.getProviders),
-                        Effect.map((providers) =>
-                          coordinatedAntigravityLaunch({
-                            settings,
-                            providers,
-                            projectId,
-                            modelSelection: requestedModelSelection,
-                          }),
-                        ),
-                      )
-                    : Effect.undefined,
+            ? coordinatedAntigravityLaunch({
+                settings: yield* ServerSettings.ServerSettingsService.pipe(
+                  Effect.flatMap((service) => service.getSettings),
+                  Effect.mapError(unavailable),
                 ),
-              )
+                providers: OrchestrationMcp.withWorkspaceModels(
+                  yield* ProviderRegistry.ProviderRegistry.pipe(
+                    Effect.flatMap((registry) => registry.getProviders),
+                  ),
+                  cwd,
+                ),
+                projectId,
+                modelSelection: requestedModelSelection,
+              })
             : undefined;
         const modelSelection = coordinated?.modelSelection ?? requestedModelSelection;
         let startedRuntimeMode =

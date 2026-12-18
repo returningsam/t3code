@@ -39,17 +39,21 @@ const listsModel = (provider: ServerProvider, model: string) =>
   );
 
 /**
- * A coordinated PR thread asked for an Antigravity CLI instance that asks about escalations.
- * Returns the same model on a signed-in "Deny and continue" instance that lists it, with a note
- * for the caller, or undefined when the selection stays as it is.
+ * An agent picked an Antigravity CLI instance that asks about escalations for a thread it starts
+ * or switches. With the worktree workflow on, returns the same model on a signed-in "Deny and
+ * continue" instance that lists it, with a note for the caller, or undefined to keep the pick.
  */
 export function coordinatedAntigravityLaunch(input: {
-  readonly settings: Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">;
+  readonly settings: Pick<
+    ServerSettings,
+    "providerInstances" | "projectSettingsOverrides" | "worktreeWorkflowEnabled"
+  >;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly projectId: ProjectId;
   readonly modelSelection: ModelSelection;
 }): { readonly modelSelection: ModelSelection; readonly note: string } | undefined {
   const { settings, modelSelection } = input;
+  if (!settings.worktreeWorkflowEnabled) return undefined;
   const requested = input.providers.find(
     (provider) => provider.instanceId === modelSelection.instanceId,
   );
@@ -82,6 +86,6 @@ export function coordinatedAntigravityLaunch(input: {
       : `${provider.displayName} (${provider.instanceId})`;
   return {
     modelSelection: { ...modelSelection, instanceId: deny.instanceId },
-    note: `Started on ${name(deny)} instead of ${name(requested)}. A coordinated PR thread runs on the Antigravity CLI instance set to "Deny and continue", so a declined command comes back to the coordinator as a need: request instead of waiting for the user's approval.`,
+    note: `Uses ${name(deny)} instead of ${name(requested)}. A thread an agent starts or switches runs on the Antigravity CLI instance set to "Deny and continue", so a declined command comes back to the agent instead of waiting for the user's approval.`,
   };
 }

@@ -444,12 +444,16 @@ it.effect("a worker launched by a thread starts with that thread's tool override
 );
 
 it.effect(
-  "an agent's worktree thread moves from an asking Antigravity instance to the deny one",
+  "an agent's thread with no worktree moves from an asking Antigravity instance to the deny one",
   () =>
     Effect.gen(function* () {
       const ask = ProviderInstanceId.make("antigravityCli");
       const deny = ProviderInstanceId.make("antigravityCli_deny_and_continue");
-      const agy = (instanceId: ProviderInstanceId, displayName: string): ServerProvider => ({
+      const agy = (
+        instanceId: ProviderInstanceId,
+        displayName: string,
+        model = "gemini-4-neon",
+      ): ServerProvider => ({
         instanceId,
         driver: ProviderDriverKind.make("antigravityCli"),
         displayName,
@@ -459,14 +463,14 @@ it.effect(
         version: null,
         auth: { status: "authenticated" },
         checkedAt: "2026-01-01T00:00:00Z",
-        models: [{ slug: "gemini-4-neon", name: "Neon", isCustom: false, capabilities: null }],
+        models: [{ slug: model, name: "Neon", isCustom: false, capabilities: null }],
         slashCommands: [],
         skills: [],
       });
       const launch = Effect.fn("test.launchAgy")(function* (options: {
         readonly worktreeWorkflowEnabled: boolean;
         readonly fromThread: boolean;
-        readonly workspace: boolean;
+        readonly denyModel?: string;
       }) {
         const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
         const { projectId, dependencies } = clientLaunchHarness({
@@ -474,7 +478,7 @@ it.effect(
           launched,
           providers: [
             agy(ask, "Antigravity CLI"),
-            agy(deny, "Antigravity CLI (deny and continue)"),
+            agy(deny, "Antigravity CLI (deny and continue)", options.denyModel),
           ],
           settings: {
             worktreeWorkflowEnabled: options.worktreeWorkflowEnabled,
@@ -517,37 +521,24 @@ it.effect(
             projectId,
             title: "P1: Fix",
             modelSelection: { instanceId: ask, model: "gemini-4-neon" },
-            ...(options.workspace
-              ? {
-                  workspaceStrategy: {
-                    type: "worktree" as const,
-                    baseRef: "origin/main",
-                    startFromOrigin: true,
-                  },
-                }
-              : {}),
           })
           .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
         return { result: result.at(-1)?.result, instance: launched[0]?.modelSelection.instanceId };
       });
 
-      const coordinated = yield* launch({
-        worktreeWorkflowEnabled: true,
-        fromThread: true,
-        workspace: true,
-      });
-      expect(coordinated.instance).toBe(deny);
-      expect(coordinated.result).toMatchObject({
+      const moved = yield* launch({ worktreeWorkflowEnabled: true, fromThread: true });
+      expect(moved.instance).toBe(deny);
+      expect(moved.result).toMatchObject({
         modelSelection: { instanceId: deny, model: "gemini-4-neon" },
         note: expect.stringContaining(
-          "Started on Antigravity CLI (deny and continue) (antigravityCli_deny_and_continue) instead of Antigravity CLI (antigravityCli).",
+          "Uses Antigravity CLI (deny and continue) (antigravityCli_deny_and_continue) instead of Antigravity CLI (antigravityCli).",
         ),
       });
 
       for (const options of [
-        { worktreeWorkflowEnabled: false, fromThread: true, workspace: true },
-        { worktreeWorkflowEnabled: true, fromThread: false, workspace: true },
-        { worktreeWorkflowEnabled: true, fromThread: true, workspace: false },
+        { worktreeWorkflowEnabled: false, fromThread: true },
+        { worktreeWorkflowEnabled: true, fromThread: false },
+        { worktreeWorkflowEnabled: true, fromThread: true, denyModel: "other" },
       ]) {
         const kept = yield* launch(options);
         expect(kept.instance).toBe(ask);

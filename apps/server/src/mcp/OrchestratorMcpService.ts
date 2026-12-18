@@ -125,6 +125,7 @@ import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTit
 import { firstLineTitle } from "./firstLineTitle.ts";
 import { MIXED_REVIEW_ROLES } from "@t3tools/agent-routing/policy";
 import { type AgentRoutingContext, routedDelegationTarget, routingChoice } from "./agentRouting.ts";
+import { coordinatedAntigravityLaunch } from "./coordinatedAntigravity.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
@@ -2052,6 +2053,56 @@ const make = Effect.gen(function* () {
     };
   });
 
+  /**
+   * Resolves the target of a thread an agent starts. One on an "Ask me" Antigravity CLI instance
+   * runs on the "Deny and continue" one.
+   */
+  const resolveChildTarget = Effect.fn("OrchestratorMcpService.resolveChildTarget")(function* (
+    input: Parameters<typeof resolveTargetRechecking>[0] & {
+      /** A retry replays the accepted command on the instance it started on. */
+      readonly replaying: boolean;
+      /** A subagent works inside its parent's turn, so one on its parent's instance stays there. */
+      readonly keepsParentInstance: boolean;
+    },
+  ): Effect.fn.Return<
+    { readonly target: ResolvedTarget; readonly note?: string },
+    OrchestratorMcpFailure
+  > {
+    const target = yield* resolveTargetRechecking(input);
+    const { instanceId, model, options } = target.modelSelection;
+    if (
+      input.replaying ||
+      (input.keepsParentInstance && instanceId === input.parent.thread.modelSelection.instanceId)
+    ) {
+      return { target };
+    }
+    // Read again: resolving may have refreshed the instance.
+    const providers = yield* loadProviders;
+    const moved = coordinatedAntigravityLaunch({
+      settings: yield* serverSettings.getSettings.pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      ),
+      providers: withWorkspaceModels(providers, input.cwd),
+      projectId: input.parent.thread.projectId,
+      modelSelection: target.modelSelection,
+    });
+    if (moved === undefined) return { target };
+    // Resolved again so the child gets what a pick of that instance gets, such as inherited options.
+    return yield* resolveTargetRechecking({
+      ...input,
+      providers,
+      target: {
+        ...input.target,
+        providerInstanceId: moved.modelSelection.instanceId,
+        model,
+        ...(options === undefined ? {} : { options }),
+      },
+    }).pipe(
+      Effect.map((denied) => ({ target: denied, note: moved.note })),
+      Effect.orElseSucceed(() => ({ target })),
+    );
+  });
+
   const requestKey = (clientRequestId: string | undefined): Effect.Effect<string> =>
     clientRequestId === undefined ? random.uuidV4() : Effect.succeed(clientRequestId);
 
@@ -3264,13 +3315,15 @@ const make = Effect.gen(function* () {
       if (routed !== undefined && "error" in routed) {
         return yield* failure("provider_unavailable", routed.error);
       }
-      const target = yield* resolveTargetRechecking({
+      const { target, note } = yield* resolveChildTarget({
         parent,
         target: routed === undefined ? input.target : routed.target,
         providers,
         cwd,
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
+        replaying: isRetryOfAcceptedDelegation,
+        keepsParentInstance: true,
       });
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
@@ -3437,6 +3490,7 @@ const make = Effect.gen(function* () {
             ...taskResult,
             ...(warning === undefined ? {} : { usageWarning: warning }),
             ...(routed === undefined ? {} : { routing: routed.routing }),
+            ...(note === undefined ? {} : { note }),
           };
         }),
       );
@@ -3704,7 +3758,7 @@ const make = Effect.gen(function* () {
                     .getThreadShell(threadId)
                     .pipe(Effect.mapError(threadManagementFailure))
                 : null;
-              const target = yield* resolveTargetRechecking({
+              const { target, note } = yield* resolveChildTarget({
                 parent,
                 target:
                   committedThread === null
@@ -3717,6 +3771,8 @@ const make = Effect.gen(function* () {
                 cwd,
                 skipProjectEnablementFilter: isRetryOfAcceptedCreation,
                 skipAgentModeRefusal: isRetryOfAcceptedCreation,
+                replaying: isRetryOfAcceptedCreation,
+                keepsParentInstance: false,
               });
               const runtimeMode = yield* resolveRuntimeMode(
                 parent.thread.runtimeMode,
@@ -3873,6 +3929,7 @@ const make = Effect.gen(function* () {
                 creationSource: projection.thread.creationSource,
                 providerInstanceId: resolvedModelSelection.instanceId,
                 model: resolvedModelSelection.model,
+                ...(note === undefined ? {} : { note }),
               } satisfies OrchestratorMcpCreatedThread;
             }),
           { concurrency: 1 },

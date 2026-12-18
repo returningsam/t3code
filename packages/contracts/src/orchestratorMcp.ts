@@ -234,6 +234,10 @@ const OrchestratorMcpExecutedModel = Schema.NullOr(Schema.String).annotate({
     "Model the provider reported running, or null when unavailable. Can differ from the requested `model`.",
 });
 
+export const OrchestratorMcpInstanceNote = Schema.String.annotate({
+  description: "Why T3 Code used another provider instance.",
+});
+
 export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   taskId: NodeId,
   /** Null for a task that runs in a linked environment; see `remoteChild`. */
@@ -280,6 +284,7 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   }),
   /** Set by delegate_task when `routingRole` was given. */
   routing: Schema.optional(AgentRoutingReport),
+  note: Schema.optional(OrchestratorMcpInstanceNote),
 });
 export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTaskResult.Type;
 
@@ -337,6 +342,7 @@ export const OrchestratorMcpCreatedThread = Schema.Struct({
   creationSource: OrchestrationV2CreationSource,
   providerInstanceId: ProviderInstanceId,
   model: Schema.String,
+  note: Schema.optional(OrchestratorMcpInstanceNote),
 });
 export type OrchestratorMcpCreatedThread = typeof OrchestratorMcpCreatedThread.Type;
 
