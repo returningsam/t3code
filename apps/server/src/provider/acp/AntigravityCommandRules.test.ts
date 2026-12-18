@@ -303,5 +303,33 @@ describe("antigravityHeavyQueueRerun", () => {
     );
     expect(antigravityHeavyQueueRerun("rm -rf dist && pnpm test")).toBeUndefined();
     expect(antigravityHeavyQueueRerun("vp test run a.test.ts")).toBeUndefined();
+    expect(antigravityHeavyQueueRerun("cd /repo && vp test", "/home/me/.t3/bin/t3")).toBe(
+      "cd /repo && /home/me/.t3/bin/t3 run --queue heavy -- vp test",
+    );
+  });
+});
+
+describe("T3 Code's t3 launcher in allow rules", () => {
+  const vpRules = parseAntigravityCommandRules(
+    JSON.stringify({ permissions: { allow: ["command(vp)"] } }),
+  );
+  const launchers = ["/home/me/.t3/bin/t3", "~/.t3/bin/t3"];
+
+  it("reads the launcher's own paths as `t3`, and no other `t3`", () => {
+    for (const launcher of launchers) {
+      expect(
+        antigravityCommandRulesAllow(
+          vpRules,
+          `cd /repo && ${launcher} run --queue heavy -- vp test`,
+          launchers,
+        ),
+      ).toBe(true);
+    }
+    expect(
+      antigravityCommandRulesAllow(vpRules, "/home/me/.t3/bin/t3 run --queue heavy -- vp test"),
+    ).toBe(false);
+    expect(
+      antigravityCommandRulesAllow(vpRules, "./t3 run --queue heavy -- vp test", launchers),
+    ).toBe(false);
   });
 });

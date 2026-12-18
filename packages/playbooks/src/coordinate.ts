@@ -373,7 +373,7 @@ question thread. Stop and settle moot questions when superseded or when the PR i
 
 On \`P3 need: <command> in <dir>, because <reason>\`, run safe commands verbatim in the absolute
 \`<dir>\`. Wrap heavy commands (full tests, typecheck, lint, build, install; never \`git push\`) in
-\`t3_heavy_run\` (or \`t3 run --queue heavy -- <command>\` when the tool is missing or refused) in
+\`t3_heavy_run\` (or \`~/.t3/bin/t3 run --queue heavy -- <command>\` when the tool is missing or refused) in
 the background, and end your turn until it
 exits. Reply \`Done:\` with exit status first and trimmed relevant output.
 

@@ -39,15 +39,16 @@ queue until it stops.
 
 Use \`t3_heavy_run\` (always passing \`cwd: "<worktree path>"\` when working in a worktree
 different from this thread's own checkout, including after \`t3 worktree new\`). When the tool is
-missing or refuses the call, run \`t3 run --queue heavy -- <command>\` in your shell, as
-\`~/.t3/bin/t3\` when \`command -v t3\` finds nothing. In a line with \`&&\` or \`;\`, put it in
-front of each heavy command, as \`cd <dir> && t3 run --queue heavy -- <command>\`; before the
-whole line it queues only the first part. The wait can outlast a command timeout, so run it in the background and wait
+missing or refuses the call, run \`~/.t3/bin/t3 run --queue heavy -- <command>\` in your shell (agent
+shells may not have \`t3\` on PATH). In a line with \`&&\` or \`;\`, put it in front of each heavy
+command, as \`cd <dir> && ~/.t3/bin/t3 run --queue heavy -- <command>\`; before the whole line it queues
+only the first part. The wait can outlast a command timeout, so run it in the background and wait
 for it to finish. If it times out while waiting, run it again through the heavy queue, never
 without it.
 
-Run a heavy command directly only when neither \`t3_heavy_run\` nor the \`t3\` CLI exists. A
-refused \`t3_heavy_run\` call means \`t3 run --queue heavy\`, never a direct run.
+Run a heavy command directly only when neither \`t3_heavy_run\` nor the \`t3\` CLI exists
+(\`~/.t3/bin/t3\` is missing and \`command -v t3\` finds nothing). A refused \`t3_heavy_run\` call
+means \`~/.t3/bin/t3 run --queue heavy\`, never a direct run.
 
 ## 1. Understand the task, then claim it
 
@@ -192,7 +193,7 @@ Verification command: <the command>
   changed and where. No Co-Authored-By trailer.
 - Run verification and any other full test, check, lint, build, or install through the heavy queue
   (\`t3_heavy_run\` with \`cwd: "<worktree path>"\`; when it is missing or refused,
-  \`cd <worktree path> && t3 run --queue heavy --\`;
+  \`cd <worktree path> && ~/.t3/bin/t3 run --queue heavy --\`;
   in a line with \`&&\` or \`;\`, put it in front of each heavy command). Keep targeted runs of one or two tests outside it. Run
   in the background and wait; if a wait times out, retry through the queue, never without it.
 
@@ -493,8 +494,8 @@ with a \`report:\` message.
 missing or reading it is declined, continue without it. When T3 Code declines an action and
 tells you to continue without it, never retry it or work around it with a rephrased command,
 wrapper script, or substitute tool. The exception is a full test, build, typecheck, or lint run
-declined for running outside the heavy queue: rerun it as \`t3 run --queue heavy -- <command>\`, as the
-message says. Send a \`need:\` message with the exact command, absolute
+declined for running outside the heavy queue: rerun it exactly as the message says, which
+names the \`t3\` launcher by its full path. Send a \`need:\` message with the exact command, absolute
 directory, and reason, then continue with independent work. End your turn when nothing else
 can move. The reply starts with \`Done:\` (exit status and output) or \`Answer:\` (why it was
 not run or what to do instead). Never send your report while a \`need:\` is unanswered. Forward

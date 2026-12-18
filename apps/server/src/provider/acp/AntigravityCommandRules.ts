@@ -514,20 +514,29 @@ function commandAllowed(rules: AntigravityCommandRules, words: ReadonlyArray<str
 }
 
 /**
- * Whether agy's rules allow every command in the line. Each command, after `cd <dir>`, ignored
- * assignments, transparent wrappers, and `git -C <dir>`, starts with the words of an allow rule,
- * and no deny or ask rule names a program it runs. Other leading `NAME=value` assignments stay
- * part of the command, so only a rule that starts with them allows it.
+ * Whether agy's rules allow every command in the line: after `cd`, ignored assignments, wrappers,
+ * and `git -C`, each starts with an allow rule's words and runs no program a deny or ask rule names.
+ * Other leading assignments must be in the rule. `t3Launchers`, the paths of T3 Code's own `t3`
+ * launcher, count as `t3`; any other path to a `t3` never does.
  */
 export function antigravityCommandRulesAllow(
   rules: AntigravityCommandRules,
   commandLine: string,
+  t3Launchers: ReadonlyArray<string> = [],
 ): boolean {
   if (rules.blockAll || rules.allow.length === 0) return false;
   // T3's copy of a long tracked command ends in this marker instead of the rest of the line.
   if (commandLine.includes("[Command truncated]")) return false;
   const commands = splitCommandLine(commandLine);
-  return commands !== undefined && commands.every(({ words }) => commandAllowed(rules, words));
+  return (
+    commands !== undefined &&
+    commands.every(({ words }) =>
+      commandAllowed(
+        rules,
+        words.map((word) => (t3Launchers.includes(word) ? "t3" : word)),
+      ),
+    )
+  );
 }
 
 const HEAVY_SCRIPT = /^(?:[\w-]+:)?(?:test|build|check|typecheck|lint|validate)(?::[\w:.-]*)?$/;
@@ -711,11 +720,14 @@ export function antigravityUnqueuedHeavyCommand(commandLine: string): boolean {
 const HEAVY_LINE_HELPERS = new Set(["cd", "head", "tail", "grep", "tee"]);
 
 /**
- * The line with `t3 run --queue heavy --` in front of each heavy command, when the line is only
- * heavy commands plus `cd` and output filters. Undefined otherwise: agy may have flagged the line
- * for its other commands, so it is no line to suggest rerunning.
+ * The line with `<t3Command> run --queue heavy --` in front of each heavy command, when the line is
+ * only heavy commands plus `cd` and output filters. Undefined otherwise: agy may have flagged the
+ * line for its other commands, so it is no line to suggest rerunning.
  */
-export function antigravityHeavyQueueRerun(commandLine: string): string | undefined {
+export function antigravityHeavyQueueRerun(
+  commandLine: string,
+  t3Command = "t3",
+): string | undefined {
   if (!antigravityUnqueuedHeavyCommand(commandLine)) return undefined;
   const commands = roughCommands(commandLine);
   if (
@@ -731,7 +743,7 @@ export function antigravityHeavyQueueRerun(commandLine: string): string | undefi
   for (const { words, start } of commands.toReversed()) {
     if (!isUnqueuedHeavy(words)) continue;
     // `t3 run` takes a program, so leading assignments go through `env`.
-    const prefix = `t3 run --queue heavy -- ${ASSIGNMENT.test(words[0] ?? "") ? "env " : ""}`;
+    const prefix = `${t3Command} run --queue heavy -- ${ASSIGNMENT.test(words[0] ?? "") ? "env " : ""}`;
     rerun = `${rerun.slice(0, start - offset)}${prefix}${rerun.slice(start - offset)}`;
   }
   return rerun;

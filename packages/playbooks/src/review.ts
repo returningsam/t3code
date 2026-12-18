@@ -32,15 +32,16 @@ queue so they don't sit behind long-running jobs. Never wrap a dev server, since
 queue until it stops.
 
 Use \`t3_heavy_run\`. When the tool is missing or refuses the call, run
-\`t3 run --queue heavy -- <command>\` in your shell, as \`~/.t3/bin/t3\` when \`command -v t3\`
-finds nothing. In a line with \`&&\` or \`;\`, put it in front of each heavy command, as
-\`cd <dir> && t3 run --queue heavy -- <command>\`; before the whole line it queues only the first
-part. The wait can outlast a command timeout, so run it in the background and wait
+\`~/.t3/bin/t3 run --queue heavy -- <command>\` in your shell (agent shells may not have \`t3\` on PATH).
+In a line with \`&&\` or \`;\`, put it in front of each heavy command, as
+\`cd <dir> && ~/.t3/bin/t3 run --queue heavy -- <command>\`; before the whole line it queues only the
+first part. The wait can outlast a command timeout, so run it in the background and wait
 for it to finish. If it times out while waiting, run it again through the heavy queue, never
 without it.
 
-Run a heavy command directly only when neither \`t3_heavy_run\` nor the \`t3\` CLI exists. A
-refused \`t3_heavy_run\` call means \`t3 run --queue heavy\`, never a direct run.
+Run a heavy command directly only when neither \`t3_heavy_run\` nor the \`t3\` CLI exists
+(\`~/.t3/bin/t3\` is missing and \`command -v t3\` finds nothing). A refused \`t3_heavy_run\` call
+means \`~/.t3/bin/t3 run --queue heavy\`, never a direct run.
 
 ## 1. Resolve the target
 
@@ -126,7 +127,7 @@ or directly when an authorized calling-playbook message requests auto-apply.
 
 Apply only what was approved, or all confirmed blocking and worth-fixing findings when
 auto-applying. Then re-run the repo's verification command through the heavy queue
-(\`t3_heavy_run\`, or \`t3 run --queue heavy --\` when the tool is missing or refused) and report
+(\`t3_heavy_run\`, or \`~/.t3/bin/t3 run --queue heavy --\` when the tool is missing or refused) and report
 the actual output. When
 reviewing a worktree path different from this thread's own checkout, pass \`cwd: "<worktree path>"\`
 to \`t3_heavy_run\` and run shell commands with \`cd <worktree path> &&\`.

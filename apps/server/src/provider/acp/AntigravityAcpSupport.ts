@@ -291,13 +291,16 @@ function deniedActionsPrompt(denied: ReadonlyArray<EffectAcpSchema.RequestPermis
  */
 export function antigravityDenialContinuationPrompt(
   denied: ReadonlyArray<EffectAcpSchema.RequestPermissionRequest>,
-  options: { readonly heavyQueue?: boolean } = {},
+  options: { readonly heavyQueue?: boolean; readonly t3Command?: string } = {},
 ): string {
   const reruns = new Map<string, string>();
   if (options.heavyQueue) {
     for (const request of denied) {
       const commandLine = deniedCommandLine(request);
-      const rerun = commandLine === undefined ? undefined : antigravityHeavyQueueRerun(commandLine);
+      const rerun =
+        commandLine === undefined
+          ? undefined
+          : antigravityHeavyQueueRerun(commandLine, options.t3Command);
       if (commandLine !== undefined && rerun !== undefined) reruns.set(commandLine, rerun);
     }
   }
@@ -325,6 +328,8 @@ export function antigravityPermissionDisposition(
     readonly autoEscalations?: "deny" | "ask" | undefined;
     /** The worktree workflow is on: a "deny" session declines heavy commands outside the queue. */
     readonly heavyQueue?: boolean | undefined;
+    /** Paths of T3 Code's `t3` launcher, which allow rules read as `t3`. */
+    readonly t3Launchers?: ReadonlyArray<string> | undefined;
     readonly commandRules?: AntigravityCommandRules | undefined;
     readonly fileRules?: AntigravityFileRules | undefined;
   } = {},
@@ -358,7 +363,7 @@ export function antigravityPermissionDisposition(
   if (
     session.commandRules !== undefined &&
     typeof commandLine === "string" &&
-    antigravityCommandRulesAllow(session.commandRules, commandLine)
+    antigravityCommandRulesAllow(session.commandRules, commandLine, session.t3Launchers)
   ) {
     return "allow";
   }

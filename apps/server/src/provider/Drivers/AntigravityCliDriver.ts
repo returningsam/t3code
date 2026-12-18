@@ -42,6 +42,7 @@ import {
   makeAntigravityAcpRuntime,
   OPEN_MODEL_ACCESS_RELEASE,
 } from "../acp/AntigravityAcpSupport.ts";
+import { T3Launcher } from "../../cli/T3Launcher.ts";
 import { ContainerLayoutEnabled } from "../../vcs/ContainerLayoutEnabled.ts";
 import { resolveAntigravityUserHome } from "./AntigravitySkills.ts";
 
@@ -298,6 +299,7 @@ export const AntigravityCliDriver = makeAntigravityCliDriver<
       requiresSignIn: isSignedOutCause,
       autoModeEscalations: settings.autoModeEscalations,
       heavyQueue: yield* ContainerLayoutEnabled,
+      t3Launcher: yield* T3Launcher,
       ...(profileDirectory === undefined
         ? {}
         : { permissionRulesFile: path.join(profileDirectory, "antigravity-cli", "settings.json") }),

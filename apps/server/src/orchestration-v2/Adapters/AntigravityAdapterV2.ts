@@ -45,6 +45,7 @@ import {
   readAntigravitySubagentTranscript,
 } from "../../provider/acp/AntigravityChildWork.ts";
 import { readAntigravityClientTextFile } from "../../provider/acp/AntigravityClientFiles.ts";
+import type { T3LauncherPaths } from "../../cli/T3Launcher.ts";
 import { parseAntigravityCommandRules } from "../../provider/acp/AntigravityCommandRules.ts";
 import { parseAntigravityFileRules } from "../../provider/acp/AntigravityFileRules.ts";
 import { watchAntigravityPromptOutcome } from "../../provider/acp/AntigravityTurnOutcome.ts";
@@ -136,6 +137,8 @@ export interface AntigravityAdapterV2Options {
   readonly permissionRulesFile?: string;
   /** Whether a "deny" Auto session declines heavy commands outside the heavy queue. */
   readonly heavyQueue?: Effect.Effect<boolean>;
+  /** T3 Code's `t3` launcher, which agy sessions may not have on PATH. */
+  readonly t3Launcher?: Effect.Effect<T3LauncherPaths>;
 }
 
 /**
@@ -182,6 +185,7 @@ export function makeAntigravityAcpAdapterFlavor(
   const appDataDirName = options.appDataDirName ?? "antigravity-acp";
   // The latest permission decision's reading, so the continuation names the heavy queue only then.
   let heavyQueue = false;
+  let t3Launcher: T3LauncherPaths = { command: "t3", forms: [] };
   const withProcess: AntigravityAuth["withProcess"] =
     options.withProcess ?? ((_stop, effect) => effect);
   const antigravityClientFileRoots = (cwd: string | null, extraRoots: ReadonlyArray<string>) => [
@@ -377,7 +381,13 @@ export function makeAntigravityAcpAdapterFlavor(
         if (options.autoModeEscalations === "deny" && options.heavyQueue !== undefined) {
           heavyQueue = yield* options.heavyQueue;
         }
-        const session = { modeId, autoEscalations: options.autoModeEscalations, heavyQueue };
+        if (options.t3Launcher !== undefined) t3Launcher = yield* options.t3Launcher;
+        const session = {
+          modeId,
+          autoEscalations: options.autoModeEscalations,
+          heavyQueue,
+          t3Launchers: t3Launcher.forms,
+        };
         const { permissionRulesFile } = options;
         return yield* policy.runtimeMode === "auto" &&
         modeId === "auto" &&
@@ -403,7 +413,7 @@ export function makeAntigravityAcpAdapterFlavor(
       },
     ),
     denialContinuationPrompt: (denied) =>
-      antigravityDenialContinuationPrompt(denied, { heavyQueue }),
+      antigravityDenialContinuationPrompt(denied, { heavyQueue, t3Command: t3Launcher.command }),
     approvalOptions: antigravityApprovalOptions,
     extractPermissionQuestion: (request) => {
       const question = extractAntigravityUserInputQuestion(request);

@@ -495,6 +495,12 @@ describe("antigravityDenialContinuationPrompt", () => {
         { heavyQueue: true },
       ),
     ).toContain("denied `git push --force && pnpm test`. Continue the task without it");
+    expect(
+      antigravityDenialContinuationPrompt([typecheck], {
+        heavyQueue: true,
+        t3Command: "/home/me/.t3/bin/t3",
+      }),
+    ).toContain("Rerun it as `/home/me/.t3/bin/t3 run --queue heavy -- vp run typecheck`");
     expect(antigravityDenialContinuationPrompt([typecheck])).toContain(
       "denied `vp run typecheck`. Continue the task without it",
     );

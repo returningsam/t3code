@@ -2,6 +2,7 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import { T3Launcher } from "../../../cli/T3Launcher.ts";
 import * as HeavyQueueService from "../../../heavyQueue/HeavyQueueService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -9,8 +10,13 @@ import { unavailable } from "../../threadAccess.ts";
 import { HeavyQueueToolkit } from "./tools.ts";
 
 /** Auto threads stay refused: the tool runs commands outside their provider's own review. */
-const HEAVY_RUN_REFUSAL =
-  "t3_heavy_run needs a full-access thread in default mode, so this caller can't use it. If you may run shell commands, run the same command as `t3 run --queue heavy -- <command>` (or `~/.t3/bin/t3 run --queue heavy -- <command>`). Don't run it outside the queue.";
+const heavyRunRefusal = T3Launcher.pipe(
+  Effect.flatten,
+  Effect.map(
+    ({ command }) =>
+      `t3_heavy_run needs a full-access thread in default mode, so this caller can't use it. If you may run shell commands, run the same command as \`${command} run --queue heavy -- <command>\`. Don't run it outside the queue.`,
+  ),
+);
 
 export const layer = McpToolAccess.toLayer(HeavyQueueToolkit, {
   t3_heavy_run: McpToolAccess.writesEnvironment(
@@ -63,7 +69,7 @@ export const layer = McpToolAccess.toLayer(HeavyQueueToolkit, {
           }),
         );
       }),
-    { fullAccessRefusal: HEAVY_RUN_REFUSAL },
+    { fullAccessRefusal: heavyRunRefusal },
   ),
   t3_heavy_status: McpToolAccess.reads(() =>
     HeavyQueueService.HeavyQueueService.pipe(
