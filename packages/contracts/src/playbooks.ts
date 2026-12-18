@@ -135,11 +135,25 @@ export const playbookAvailable = (settings: ServerSettings, playbook: PlaybookId
 
 export const ServerPreparePlaybookInput = Schema.Struct({
   playbook: PlaybookId,
+  /**
+   * Set when the picked command opens the message: the sigil it was picked with, and the
+   * provider instance and folder the message will run in.
+   */
+  typed: Schema.optionalKey(
+    Schema.Struct({
+      sigil: Schema.Literals(["/", "$"]),
+      instanceId: ProviderInstanceId,
+      cwd: Schema.NullOr(Schema.String),
+    }),
+  ),
 });
 export type ServerPreparePlaybookInput = typeof ServerPreparePlaybookInput.Type;
 
 export const ServerPreparePlaybookResult = Schema.Struct({
-  /** Composer text that links the playbook file. */
+  /**
+   * Composer text that links the playbook file, or the command as typed when the server
+   * would leave that text to the provider's installed copy.
+   */
   prompt: Schema.String,
 });
 export type ServerPreparePlaybookResult = typeof ServerPreparePlaybookResult.Type;

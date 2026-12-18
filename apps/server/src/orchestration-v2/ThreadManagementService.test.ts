@@ -1580,7 +1580,7 @@ it.effect("dispatch expands leading playbook commands for message and thread cre
 );
 
 it.effect(
-  "dispatch leaves a playbook command to the provider's own command or skill, and to a current installed copy",
+  "dispatch leaves a playbook command to the provider's own command or skill, and to a current installed copy, which a menu pick then types",
   () =>
     Effect.gen(function* () {
       const projectId = ProjectId.make("project:thread-management:shadow");
@@ -1593,6 +1593,7 @@ it.effect(
         "/home/.claude/skills/clean/SKILL.md": { playbook: "clean", current: true },
       };
       const dispatched: Array<OrchestrationV2ServerCommand> = [];
+      const picked: Array<string> = [];
       const layerTest = ThreadManagementService.layerWithLegacyImporter.pipe(
         Layer.provide(
           Layer.mock(LegacyV1ThreadImporter.LegacyV1ThreadImporter)({
@@ -1658,6 +1659,20 @@ it.effect(
                     t3Playbook: "screenshots",
                   },
                 ],
+                workspaceSnapshots: [
+                  // A project that brings its own skill of the same name.
+                  {
+                    cwd: "/repo/own",
+                    slashCommands: [{ name: "implement" }],
+                    skills: [
+                      {
+                        name: "implement",
+                        path: "/repo/own/.claude/skills/implement/SKILL.md",
+                        enabled: true,
+                      },
+                    ],
+                  },
+                ],
               } as never,
             ]),
           }),
@@ -1714,8 +1729,35 @@ it.effect(
             creationSource: "web",
           });
         }
+        for (const [playbook, typed] of [
+          ["implement", { sigil: "/", instanceId: claudeInstanceId, cwd: null }],
+          ["implement", { sigil: "$", instanceId: claudeInstanceId, cwd: "/repo/wt" }],
+          ["implement", { sigil: "$", instanceId: claudeInstanceId, cwd: "/repo/own" }],
+          ["implement", undefined],
+          ["review", { sigil: "/", instanceId: claudeInstanceId, cwd: null }],
+          ["screenshots", { sigil: "$", instanceId: claudeInstanceId, cwd: null }],
+          ["implement", { sigil: "/", instanceId, cwd: "/repo/wt" }],
+          ["clean", { sigil: "$", instanceId, cwd: "/repo/wt" }],
+          ["implement", { sigil: "/", instanceId: ProviderInstanceId.make("gone"), cwd: null }],
+        ] as const) {
+          const prepared = yield* threads.preparePlaybook(
+            typed === undefined ? { playbook } : { playbook, typed },
+          );
+          picked.push(prepared.prompt);
+        }
       }).pipe(Effect.provide(layerTest));
 
+      expect(picked).toEqual([
+        "/implement ",
+        "$implement ",
+        "Read [implement-playbook.md](/state/implement-playbook.md) and follow it. ",
+        "Read [implement-playbook.md](/state/implement-playbook.md) and follow it. ",
+        "Read [review-playbook.md](/state/review-playbook.md) and follow it. ",
+        "Read [screenshots-playbook.md](/state/screenshots-playbook.md) and follow it. ",
+        "Read [implement-playbook.md](/state/implement-playbook.md) and follow it. ",
+        "Read [clean-playbook.md](/state/clean-playbook.md) and follow it. ",
+        "Read [implement-playbook.md](/state/implement-playbook.md) and follow it. ",
+      ]);
       expect(dispatched.map((cmd) => (cmd.type === "message.dispatch" ? cmd.text : ""))).toEqual([
         "/implement custom",
         "Read [implement-playbook.md](/state/implement-playbook.md) and follow it. built-in",

@@ -41,10 +41,14 @@ import {
   resolveProjectProviderInstanceEnabled,
   RunId,
   type ScheduledTaskId,
+  type ServerPreparePlaybookError,
+  type ServerPreparePlaybookInput,
+  type ServerPreparePlaybookResult,
   ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
 import { formatPreparedPlaybookCommand, parsePlaybookCommand } from "@t3tools/playbooks/prompt";
+import { PLAYBOOKS } from "@t3tools/playbooks/registry";
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { latestUnheldRun } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -438,6 +442,13 @@ export interface ThreadManagementServiceShape {
     Orchestrator.OrchestratorV2DispatchResult,
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
+  /**
+   * Composer text for a playbook picked from a menu: the command as typed when `dispatch`
+   * would leave that text to the provider's installed copy, and the linked file otherwise.
+   */
+  readonly preparePlaybook: (
+    input: ServerPreparePlaybookInput,
+  ) => Effect.Effect<ServerPreparePlaybookResult, ServerPreparePlaybookError>;
   readonly getThreadHistoryPage: Orchestrator.OrchestratorV2["Service"]["getThreadHistoryPage"];
   readonly getTimelinePage: Orchestrator.OrchestratorV2["Service"]["getTimelinePage"];
   readonly getMessageCount: Orchestrator.OrchestratorV2["Service"]["getMessageCount"];
@@ -852,6 +863,25 @@ const make = Effect.gen(function* () {
     }
   };
 
+  /** The slash commands and skills a provider instance offers in a folder. */
+  const providerEntriesIn = Effect.fn("orchestrationV2.threadManagement.providerEntriesIn")(
+    function* (instanceId: ProviderInstanceId, cwd: string | undefined) {
+      if (Option.isNone(providerRegistry)) return undefined;
+      const providers = yield* providerRegistry.value.getProviders;
+      const provider = providers.find((candidate) => candidate.instanceId === instanceId);
+      if (provider === undefined) return undefined;
+      const snapshot =
+        cwd === undefined
+          ? undefined
+          : provider.workspaceSnapshots?.find((candidate) => candidate.cwd === cwd);
+      return {
+        driver: provider.driver,
+        slashCommands: snapshot?.slashCommands ?? provider.slashCommands,
+        skills: snapshot?.skills ?? provider.skills,
+      };
+    },
+  );
+
   /** The slash commands and skills the command's provider offers in its folder. */
   const providerCommandEntries = Effect.fn(
     "orchestrationV2.threadManagement.providerCommandEntries",
@@ -876,24 +906,13 @@ const make = Effect.gen(function* () {
       projectId = projection?.thread.projectId;
       cwd = projection?.thread.worktreePath ?? undefined;
     }
-    const providers = yield* providerRegistry.value.getProviders;
-    const provider = providers.find((candidate) => candidate.instanceId === instanceId);
-    if (provider === undefined) return undefined;
     if (cwd === undefined && projectId !== undefined && Option.isSome(projectStore)) {
       const project = yield* projectStore.value
         .get(projectId)
         .pipe(Effect.orElseSucceed(() => Option.none()));
       cwd = Option.getOrUndefined(project)?.workspaceRoot;
     }
-    const snapshot =
-      cwd === undefined
-        ? undefined
-        : provider.workspaceSnapshots?.find((candidate) => candidate.cwd === cwd);
-    return {
-      driver: provider.driver,
-      slashCommands: snapshot?.slashCommands ?? provider.slashCommands,
-      skills: snapshot?.skills ?? provider.skills,
-    };
+    return yield* providerEntriesIn(instanceId, cwd);
   });
 
   /**
@@ -904,13 +923,9 @@ const make = Effect.gen(function* () {
    */
   const playbookCommandRoute = Effect.fn("orchestrationV2.threadManagement.playbookCommandRoute")(
     function* (
-      command: Extract<
-        OrchestrationV2ServerCommand,
-        { type: "message.dispatch" | "thread.create" }
-      >,
+      entries: Effect.Success<ReturnType<typeof providerEntriesIn>>,
       parsed: NonNullable<ReturnType<typeof parsePlaybookCommand>>,
     ) {
-      const entries = yield* providerCommandEntries(command);
       if (entries === undefined) return "inline" as const;
       const named = (entry: { readonly name: string }) =>
         entry.name.toLowerCase() === parsed.command;
@@ -969,7 +984,7 @@ const make = Effect.gen(function* () {
       const parsed = parsePlaybookCommand(text);
       if (parsed === null) return command;
       if (yield* hasReceipt(command.commandId)) return command;
-      const route = yield* playbookCommandRoute(command, parsed);
+      const route = yield* playbookCommandRoute(yield* providerCommandEntries(command), parsed);
       if (route !== "inline") return command;
       const prepared = yield* playbooks.prepare({ playbook: parsed.playbook }).pipe(
         Effect.catchTags({
@@ -1004,6 +1019,21 @@ const make = Effect.gen(function* () {
         : { ...command, initialMessage: { ...command.initialMessage, text: expanded } };
     },
   );
+
+  const preparePlaybook: ThreadManagementServiceShape["preparePlaybook"] = Effect.fn(
+    "ThreadManagementService.preparePlaybook",
+  )(function* (input) {
+    // Prepared either way: it refuses a playbook that is turned off.
+    const linked = yield* playbooks.prepare({ playbook: input.playbook });
+    if (input.typed === undefined) return linked;
+    const typed = `${input.typed.sigil}${PLAYBOOKS[input.playbook].command} `;
+    const parsed = parsePlaybookCommand(typed);
+    if (parsed === null) return linked;
+    const entries = yield* providerEntriesIn(input.typed.instanceId, input.typed.cwd ?? undefined);
+    return (yield* playbookCommandRoute(entries, parsed)) === "installed"
+      ? { prompt: typed }
+      : linked;
+  });
 
   const dispatch: ThreadManagementServiceShape["dispatch"] = (command, options) =>
     ensureCommandTranscripts(command).pipe(
@@ -2203,6 +2233,7 @@ const make = Effect.gen(function* () {
       );
     }),
     dispatch,
+    preparePlaybook,
     getThreadHistoryPage: Effect.fn("ThreadManagementService.getThreadHistoryPage")(
       function (threadId, cursor, throughEntryId, conversationOnly, workMode) {
         return ensureProjectionTranscript(threadId).pipe(
