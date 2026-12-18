@@ -1553,3 +1553,83 @@ it.live(
       }),
     ),
 );
+
+it.live(
+  "puts a container project's thread worktree in its worktrees folder, as t3 worktree new does",
+  () =>
+    withContainerLayoutState((state, setEnabled) =>
+      Effect.gen(function* () {
+        const { fileSystem, path, tmp, run, repository } = yield* fixture;
+        const taskFolders = yield* TaskFolders.TaskFolders;
+        const main = yield* repository("shop/main");
+        const container = path.join(tmp, "shop");
+        yield* fileSystem.writeFileString(path.join(container, ".wt"), "[wt]\n\tname = shop\n");
+        state.workspaceRoot = container;
+        state.trackedFolders = tracked(main);
+        const branches = () =>
+          run(main, "branch", "--format=%(refname:short)").pipe(
+            Effect.map((listed) => listed.split("\n").filter(Boolean).toSorted()),
+          );
+
+        const { taskFolder, branch } = yield* create("feature");
+        const worktree = path.join(container, "worktrees", "wt-feature");
+        assert.equal(branch, "wt/feature");
+        assert.deepEqual(taskFolder, {
+          root: worktree,
+          projectId,
+          projectRoot: main,
+          anchor: main,
+          projectPath: worktree,
+          projectIsWorktree: true,
+          repositories: [],
+        });
+        assert.equal(yield* run(worktree, "symbolic-ref", "--short", "HEAD"), "wt/feature");
+        assert.equal(
+          yield* run(main, "for-each-ref", "--format=%(upstream:short)", "refs/heads/feature"),
+          "wt/feature",
+        );
+        assert.deepEqual(yield* taskFolders.find(path.join(worktree, "README.md")), taskFolder);
+
+        // A subagent's child names no repositories, and main/ still gets the worktree.
+        assert.equal(
+          (yield* taskFolders.plan({ projectId, repositories: [] }))?.containerMainCheckout,
+          main,
+        );
+        // A folder already there takes the name, as a branch does.
+        yield* fileSystem.makeDirectory(path.join(container, "worktrees", "wt-taken"));
+        const moved = yield* create("taken");
+        assert.equal(moved.branch, "wt/taken-2");
+        assert.equal(moved.taskFolder.root, path.join(container, "worktrees", "wt-taken-2"));
+
+        assert.isTrue(
+          yield* taskFolders.removeIfTaskFolder({
+            path: worktree,
+            force: false,
+            projectCommands: "permitted",
+          }),
+        );
+        assert.isFalse(yield* fileSystem.exists(worktree));
+        assert.isNull(yield* taskFolders.find(worktree));
+        // As for any thread worktree: the tracking branch goes, the worktree's branch stays.
+        assert.deepEqual(yield* branches(), ["main", "taken-2", "wt/feature", "wt/taken-2"]);
+
+        // A failed checkout takes its folder, branches and record with it.
+        const hook = path.join(main, ".git", "hooks", "post-checkout");
+        yield* fileSystem.writeFileString(hook, "#!/bin/sh\nexit 1\n");
+        yield* fileSystem.chmod(hook, 0o755);
+        yield* create("hooked").pipe(Effect.flip);
+        yield* fileSystem.remove(hook);
+        const hooked = path.join(container, "worktrees", "wt-hooked");
+        assert.isFalse(yield* fileSystem.exists(hooked));
+        assert.isNull(yield* taskFolders.find(hooked));
+        assert.deepEqual(yield* branches(), ["main", "taken-2", "wt/feature", "wt/taken-2"]);
+
+        // Off, the container is a plain folder that tracks main/, as before.
+        setEnabled(false);
+        const plain = yield* create("plain");
+        assert.isFalse(plain.taskFolder.projectIsWorktree);
+        assert.isFalse(plain.taskFolder.root.startsWith(container));
+        assert.equal(plain.branch, "plain");
+      }),
+    ),
+);

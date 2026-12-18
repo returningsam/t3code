@@ -2030,6 +2030,12 @@ const make = Effect.gen(function* () {
       ),
       ...deletedThreads.filter((_thread, index) => !groups.has(deletedKeys[index]!)),
     ];
+    // A lookup that fails counts as a record: the worktree then stays.
+    const recordedTaskFolder = (worktreePath: string) =>
+      taskFolders.find(worktreePath).pipe(
+        Effect.map((taskFolder) => taskFolder !== null),
+        Effect.orElseSucceed(() => true),
+      );
     // Worktrees `t3 worktree new` made have no thread, so only the `t3 worktree gc` rules apply.
     const cleanUnownedContainerWorktrees = Effect.fnUntraced(function* (input: {
       readonly state: ContainerLayoutState;
@@ -2067,6 +2073,8 @@ const make = Effect.gen(function* () {
           continue;
         const key = pathKey(realPath);
         if (input.owned.has(key) || input.owned.has(pathKey(worktree.path))) continue;
+        // A thread's worktree is recorded before the thread names it, while T3 still creates it.
+        if (yield* recordedTaskFolder(realPath)) continue;
         const entry: StorageCleanupReportEntry = {
           kind: "worktree",
           outcome: "kept",
@@ -2165,7 +2173,11 @@ const make = Effect.gen(function* () {
                 return keep("commit changed since check");
               const ownedNow = yield* input.loadOwned;
               if (ownedNow === null) return keep("could not check which threads use it");
-              if (ownedNow.has(key) || ownedNow.has(pathKey(worktree.path)))
+              if (
+                ownedNow.has(key) ||
+                ownedNow.has(pathKey(worktree.path)) ||
+                (yield* recordedTaskFolder(realPath))
+              )
                 return keep("a thread started using it");
               const finalChanges = yield* localChangesReason(realPath, localRules);
               if (finalChanges !== null) return keep(finalChanges);

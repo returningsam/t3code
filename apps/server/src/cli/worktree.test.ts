@@ -1,15 +1,17 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Runtime from "effect/Runtime";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { runWorktreeNew, runWorktreeRm, runWorktreeTrack } from "./worktree.ts";
+import { runWorktreeGc, runWorktreeNew, runWorktreeRm, runWorktreeTrack } from "./worktree.ts";
 
 const layerTest = Layer.mergeAll(
   NodeServices.layer,
@@ -593,5 +595,52 @@ it.layer(layerTest)("t3 worktree CLI", (it) => {
           "origin",
         );
       }),
+  );
+  it.effect("gc keeps a merged worktree a live T3 thread works in", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* writeBaseSettings(true);
+      const container = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-worktree-gc-" }),
+      );
+      const mainDir = path.join(container, "main");
+      yield* initRepo(mainDir);
+      yield* fs.writeFileString(path.join(container, "t3.json"), '{"containerLayout":true}\n');
+      const wtDir = yield* runWorktreeNew({ branch: "done", baseDir, cwd: mainDir });
+      yield* fs.writeFileString(path.join(wtDir, "done.txt"), "done\n");
+      yield* runGit(wtDir, ["add", "done.txt"]);
+      yield* runGit(wtDir, ["commit", "-m", "done"]);
+      yield* runGit(mainDir, ["merge", "--ff-only", "wt/done"]);
+
+      const dbPath = path.join(baseDir, "userdata", "statev2.sqlite");
+      const recordThread = (deletedAt: string | null) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`
+            CREATE TABLE IF NOT EXISTS orchestration_v2_projection_threads (
+              thread_id TEXT PRIMARY KEY, deleted_at TEXT, payload_json TEXT NOT NULL
+            )
+          `;
+          yield* sql`
+            INSERT OR REPLACE INTO orchestration_v2_projection_threads
+            VALUES ('thread-1', ${deletedAt}, ${JSON.stringify({ worktreePath: wtDir })})
+          `;
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+      const gc = runWorktreeGc({ dryRun: true, baseDir, cwd: mainDir }).pipe(
+        Effect.map(({ output }) => output.join("\n")),
+      );
+
+      yield* recordThread(null);
+      assert.include(
+        yield* gc,
+        "skipped wt-done (wt/done): merged into main, but a T3 thread works in it",
+      );
+      yield* recordThread("2026-12-01T00:00:00.000Z");
+      assert.notInclude(yield* gc, "T3 thread");
+
+      yield* fs.writeFileString(dbPath, "not a database");
+      assert.include(yield* gc, "merged into main, but T3's threads couldn't be read from");
+    }),
   );
 });
