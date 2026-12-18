@@ -40,3 +40,21 @@ export const RESOLVE_BASE_BRANCH_BODY =
 
 export const REFERENCES_DIR_NOTE =
   "Paths starting with `references/` live in the `references/` folder beside this playbook file (not in the repository). Read one only when its trigger applies.";
+
+const T3_TOOLS_PRESENT_NOTE =
+  "T3 Code's tools are present when the session lists `delegate_task`, `t3_thread_send`, or T3 Code's `tool_search`; some sessions reach the rest only through `tool_search` and `tool_call`.";
+
+const ENVIRONMENT_FILE_USE =
+  "alongside the steps below: where it names a tool or command for a step, use that one.";
+
+/** Opens the copy T3 Code links in a thread, where its tools are always present. */
+export const LINKED_ENVIRONMENT_PREAMBLE = `**Environment file.** Read \`references/t3.md\` now. It lives in the \`references/\` folder beside this file, not in the repository. Follow it ${ENVIRONMENT_FILE_USE}`;
+
+/** Opens an installed skill, which runs in a T3 Code thread or in a plain terminal session. */
+export const SKILL_ENVIRONMENT_PREAMBLE = `**Environment file.** If T3 Code's tools are present in this session, read \`references/t3.md\` now; otherwise read \`references/terminal.md\` now. ${T3_TOOLS_PRESENT_NOTE} Both files live in the \`references/\` folder beside this file, not in the repository. Follow the one you read ${ENVIRONMENT_FILE_USE}`;
+
+/** Opens an installed skill that only runs with T3 Code's thread tools. */
+export const SKILL_NEEDS_T3_PREAMBLE = `**Environment check.** This playbook needs T3 Code's tools. ${T3_TOOLS_PRESENT_NOTE} If they are not present in this session, read \`references/terminal.md\` in the \`references/\` folder beside this file and do what it says instead of the steps below.`;
+
+export const TERMINAL_INTRO =
+  "T3 Code's tools are not available in this session. Wherever the main playbook names one, use what this file says instead. The `t3` command line tool still works here, so worktree, heavy queue, and screenshots commands run as written.";

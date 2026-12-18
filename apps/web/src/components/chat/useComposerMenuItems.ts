@@ -36,6 +36,7 @@ import { basenameOfPath } from "../../pierre-icons";
 import {
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
+  hideOfferedPlaybookSkills,
 } from "@t3tools/client-runtime/providerSkills";
 import { searchProviderSkills } from "../../providerSkillSearch";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
@@ -226,41 +227,43 @@ export function useComposerMenuItems({
       ? []
       : composerPullRequestsFromLinks(threadPullRequests ?? [], pullRequestProjectId);
 
+  const playbookOffered: Record<PlaybookId, boolean> = {
+    implement: implementIsOffered,
+    review: reviewIsOffered,
+    screenshots: screenshotsIsOffered,
+    coordinate: coordinateIsOffered,
+    clean: cleanIsOffered,
+  };
+
   const playbookItems = (prefix: "/" | "", query?: string) => {
     const entries: ReadonlyArray<{
       readonly id: PlaybookId;
-      readonly enabled: boolean;
       readonly description: string;
     }> = [
       {
         id: "implement",
-        enabled: implementIsOffered,
         description: gt`Implement a change and open a pull request`,
       },
       {
         id: "review",
-        enabled: reviewIsOffered,
         description: gt`Review changes or a pull request with independent reviewers`,
       },
       {
         id: "screenshots",
-        enabled: screenshotsIsOffered,
         description: gt`Capture, diff, and attach pull request screenshots`,
       },
       {
         id: "coordinate",
-        enabled: coordinateIsOffered,
         description: gt`Plan and coordinate pull requests across multiple threads`,
       },
       {
         id: "clean",
-        enabled: cleanIsOffered,
         description: gt`Find stale worktrees and remove the ones you pick`,
       },
     ];
     const items: Array<Extract<ComposerCommandItem, { type: "playbook" }>> = [];
     for (const entry of entries) {
-      if (!entry.enabled) continue;
+      if (!playbookOffered[entry.id]) continue;
       const command = PLAYBOOKS[entry.id].command;
       if (query !== undefined && !playbookCommandMatchesQuery(command, query)) continue;
       items.push({
@@ -367,13 +370,15 @@ export function useComposerMenuItems({
             ] as const)
           : []),
       ] satisfies ReadonlyArray<Extract<ComposerCommandItem, { type: "slash-command" }>>;
-      const slashMenuSkills = getProviderSkillsForSlashMenu(
+      const provider = hideOfferedPlaybookSkills(
         selectedProviderSkills,
-        showSkillsInSlashMenu,
-      );
-      const providerSlashCommandItems = getProviderSlashCommandsForSlashMenu(
         selectedProviderSlashCommands,
-        selectedProviderSkills,
+        playbookOffered,
+      );
+      const slashMenuSkills = getProviderSkillsForSlashMenu(provider.skills, showSkillsInSlashMenu);
+      const providerSlashCommandItems = getProviderSlashCommandsForSlashMenu(
+        provider.slashCommands,
+        provider.skills,
       ).map((command) => ({
         id: `provider-slash-command:${selectedProvider}:${command.name}`,
         type: "provider-slash-command" as const,
@@ -415,8 +420,13 @@ export function useComposerMenuItems({
       const skillQuery = normalizeSearchQuery(composerTrigger.query, {
         trimLeadingPattern: /^\p{Sc}+/u,
       });
+      const provider = hideOfferedPlaybookSkills(
+        selectedProviderSkills,
+        selectedProviderSlashCommands,
+        playbookOffered,
+      );
       return [
-        ...searchProviderSkills(selectedProviderSkills, composerTrigger.query).map((skill) => ({
+        ...searchProviderSkills(provider.skills, composerTrigger.query).map((skill) => ({
           id: `skill:${selectedProvider}:${skill.name}`,
           type: "skill" as const,
           provider: selectedProvider,

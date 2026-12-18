@@ -104,6 +104,13 @@ export function useAvailableSettingsSearchItems() {
         environment.serverConfig?.environment.capabilities.heavyQueue === true &&
         environment.serverConfig.settings.worktreeWorkflowEnabled === true,
     ) === true;
+  const hasPlaybookSkillsEnvironment =
+    environments.some(
+      (environment) =>
+        environment.connection.phase === "connected" &&
+        environment.serverConfig?.environment.capabilities.playbookSkills === true &&
+        environment.serverConfig.settings.worktreeWorkflowEnabled === true,
+    ) === true;
   const hasContainerLayoutConvertEnvironment =
     environments.some(
       (environment) =>
@@ -161,6 +168,7 @@ export function useAvailableSettingsSearchItems() {
     hasCoordinateEnvironment,
     hasCleanEnvironment,
     hasHeavyQueueEnvironment,
+    hasPlaybookSkillsEnvironment,
     hasContainerLayoutConvertEnvironment,
     hasWorktreeWorkflowEnvironment,
   });

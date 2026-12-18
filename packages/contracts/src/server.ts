@@ -143,6 +143,11 @@ export const ServerProviderSkill = Schema.Struct({
   userInvocationOnly: Schema.optional(Schema.Boolean),
   /** Claude user-invocable:false: only agents can invoke; composers must hide the slash command. */
   userInvocable: Schema.optional(Schema.Boolean),
+  /**
+   * T3 Code installed this skill as its copy of the named playbook; a composer that offers the
+   * playbook hides it. A plain string, so a client still decodes a playbook it does not know.
+   */
+  t3Playbook: Schema.optional(TrimmedNonEmptyString),
 });
 export type ServerProviderSkill = typeof ServerProviderSkill.Type;
 

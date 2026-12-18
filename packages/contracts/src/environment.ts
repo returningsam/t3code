@@ -228,6 +228,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   coordinate: Schema.optionalKey(Schema.Boolean),
   /** Server supports the Clean playbook. */
   clean: Schema.optionalKey(Schema.Boolean),
+  /** Server answers server.getPlaybookSkills and installs playbooks as provider skills. */
+  playbookSkills: Schema.optionalKey(Schema.Boolean),
   /** Server answers workspace.heavyQueueStatus. */
   heavyQueue: Schema.optionalKey(Schema.Boolean),
   /** Server answers workspace.convertToContainerLayout. */

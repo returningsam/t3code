@@ -18072,6 +18072,33 @@
   "b52370a0dcac31a2": "Spela upp förhandsvisningen av panelanimeringen igen",
   "beaacc8d135e7907": "Playbook",
   "82ecbc78a9a22717": "Återställ till den inbyggda playbooken",
+  "c81bf555a5b10f3b": "Installerar playbooks som inbyggda färdigheter i Claude Code och Antigravity, så att samma kommandon fungerar i en vanlig terminalsession med claude eller agy. T3 Code håller de installerade kopiorna uppdaterade.",
+  "409160e558f615e1": "Kunde inte läsa in de installerade färdigheterna",
+  "4139aa950bc71942": "Kontrollerar installerade färdigheter…",
+  "9d05a56765d94bb0": "Installerade",
+  "04cfe01079c19a6e": "Inte installerade",
+  "0ab8fd821e681975": "Den här anslutningen kan inte installera eller ta bort färdigheter på den här datorn.",
+  "b3cfeb769109fac7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " färdighet installerad"],
+        "other": [["count"], " färdigheter installerade"]
+      }
+    ]
+  ],
+  "20d73928587bed0d": [
+    ["name"],
+    " hoppas över eftersom det redan finns en färdighet med det namnet som T3 Code inte har skrivit."
+  ],
+  "ed62329f13fb225d": [
+    ["name"],
+    " hoppas över eftersom det redan finns en agent med det namnet som T3 Code inte har skrivit."
+  ],
+  "2811d1ef22776ca5": "Installera",
+  "842e5207fbc95cac": "Avinstallera",
+  "24dfdf92902d7243": "Hittades inte på den här datorn",
   "1ecf552066a9867c": ["Skicka ", ["signal"]],
   "7048eb1a797cac72": [
     "Skicka ",
@@ -21575,6 +21602,8 @@
   "f023e8925f8c9dd4": "playbook skill clean worktrees inaktuella mergade ta bort rensa gc instruktioner",
   "8c94b1bae9a4fd5a": "Tung kö",
   "8fb96e7b3beb9da8": "tung kö jobb lås status heavy queue lock t3 run tests typecheck build",
+  "5370b61fbd150d2e": "Playbook-färdigheter",
+  "da5800694d9fcf8f": "installera avinstallera playbook färdighet inbyggd leverantör install uninstall skill claude code antigravity agy terminal kommandon",
   "cac7d70a0cd22347": "dölj fäll ihop pågående bevakning trådar inkorg sidofält hylla",
   "743dda5e37bdd614": "beta mappar projektträd klassiskt sidofält",
   "43eeee8c6cc810b8": "beta enkelt sidofält mapprader flera rader gren pull request detaljer",

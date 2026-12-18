@@ -88,6 +88,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverPrepareTriage]: AuthOrchestrationOperateScope,
   // Writes the playbook an agent session starts from, as triage does.
   [WS_METHODS.serverPreparePlaybook]: AuthOrchestrationOperateScope,
+  // Writes skill and agent files into the provider homes on the server's machine.
+  [WS_METHODS.serverInstallPlaybookSkills]: AuthSettingsWriteScope,
+  [WS_METHODS.serverUninstallPlaybookSkills]: AuthSettingsWriteScope,
   [WS_METHODS.scheduledTasksUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksSetEnabled]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksDelete]: AuthOrchestrationOperateScope,
@@ -155,6 +158,13 @@ export function clientRpcRequiredScopes(
   }
   if (method === WS_METHODS.workspaceConvertToContainerLayout) {
     return [AuthSettingsWriteScope, AuthOrchestrationOperateScope, AuthSourceControlWriteScope];
+  }
+  // The files change what the host's providers load, in T3 Code and in a plain terminal.
+  if (
+    method === WS_METHODS.serverInstallPlaybookSkills ||
+    method === WS_METHODS.serverUninstallPlaybookSkills
+  ) {
+    return [AuthSettingsWriteScope, AuthProvidersManageScope];
   }
   return Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
     ? [CLIENT_GUARDED_RPC_SCOPES[method as ClientGuardedRpcTag]]

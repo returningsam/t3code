@@ -77,6 +77,7 @@ import { cancelledBeforeStart, latestRestartContinuation } from "./RestartBackgr
 import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as PlaybookService from "../playbooks/PlaybookService.ts";
+import * as PlaybookSkills from "../playbooks/PlaybookSkills.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -637,6 +638,11 @@ const FORCE_STOP_REASON = "Force stopped by user";
 const FORCE_STOP_RELEASE_WAIT = "10 seconds";
 const isForceStopThreadError = Schema.is(OrchestrationV2ForceStopThreadError);
 
+// Claude gets T3 Code's instructions in its system prompt whatever the prompt starts with.
+// Antigravity CLI runs typed skills too, but an ACP prompt that starts with `/` is sent without
+// T3 Code's per-turn instructions, so its threads keep the linked file.
+const NATIVE_PLAYBOOK_SKILL_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent"]);
+
 const make = Effect.gen(function* () {
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -648,6 +654,7 @@ const make = Effect.gen(function* () {
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const worktreeRestore = yield* ThreadWorktreeRestore;
   const playbooks = yield* PlaybookService.PlaybookService;
+  const playbookSkills = yield* Effect.serviceOption(PlaybookSkills.PlaybookSkills);
   const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
   const projectStore = yield* Effect.serviceOption(ProjectStore.ProjectStoreV2);
 
@@ -845,51 +852,85 @@ const make = Effect.gen(function* () {
     }
   };
 
-  const isShadowedByProvider = Effect.fn("orchestrationV2.threadManagement.isShadowedByProvider")(
+  /** The slash commands and skills the command's provider offers in its folder. */
+  const providerCommandEntries = Effect.fn(
+    "orchestrationV2.threadManagement.providerCommandEntries",
+  )(function* (
+    command: Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" | "thread.create" }>,
+  ) {
+    if (Option.isNone(providerRegistry)) return undefined;
+    let instanceId: ProviderInstanceId;
+    let projectId: ProjectId | undefined;
+    let cwd: string | undefined;
+    if (command.type === "thread.create") {
+      instanceId = command.modelSelection.instanceId;
+      projectId = command.projectId;
+      cwd = command.worktreePath ?? undefined;
+    } else {
+      const projection = yield* orchestrator
+        .getThreadRecords(command.threadId, [])
+        .pipe(Effect.orElseSucceed(() => undefined));
+      const resolved = command.modelSelection ?? projection?.thread.modelSelection;
+      if (resolved === undefined) return undefined;
+      instanceId = resolved.instanceId;
+      projectId = projection?.thread.projectId;
+      cwd = projection?.thread.worktreePath ?? undefined;
+    }
+    const providers = yield* providerRegistry.value.getProviders;
+    const provider = providers.find((candidate) => candidate.instanceId === instanceId);
+    if (provider === undefined) return undefined;
+    if (cwd === undefined && projectId !== undefined && Option.isSome(projectStore)) {
+      const project = yield* projectStore.value
+        .get(projectId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      cwd = Option.getOrUndefined(project)?.workspaceRoot;
+    }
+    const snapshot =
+      cwd === undefined
+        ? undefined
+        : provider.workspaceSnapshots?.find((candidate) => candidate.cwd === cwd);
+    return {
+      driver: provider.driver,
+      slashCommands: snapshot?.slashCommands ?? provider.slashCommands,
+      skills: snapshot?.skills ?? provider.skills,
+    };
+  });
+
+  /**
+   * Who runs a typed playbook command: the provider's own command or skill of that name
+   * (`provider`), T3 Code's installed copy through the provider's skill dispatch (`installed`),
+   * or the linked playbook file (`inline`). The copy is read from disk here, since a provider
+   * snapshot can be minutes old and an out-of-date copy must never run.
+   */
+  const playbookCommandRoute = Effect.fn("orchestrationV2.threadManagement.playbookCommandRoute")(
     function* (
       command: Extract<
         OrchestrationV2ServerCommand,
         { type: "message.dispatch" | "thread.create" }
       >,
-      sigil: "/" | "$",
-      commandName: string,
+      parsed: NonNullable<ReturnType<typeof parsePlaybookCommand>>,
     ) {
-      if (Option.isNone(providerRegistry)) return false;
-      let instanceId: ProviderInstanceId;
-      let projectId: ProjectId | undefined;
-      let cwd: string | undefined;
-      if (command.type === "thread.create") {
-        instanceId = command.modelSelection.instanceId;
-        projectId = command.projectId;
-        cwd = command.worktreePath ?? undefined;
-      } else {
-        const projection = yield* orchestrator
-          .getThreadRecords(command.threadId, [])
-          .pipe(Effect.orElseSucceed(() => undefined));
-        const resolved = command.modelSelection ?? projection?.thread.modelSelection;
-        if (resolved === undefined) return false;
-        instanceId = resolved.instanceId;
-        projectId = projection?.thread.projectId;
-        cwd = projection?.thread.worktreePath ?? undefined;
-      }
-      const providers = yield* providerRegistry.value.getProviders;
-      const provider = providers.find((candidate) => candidate.instanceId === instanceId);
-      if (provider === undefined) return false;
-      if (cwd === undefined && projectId !== undefined && Option.isSome(projectStore)) {
-        const project = yield* projectStore.value
-          .get(projectId)
-          .pipe(Effect.orElseSucceed(() => Option.none()));
-        cwd = Option.getOrUndefined(project)?.workspaceRoot;
-      }
-      const snapshot =
-        cwd === undefined
+      const entries = yield* providerCommandEntries(command);
+      if (entries === undefined) return "inline" as const;
+      const named = (entry: { readonly name: string }) =>
+        entry.name.toLowerCase() === parsed.command;
+      const skill = entries.skills.find(named);
+      const installed =
+        skill === undefined || Option.isNone(playbookSkills)
           ? undefined
-          : provider.workspaceSnapshots?.find((candidate) => candidate.cwd === cwd);
-      const entries =
-        sigil === "/"
-          ? (snapshot?.slashCommands ?? provider.slashCommands)
-          : (snapshot?.skills ?? provider.skills);
-      return entries.some((entry) => entry.name.toLowerCase() === commandName);
+          : yield* playbookSkills.value.inspect(skill.path);
+      // The snapshot's mark covers a copy removed since the scan: the provider no longer has it.
+      if (installed?.playbook === parsed.playbook || skill?.t3Playbook === parsed.playbook) {
+        return installed?.playbook === parsed.playbook &&
+          installed.current &&
+          skill?.enabled === true &&
+          NATIVE_PLAYBOOK_SKILL_DRIVERS.has(entries.driver)
+          ? ("installed" as const)
+          : ("inline" as const);
+      }
+      return (parsed.sigil === "/" ? entries.slashCommands : entries.skills).some(named)
+        ? ("provider" as const)
+        : ("inline" as const);
     },
   );
 
@@ -928,7 +969,8 @@ const make = Effect.gen(function* () {
       const parsed = parsePlaybookCommand(text);
       if (parsed === null) return command;
       if (yield* hasReceipt(command.commandId)) return command;
-      if (yield* isShadowedByProvider(command, parsed.sigil, parsed.command)) return command;
+      const route = yield* playbookCommandRoute(command, parsed);
+      if (route !== "inline") return command;
       const prepared = yield* playbooks.prepare({ playbook: parsed.playbook }).pipe(
         Effect.catchTags({
           ServerPreparePlaybookError: (error) =>

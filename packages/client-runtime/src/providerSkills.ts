@@ -2,6 +2,7 @@ import {
   type EnvironmentId,
   isProviderWorkspaceSnapshotCurrent,
   isProviderWorkspaceSnapshotPending,
+  type PlaybookId,
   PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS,
   type ProviderInstanceId,
   type ServerProvider,
@@ -61,6 +62,36 @@ export function getProviderSlashCommandsForSlashMenu(
     skills.filter(isProviderSkillUserInvocable).map((skill) => skill.name.trim().toLowerCase()),
   );
   return slashCommands.filter((command) => !skillNames.has(command.name.trim().toLowerCase()));
+}
+
+/**
+ * Drops T3 Code's installed copy of each playbook the composer offers itself, and the provider
+ * command of the same name, so the command shows once. A playbook that is not offered keeps its copy.
+ */
+export function hideOfferedPlaybookSkills(
+  skills: ReadonlyArray<ServerProviderSkill>,
+  slashCommands: ReadonlyArray<ServerProviderSlashCommand>,
+  offered: Readonly<Record<PlaybookId, boolean>>,
+): {
+  readonly skills: ReadonlyArray<ServerProviderSkill>;
+  readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
+} {
+  // The wire carries a plain string, so a playbook this client does not know is never hidden.
+  const isOffered = (skill: ServerProviderSkill) =>
+    skill.t3Playbook !== undefined &&
+    Object.hasOwn(offered, skill.t3Playbook) &&
+    offered[skill.t3Playbook as PlaybookId];
+  const hiddenNames = new Set<string>();
+  for (const skill of skills) {
+    if (isOffered(skill)) hiddenNames.add(skill.name.trim().toLowerCase());
+  }
+  if (hiddenNames.size === 0) return { skills, slashCommands };
+  return {
+    skills: skills.filter((skill) => !isOffered(skill)),
+    slashCommands: slashCommands.filter(
+      (command) => !hiddenNames.has(command.name.trim().toLowerCase()),
+    ),
+  };
 }
 
 export function resolveProviderSkillSourceKind(

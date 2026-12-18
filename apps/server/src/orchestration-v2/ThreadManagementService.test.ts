@@ -36,6 +36,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as PlaybookService from "../playbooks/PlaybookService.ts";
+import * as PlaybookSkills from "../playbooks/PlaybookSkills.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -1579,12 +1580,18 @@ it.effect("dispatch expands leading playbook commands for message and thread cre
 );
 
 it.effect(
-  "dispatch skips playbook expansion when the provider declares a matching command or skill",
+  "dispatch leaves a playbook command to the provider's own command or skill, and to a current installed copy",
   () =>
     Effect.gen(function* () {
       const projectId = ProjectId.make("project:thread-management:shadow");
       const threadId = ThreadId.make("thread:thread-management:shadow");
       const instanceId = ProviderInstanceId.make("codex");
+      const claudeInstanceId = ProviderInstanceId.make("claudeAgent");
+      const installedCopies: Record<string, PlaybookSkills.InstalledPlaybookSkill> = {
+        "/home/.claude/skills/implement/SKILL.md": { playbook: "implement", current: true },
+        "/home/.claude/skills/herd-review/SKILL.md": { playbook: "review", current: false },
+        "/home/.claude/skills/clean/SKILL.md": { playbook: "clean", current: true },
+      };
       const dispatched: Array<OrchestrationV2ServerCommand> = [];
       const layerTest = ThreadManagementService.layerWithLegacyImporter.pipe(
         Layer.provide(
@@ -1603,17 +1610,52 @@ it.effect(
           }),
         ),
         Layer.provide(
+          Layer.mock(PlaybookSkills.PlaybookSkills)({
+            inspect: (skillPath) => Effect.succeed(installedCopies[skillPath]),
+          }),
+        ),
+        Layer.provide(
           Layer.mock(ProviderRegistry.ProviderRegistry)({
             getProviders: Effect.succeed([
               {
                 instanceId,
+                driver: "codex",
                 slashCommands: [{ name: "implement", description: "Provider implement" }],
                 skills: [],
                 workspaceSnapshots: [
                   {
                     cwd: "/repo/wt",
                     slashCommands: [{ name: "implement", description: "Provider implement" }],
-                    skills: [{ name: "herd-review", description: "Workspace review skill" }],
+                    skills: [
+                      { name: "herd-review", description: "Workspace review skill" },
+                      // A provider that reads Claude's skills folder but was not checked to run them.
+                      { name: "clean", path: "/home/.claude/skills/clean/SKILL.md", enabled: true },
+                    ],
+                  },
+                ],
+              } as never,
+              {
+                instanceId: claudeInstanceId,
+                driver: "claudeAgent",
+                // Claude lists its skills as slash commands too.
+                slashCommands: [{ name: "implement" }, { name: "herd-review" }],
+                skills: [
+                  {
+                    name: "implement",
+                    path: "/home/.claude/skills/implement/SKILL.md",
+                    enabled: true,
+                  },
+                  {
+                    name: "herd-review",
+                    path: "/home/.claude/skills/herd-review/SKILL.md",
+                    enabled: true,
+                  },
+                  // Uninstalled since the scan: the snapshot still marks it, the file is gone.
+                  {
+                    name: "screenshots",
+                    path: "/home/.claude/skills/screenshots/SKILL.md",
+                    enabled: true,
+                    t3Playbook: "screenshots",
                   },
                 ],
               } as never,
@@ -1646,12 +1688,19 @@ it.effect(
 
       yield* Effect.gen(function* () {
         const threads = yield* ThreadManagementService.ThreadManagementService;
-        for (const [index, text] of [
-          "/implement custom",
-          "$implement built-in",
-          "$herd-review custom",
-          "/herd-review built-in",
-        ].entries()) {
+        for (const [index, [text, provider]] of (
+          [
+            ["/implement custom", instanceId],
+            ["$implement built-in", instanceId],
+            ["$herd-review custom", instanceId],
+            ["/herd-review built-in", instanceId],
+            ["$clean installed elsewhere", instanceId],
+            ["/implement installed", claudeInstanceId],
+            ["$implement installed", claudeInstanceId],
+            ["/herd-review out of date", claudeInstanceId],
+            ["$screenshots removed", claudeInstanceId],
+          ] as const
+        ).entries()) {
           yield* threads.dispatch({
             type: "message.dispatch",
             commandId: CommandId.make(`command:shadow:${index}`),
@@ -1659,6 +1708,7 @@ it.effect(
             messageId: MessageId.make(`message:shadow:${index}`),
             text,
             attachments: [],
+            modelSelection: { instanceId: provider, model: "model" },
             dispatchMode: { type: "queue_after_active" },
             createdBy: "user",
             creationSource: "web",
@@ -1671,6 +1721,11 @@ it.effect(
         "Read [implement-playbook.md](/state/implement-playbook.md) and follow it. built-in",
         "$herd-review custom",
         "Read [review-playbook.md](/state/review-playbook.md) and follow it. built-in",
+        "Read [clean-playbook.md](/state/clean-playbook.md) and follow it. installed elsewhere",
+        "/implement installed",
+        "$implement installed",
+        "Read [review-playbook.md](/state/review-playbook.md) and follow it. out of date",
+        "Read [screenshots-playbook.md](/state/screenshots-playbook.md) and follow it. removed",
       ]);
     }),
 );

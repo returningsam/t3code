@@ -128,6 +128,11 @@ Move any old Decisions section or \`merged\`/\`dropped\` rows out of \`ledger.md
 Migrate legacy rows first. Rebuild \`ledger.md\` with open PRs only from \`gh pr list -R <owner>/<repo> --state open --author @me --limit 100 --json number,title,url,isDraft,headRefName,baseRefName\` and open PR threads (drafts \`pr-open\`, else \`ready\`). Read recent messages of open PR threads and the screenshot generator to preserve \`Owes report\` and \`sent\` shots. Search \`Question: <name>\` (skipping archived/settled) to restore Waiting on the user. Deduplicate \`Liveness check: <name>\` in \`list_scheduled_tasks\`. Never rebuild \`decisions.md\`. Confirm the rebuilt ledger with your own user-question tool.
 `;
 
+const COORDINATE_TERMINAL_REF = `# Outside T3 Code
+
+The Coordinate playbook runs every pull request in its own T3 Code thread, so it cannot run in this session. Tell the user to start \`/coordinate\` in a T3 Code thread, and stop. Do not launch subagents or a workflow in its place.
+`;
+
 export const COORDINATE_REFERENCES: readonly PlaybookReference[] = [
   { fileName: "fix-rounds.md", text: COORDINATE_FIX_ROUNDS_REF },
   { fileName: "liveness.md", text: COORDINATE_LIVENESS_REF },
@@ -136,4 +141,5 @@ export const COORDINATE_REFERENCES: readonly PlaybookReference[] = [
   { fileName: "quota-fallback.md", text: COORDINATE_QUOTA_FALLBACK_REF },
   { fileName: "screenshots-helper.md", text: COORDINATE_SCREENSHOTS_HELPER_REF },
   { fileName: "takeover-and-recovery.md", text: COORDINATE_TAKEOVER_REF },
+  { fileName: "terminal.md", text: COORDINATE_TERMINAL_REF },
 ];

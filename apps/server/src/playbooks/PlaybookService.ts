@@ -6,9 +6,7 @@ import {
   type ServerPreparePlaybookResult,
   type ServerSettings as ServerSettingsValue,
 } from "@t3tools/contracts";
-import { coordinateSettingsSection } from "@t3tools/playbooks/coordinateSettings";
 import { PLAYBOOKS } from "@t3tools/playbooks/registry";
-import { reviewSettingsSection } from "@t3tools/playbooks/reviewSettings";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import * as Context from "effect/Context";
@@ -20,6 +18,7 @@ import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { renderPlaybookMain } from "./playbookMain.ts";
 
 /** Writes a playbook where an agent can read it, and returns composer text that links it. */
 export class PlaybookService extends Context.Service<
@@ -81,35 +80,12 @@ const make = Effect.gen(function* () {
     return `Read ${serializeComposerFileLink(filePath)} and follow it. `;
   });
 
-  const renderStandalone = (
-    settings: ServerSettingsValue,
-    playbookId: Exclude<PlaybookId, "coordinate">,
-  ): string => {
-    const playbook = PLAYBOOKS[playbookId];
-    const instructions = settings.playbooks[playbookId].instructions ?? playbook.text;
-    if (playbookId === "screenshots" || playbookId === "clean") {
-      return `${instructions.trimEnd()}\n`;
-    }
-    const reviewSettings = reviewSettingsSection(settings.playbooks.reviewers, { sizing: "risk" });
-    const companion =
-      playbookId === "implement" && !settings.playbooks.screenshots.enabled
-        ? [
-            "",
-            "## Companion playbooks",
-            "",
-            "- Screenshots playbook: turned off in Settings. Do not launch or message a screenshot generator thread; put any drafted screenshot request in the report and ask the user to enable it under Settings -> Labs -> Worktree workflow.",
-            "",
-          ].join("\n")
-        : "";
-    return `${instructions.trimEnd()}\n\n${reviewSettings}${companion}`;
-  };
-
   const prepareCompanion = (
     settings: ServerSettingsValue,
     playbookId: "implement" | "screenshots",
   ) =>
     settings.playbooks[playbookId].enabled
-      ? writePlaybookFile(playbookId, renderStandalone(settings, playbookId)).pipe(
+      ? writePlaybookFile(playbookId, renderPlaybookMain(settings, playbookId, "linked")).pipe(
           Effect.map((prompt) => prompt.trimEnd()),
         )
       : Effect.succeed(null);
@@ -125,19 +101,22 @@ const make = Effect.gen(function* () {
       }
       const prompt = yield* Effect.gen(function* () {
         if (playbook.id !== "coordinate") {
-          return yield* writePlaybookFile(playbook.id, renderStandalone(settings, playbook.id));
+          return yield* writePlaybookFile(
+            playbook.id,
+            renderPlaybookMain(settings, playbook.id, "linked"),
+          );
         }
         const [implementPrompt, screenshotsPrompt] = yield* Effect.all([
           prepareCompanion(settings, "implement"),
           prepareCompanion(settings, "screenshots"),
         ]);
-        const instructions = settings.playbooks.coordinate.instructions ?? playbook.text;
-        const text = `${instructions.trimEnd()}\n\n${coordinateSettingsSection({
-          coordinate: settings.coordinate,
-          implementPrompt,
-          screenshotsPrompt,
-        })}`;
-        return yield* writePlaybookFile("coordinate", text);
+        return yield* writePlaybookFile(
+          "coordinate",
+          renderPlaybookMain(settings, "coordinate", "linked", {
+            implementPrompt,
+            screenshotsPrompt,
+          }),
+        );
       }).pipe(Effect.mapError(fail));
       return { prompt };
     },

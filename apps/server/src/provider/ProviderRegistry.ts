@@ -36,6 +36,7 @@ import * as ModelManifest from "./ModelManifest.ts";
 import { applyProviderCompatibility } from "./providerCompatibility.ts";
 import * as ServerConfig from "../config.ts";
 import { refreshPathFromLoginShell, refreshWindowsPath } from "../os-jank.ts";
+import { markInstalledPlaybookSkills } from "../playbooks/markInstalledPlaybookSkills.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import {
@@ -633,6 +634,14 @@ export const layer = Layer.effect(
       };
     });
 
+    const markPlaybookSkills = <A extends { readonly skills: ServerProvider["skills"] }>(
+      snapshot: A,
+    ): Effect.Effect<A> =>
+      markInstalledPlaybookSkills(snapshot.skills).pipe(
+        Effect.map((skills) => (skills === snapshot.skills ? snapshot : { ...snapshot, skills })),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+      );
+
     const upsertProviders = Effect.fn("upsertProviders")(function* (
       nextProviders: ReadonlyArray<ServerProvider>,
       options?: {
@@ -644,7 +653,7 @@ export const layer = Layer.effect(
       const manifest = yield* manifestService.current;
       const nextProvidersWithUpdateState = yield* Effect.forEach(
         nextProviders,
-        applyProviderUpdateState,
+        (provider) => Effect.flatMap(markPlaybookSkills(provider), applyProviderUpdateState),
         {
           concurrency: "unbounded",
         },
@@ -1339,10 +1348,13 @@ export const layer = Layer.effect(
         : Effect.succeed(scannedFrom);
       const runScan = refreshMachineSnapshot.pipe(
         Effect.flatMap((scanBase) =>
-          Effect.map(snapshotForCwd(input.scanCwd ?? input.cwd), (scopedSnapshot) => ({
-            scanBase,
-            scopedSnapshot,
-          })),
+          Effect.map(
+            Effect.flatMap(snapshotForCwd(input.scanCwd ?? input.cwd), markPlaybookSkills),
+            (scopedSnapshot) => ({
+              scanBase,
+              scopedSnapshot,
+            }),
+          ),
         ),
         // Scans fail on error; returned inventory remains valid even when provider health reports an error.
         Effect.flatMap(({ scanBase, scopedSnapshot }) =>

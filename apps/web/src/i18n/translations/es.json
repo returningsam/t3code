@@ -18182,6 +18182,33 @@
   "b52370a0dcac31a2": "Repetir la vista previa de la animación del panel",
   "beaacc8d135e7907": "Guía",
   "82ecbc78a9a22717": "Restablecer la guía integrada",
+  "c81bf555a5b10f3b": "Instala las guías como skills nativas en Claude Code y Antigravity, para que los mismos comandos funcionen en una sesión de terminal normal de claude o agy. T3 Code mantiene al día las copias instaladas.",
+  "409160e558f615e1": "No se pudieron cargar las skills instaladas",
+  "4139aa950bc71942": "Comprobando las skills instaladas…",
+  "9d05a56765d94bb0": "Instaladas",
+  "04cfe01079c19a6e": "No instaladas",
+  "0ab8fd821e681975": "Esta conexión no puede instalar ni quitar skills en esta máquina.",
+  "b3cfeb769109fac7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " skill instalada"],
+        "other": [["count"], " skills instaladas"]
+      }
+    ]
+  ],
+  "20d73928587bed0d": [
+    ["name"],
+    " se omite porque ya existe una skill con ese nombre que T3 Code no escribió."
+  ],
+  "ed62329f13fb225d": [
+    ["name"],
+    " se omite porque ya existe un agente con ese nombre que T3 Code no escribió."
+  ],
+  "2811d1ef22776ca5": "Instalar",
+  "842e5207fbc95cac": "Desinstalar",
+  "24dfdf92902d7243": "No se encontró en esta máquina",
   "1ecf552066a9867c": ["Enviar ", ["signal"]],
   "7048eb1a797cac72": [
     "Enviar ",
@@ -21680,6 +21707,8 @@
   "f023e8925f8c9dd4": "guía skill clean worktrees obsoletos fusionados eliminar limpiar gc instrucciones",
   "8c94b1bae9a4fd5a": "Cola pesada",
   "8fb96e7b3beb9da8": "cola pesada trabajos bloqueo estado heavy queue lock t3 run tests typecheck build",
+  "5370b61fbd150d2e": "Skills de guías",
+  "da5800694d9fcf8f": "instalar desinstalar guía skill nativa proveedor install uninstall playbook claude code antigravity agy terminal comandos",
   "cac7d70a0cd22347": "ocultar agrupar en ejecución seguimiento hilos bandeja de entrada barra lateral estante en curso",
   "743dda5e37bdd614": "beta carpetas proyecto árbol barra lateral clásica",
   "43eeee8c6cc810b8": "beta barra lateral simple boring sidebar filas de carpetas multilínea rama pull request detalles",
