@@ -274,34 +274,39 @@ describe("resolveAgentRoute", () => {
       providers: [claude({ session: 20, weekly: 80 }), agy({ teamfood: 46 })],
       expected: { pick: "antigravityCli/gemini-4-neon-2", reason: "headroom_gap", effort: "xhigh" },
     },
-    // Instance selection: non-deny caller instance, default for question/shots, deny for coordinated roles.
+    // Instance selection: a subagent keeps its caller's instance, deny or not, else the deny one.
     {
       name: "routes a driver kind to the caller's own non-deny instance",
       role: "question",
       caller: { providerInstanceId: "agy-work", model: "gemini-4-neon" },
-      providers: [claude(), agy(), agy(undefined, { providerInstanceId: "agy-work" })],
+      providers: [
+        claude(),
+        agy(),
+        agy(undefined, { providerInstanceId: "agy-work" }),
+        agy(undefined, { providerInstanceId: "agy-deny" }),
+      ],
       expected: { pick: "agy-work/hydrogen-l-tf", reason: "no_usage_data", effort: "medium" },
     },
     {
-      name: "routes question to the default Antigravity instance even from a deny caller",
+      name: "keeps question on a deny caller's own instance",
       role: "question",
       caller: { providerInstanceId: "agy-deny", model: "gemini-4-neon" },
       providers: [claude(), agy(), agy(undefined, { providerInstanceId: "agy-deny" })],
-      expected: { pick: "antigravityCli/hydrogen-l-tf", reason: "no_usage_data", effort: "medium" },
+      expected: { pick: "agy-deny/hydrogen-l-tf", reason: "no_usage_data", effort: "medium" },
     },
     {
-      name: "routes shots to the default Antigravity instance even from a deny caller",
+      name: "keeps shots on a deny caller's own instance",
       role: "shots",
       caller: { providerInstanceId: "agy-deny", model: "gemini-4-neon" },
       providers: [claude(), agy(undefined, { providerInstanceId: "agy-deny" }), agy()],
-      expected: { pick: "antigravityCli/hydrogen-l-tf", reason: "no_usage_data", effort: "high" },
+      expected: { pick: "agy-deny/hydrogen-l-tf", reason: "no_usage_data", effort: "high" },
     },
     {
-      name: "routes shots to its default instance otherwise",
+      name: "routes shots to the deny instance from another provider",
       role: "shots",
       caller: onClaude,
       providers: [claude(), agy(undefined, { providerInstanceId: "agy-deny" }), agy()],
-      expected: { pick: "antigravityCli/hydrogen-l-tf", reason: "no_usage_data", effort: "high" },
+      expected: { pick: "agy-deny/hydrogen-l-tf", reason: "no_usage_data", effort: "high" },
     },
     {
       name: "routes a driver kind to the first eligible instance when the default can't run",
@@ -310,9 +315,9 @@ describe("resolveAgentRoute", () => {
       providers: [
         claude(),
         agy(undefined, { eligible: false }),
-        agy(undefined, { providerInstanceId: "agy-deny" }),
+        agy(undefined, { providerInstanceId: "agy-work" }),
       ],
-      expected: { pick: "agy-deny/hydrogen-l-tf", reason: "no_usage_data", effort: "high" },
+      expected: { pick: "agy-work/hydrogen-l-tf", reason: "no_usage_data", effort: "high" },
     },
     {
       name: "keeps the caller's own Antigravity instance for subagent implementer-high",
@@ -834,6 +839,24 @@ describe("resolveAgentRoute", () => {
           true,
         ),
       ).toEqual({ pick: "antigravityCli/gemini-4-neon", reason: "no_usage_data", effort: "high" });
+
+      // A new `question` or `shots` thread picks the deny instance too, with the same fallback.
+      for (const role of ["question", "shots"] as const) {
+        const routed = (deny: Partial<RoutingProvider>) =>
+          route(
+            role,
+            onAgy,
+            [
+              agy(undefined, { autoModeEscalations: "ask" }),
+              agy(undefined, { providerInstanceId: "agy_deny", ...deny }),
+            ],
+            DEFAULT_AGENT_ROUTING_POLICY,
+            undefined,
+            true,
+          );
+        expect(routed({})).toMatchObject({ pick: "agy_deny/hydrogen-l-tf" });
+        expect(routed({ eligible: false })).toMatchObject({ pick: "antigravityCli/hydrogen-l-tf" });
+      }
     });
 
     it("matches the deny instance by its escalation setting before its name", () => {

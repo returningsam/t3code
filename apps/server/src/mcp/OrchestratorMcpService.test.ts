@@ -2340,10 +2340,17 @@ describe("OrchestratorMcpService provider resolution", () => {
           }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
         });
 
-      // Cross-provider role (`question`) routes off a floored caller and keeps default Antigravity.
-      const routed = yield* run(true, { task: "Check.", routingRole: "question" });
+      // Cross-provider role (`question`) routes off a floored caller to the deny Antigravity instance,
+      // not the default "Ask me" one, so the launch has nothing to move.
+      const routed = yield* run(
+        true,
+        { task: "Check.", routingRole: "question" },
+        true,
+        undefined,
+        "ask",
+      );
       const flashMedium = {
-        instanceId: agyInstanceId,
+        instanceId: denyInstanceId,
         model: "hydrogen-l-tf",
         options: [{ id: "effort", value: "medium" }],
       };
@@ -2363,7 +2370,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         role: "question",
         reason: "hard_floor",
         headroom,
-        providerInstanceId: agyInstanceId,
+        providerInstanceId: denyInstanceId,
         model: "hydrogen-l-tf",
         options: flashMedium.options,
       });
@@ -2374,6 +2381,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           reason: "hard_floor",
           headroom,
         });
+        assert.isUndefined(routed.result.value.note);
       }
       assert.deepEqual(routed.modelSelection, flashMedium);
 

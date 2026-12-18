@@ -11,7 +11,6 @@ import { claudeWindowLimitsModel, isUsageWindowActive } from "@t3tools/shared/us
 import {
   AGENT_ROUTING_EFFORT_LEVELS,
   CALLER_MODEL,
-  DEFAULT_ANTIGRAVITY_ROLES,
   isTopTierModel,
   MIXED_REVIEW_ROLES,
   modelFamily,
@@ -186,7 +185,6 @@ function bottleneck(provider: RoutingProvider, model: string, now: number) {
 }
 
 function makeInstanceResolver(
-  role: AgentRoutingRole,
   providers: ReadonlyArray<RoutingProvider>,
   callerProvider: RoutingProvider | undefined,
   coordinatedDispatch: boolean,
@@ -202,16 +200,6 @@ function makeInstanceResolver(
     );
     if (name === ANTIGRAVITY_CLI_DRIVER) {
       const defaultInstance = ofDriver.find((provider) => provider.providerInstanceId === name);
-      if (DEFAULT_ANTIGRAVITY_ROLES.has(role)) {
-        return (
-          (callerProvider?.driverKind === name && !isCoordinatedAntigravityInstance(callerProvider)
-            ? callerProvider
-            : undefined) ??
-          defaultInstance ??
-          ofDriver.find((provider) => !isCoordinatedAntigravityInstance(provider)) ??
-          ofDriver[0]
-        );
-      }
       const callerInstance = callerProvider?.driverKind === name ? callerProvider : undefined;
       // An unconfigured default instance also resolves to "deny"; a separate one is the deliberate pick.
       const coordinatedInstance =
@@ -237,8 +225,8 @@ function makeInstanceResolver(
 
 /**
  * The role's candidates on eligible instances that advertise the model, first occurrence kept.
- * A driver kind resolves via `instanceFor`; for `antigravityCli`, coordinated roles prefer the
- * first eligible "deny" instance while `question` and `shots` keep the default instance.
+ * A driver kind resolves via `instanceFor`; for `antigravityCli`, new threads prefer the first
+ * eligible "deny" instance and subagents the caller's own.
  */
 function expandCandidates(
   entries: ReadonlyArray<AgentRoutingCandidate>,
@@ -524,7 +512,7 @@ export function resolveAgentRoute(input: AgentRouteInput): AgentRoute {
   const callerProvider = providers.find(
     (provider) => provider.providerInstanceId === caller?.providerInstanceId && provider.eligible,
   );
-  const instanceFor = makeInstanceResolver(role, providers, callerProvider, coordinatedDispatch);
+  const instanceFor = makeInstanceResolver(providers, callerProvider, coordinatedDispatch);
   const resolvedCallerInstanceId =
     callerProvider?.driverKind === ANTIGRAVITY_CLI_DRIVER
       ? (instanceFor(ANTIGRAVITY_CLI_DRIVER)?.providerInstanceId ??

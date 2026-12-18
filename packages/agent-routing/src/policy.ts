@@ -26,12 +26,6 @@ export const SAME_PROVIDER_ROLES: ReadonlySet<AgentRoutingRole> = new Set([
   "reviewer-core",
 ]);
 
-/** Roles that prefer the default Antigravity instance over a "deny" coordinated instance. */
-export const DEFAULT_ANTIGRAVITY_ROLES: ReadonlySet<AgentRoutingRole> = new Set([
-  "question",
-  "shots",
-]);
-
 /** Roles that accept `mixedReview` for top-tier family mixing. */
 export const MIXED_REVIEW_ROLES: ReadonlySet<AgentRoutingRole> = new Set([
   "reviewer-core",
