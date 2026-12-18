@@ -97,7 +97,9 @@ per-project agy settings or the shared rules in `~/.gemini/config/config.json`.
 - Every command joined by `&&`, `||`, `;`, or `|` must match. `cd <dir>` and leading `LANG`
   or `LC_*` variables with plain values such as `en_US.UTF-8` are accepted without a rule, and
   T3 Code matches the command inside `env`, `timeout`, `nohup`, `nice`, and
-  `t3 run --queue heavy` (with optional `--fg` and `--base-dir <dir>` before `--`). Unknown
+  `t3 run --queue heavy` (with optional `--fg` and `--base-dir <dir>` before `--`). T3 Code's
+  own launcher at `~/.t3/bin/t3`, written with `~` or in full, counts as `t3`; another file named
+  `t3` never does. Unknown
   flags or a missing inner command on `t3 run --queue heavy` never match. Keep `git push` and
   other light commands outside the heavy queue so they do not sit behind long-running jobs.
 - `git -C <dir> status` matches the same rules as `git status`.
@@ -130,3 +132,14 @@ per-project agy settings or the shared rules in `~/.gemini/config/config.json`.
   add more rules.
 
 Flagged actions that don't match follow the **Auto mode escalations** setting.
+
+#### Heavy commands
+
+With **Settings → Labs → Worktree workflow tools** on, a **Deny and continue** instance declines
+a flagged full test suite, build, typecheck, or lint run that doesn't go through the heavy queue,
+even when your allow rules cover it, and tells the agent to rerun it as
+`~/.t3/bin/t3 run --queue heavy -- <command>`. It names the launcher by its full path because
+agy's shell may not have `t3` on PATH. Commands under `lockf -k /tmp/heavy-jobs.lock` or with
+`HEAVY_JOBS_LOCKED=1` count as queued, and a run that names one or two test files is left alone.
+T3 Code only sees commands agy's review flags, so this doesn't catch a command agy runs without
+flagging it. **Ask me** instances don't change.

@@ -49,6 +49,7 @@ import {
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
+import { coordinatedAntigravityLaunch } from "../../coordinatedAntigravity.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
 import { ProjectToolkit } from "./tools.ts";
@@ -446,7 +447,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         // project's effective defaults, as the composer does. Its mode stays
         // within the ceiling it was approved with.
         const projectDefaults = caller === undefined ? projectSettings : undefined;
-        const modelSelection =
+        const requestedModelSelection =
           launchedModel ??
           validatedModelSelection ??
           caller?.modelSelection ??
@@ -463,12 +464,40 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               }).selection
             : null) ??
           undefined;
-        if (modelSelection === undefined)
+        if (requestedModelSelection === undefined)
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
             message:
               "Pass modelSelection: the project has no default model. orchestrator_capabilities lists providers and models.",
           });
+        // An agent's worktree thread is a coordinated PR thread; question threads and the
+        // screenshot generator name no workspace strategy, so a project default never moves them.
+        const coordinated =
+          !replaying &&
+          (workspaceStrategy?.type === "worktree" ||
+            workspaceStrategy?.type === "existing_worktree") &&
+          (caller !== undefined || (linkOrigin !== undefined && input.delegatedFrom !== undefined))
+            ? yield* ServerSettings.ServerSettingsService.pipe(
+                Effect.flatMap((service) => service.getSettings),
+                Effect.mapError(unavailable),
+                Effect.flatMap((settings) =>
+                  settings.worktreeWorkflowEnabled
+                    ? ProviderRegistry.ProviderRegistry.pipe(
+                        Effect.flatMap((registry) => registry.getProviders),
+                        Effect.map((providers) =>
+                          coordinatedAntigravityLaunch({
+                            settings,
+                            providers,
+                            projectId,
+                            modelSelection: requestedModelSelection,
+                          }),
+                        ),
+                      )
+                    : Effect.undefined,
+                ),
+              )
+            : undefined;
+        const modelSelection = coordinated?.modelSelection ?? requestedModelSelection;
         let startedRuntimeMode =
           projectDefaults !== undefined && input.runtimeMode === undefined
             ? yield* resolveRuntimeMode(runtimeMode, projectDefaults.defaultRuntimeMode).pipe(
@@ -551,6 +580,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           modelSelection: thread.modelSelection,
           runId: run?.id ?? null,
           status: run?.status ?? null,
+          ...(coordinated === undefined ? {} : { note: coordinated.note }),
         };
       }),
     // The launched thread carries the caller's link, if it has one.

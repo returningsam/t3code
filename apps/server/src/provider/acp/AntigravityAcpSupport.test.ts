@@ -183,6 +183,54 @@ describe("Antigravity Auto", () => {
     }
   });
 
+  it("declines a full run outside the heavy queue in a deny session with the workflow on", () => {
+    const commandRules = parseAntigravityCommandRules(
+      JSON.stringify({ permissions: { allow: ["command(vp)", "command(t3)"] } }),
+    );
+    const request = (CommandLine: string): EffectAcpSchema.RequestPermissionRequest => ({
+      sessionId: "session-1",
+      toolCall: {
+        toolCallId: "call-1",
+        title: CommandLine,
+        kind: "execute",
+        rawInput: { CommandLine },
+      },
+      options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+    });
+    const auto = { runtimeMode: "auto", cwd: "/workspace" } as const;
+    const deny = {
+      modeId: "auto",
+      autoEscalations: "deny",
+      commandRules,
+      heavyQueue: true,
+    } as const;
+    expect(antigravityPermissionDisposition(auto, request("vp run typecheck"), deny)).toBe(
+      "deny-and-continue",
+    );
+    expect(
+      antigravityPermissionDisposition(
+        auto,
+        request("t3 run --queue heavy -- vp run typecheck"),
+        deny,
+      ),
+    ).toBe("allow");
+    expect(antigravityPermissionDisposition(auto, request("vp test run a.test.ts"), deny)).toBe(
+      "allow",
+    );
+    expect(
+      antigravityPermissionDisposition(auto, request("vp run typecheck"), {
+        ...deny,
+        heavyQueue: false,
+      }),
+    ).toBe("allow");
+    expect(
+      antigravityPermissionDisposition(auto, request("vp run typecheck"), {
+        ...deny,
+        autoEscalations: "ask",
+      }),
+    ).toBe("allow");
+  });
+
   it.each([{ type: "readOnly" }, { type: "workspaceWrite", writableRoots: [] }])(
     "keeps the $type sandbox's denials in Auto",
     (sandboxPolicy) => {
@@ -408,6 +456,53 @@ describe("antigravityDenialContinuationPrompt", () => {
   it("lists each denied action once", () => {
     expect(antigravityDenialContinuationPrompt([command, write, command])).toBe(
       "T3 Code's Auto mode denied these actions:\n- `` rm -rf `pwd`/build ``\n- a write to `/workspace/.env`\nContinue the task without them, and do not retry them or work around the denials. If you need one of them, stop and say exactly what you need and why.",
+    );
+  });
+
+  it("tells a heavy command to rerun through the heavy queue", () => {
+    const typecheck = request({ kind: "execute", rawInput: { CommandLine: "vp run typecheck" } });
+    expect(antigravityDenialContinuationPrompt([typecheck], { heavyQueue: true })).toBe(
+      "T3 Code's Auto mode declined `vp run typecheck` because full test, build, typecheck, and lint runs go through the heavy queue. Rerun it as `t3 run --queue heavy -- vp run typecheck`, or run only the one or two test files you changed.",
+    );
+    expect(antigravityDenialContinuationPrompt([typecheck, write], { heavyQueue: true })).toMatch(
+      /^T3 Code's Auto mode declined `vp run typecheck`.*\nT3 Code's Auto mode denied a write to `\/workspace\/\.env`\./,
+    );
+    expect(
+      antigravityDenialContinuationPrompt(
+        [request({ kind: "execute", rawInput: { CommandLine: "cd /repo && vp test" } })],
+        { heavyQueue: true },
+      ),
+    ).toContain("Rerun it as `cd /repo && t3 run --queue heavy -- vp test`");
+    expect(
+      antigravityDenialContinuationPrompt(
+        [
+          request({
+            kind: "execute",
+            rawInput: {
+              CommandLine: "CI=1 pnpm lint --filter 'web' && pnpm test 2>&1 | tail -20",
+            },
+          }),
+        ],
+        { heavyQueue: true },
+      ),
+    ).toContain(
+      "Rerun it as `t3 run --queue heavy -- env CI=1 pnpm lint --filter 'web' && t3 run --queue heavy -- pnpm test 2>&1 | tail -20`",
+    );
+    // agy may have flagged the push, so the line gets no rerun hint.
+    expect(
+      antigravityDenialContinuationPrompt(
+        [request({ kind: "execute", rawInput: { CommandLine: "git push --force && pnpm test" } })],
+        { heavyQueue: true },
+      ),
+    ).toContain("denied `git push --force && pnpm test`. Continue the task without it");
+    expect(
+      antigravityDenialContinuationPrompt([typecheck], {
+        heavyQueue: true,
+        t3Command: "/home/me/.t3/bin/t3",
+      }),
+    ).toContain("Rerun it as `/home/me/.t3/bin/t3 run --queue heavy -- vp run typecheck`");
+    expect(antigravityDenialContinuationPrompt([typecheck])).toContain(
+      "denied `vp run typecheck`. Continue the task without it",
     );
   });
 });

@@ -514,18 +514,237 @@ function commandAllowed(rules: AntigravityCommandRules, words: ReadonlyArray<str
 }
 
 /**
- * Whether agy's rules allow every command in the line. Each command, after `cd <dir>`, ignored
- * assignments, transparent wrappers, and `git -C <dir>`, starts with the words of an allow rule,
- * and no deny or ask rule names a program it runs. Other leading `NAME=value` assignments stay
- * part of the command, so only a rule that starts with them allows it.
+ * Whether agy's rules allow every command in the line: after `cd`, ignored assignments, wrappers,
+ * and `git -C`, each starts with an allow rule's words and runs no program a deny or ask rule names.
+ * Other leading assignments must be in the rule. `t3Launchers`, the paths of T3 Code's own `t3`
+ * launcher, count as `t3`; any other path to a `t3` never does.
  */
 export function antigravityCommandRulesAllow(
   rules: AntigravityCommandRules,
   commandLine: string,
+  t3Launchers: ReadonlyArray<string> = [],
 ): boolean {
   if (rules.blockAll || rules.allow.length === 0) return false;
   // T3's copy of a long tracked command ends in this marker instead of the rest of the line.
   if (commandLine.includes("[Command truncated]")) return false;
   const commands = splitCommandLine(commandLine);
-  return commands !== undefined && commands.every(({ words }) => commandAllowed(rules, words));
+  return (
+    commands !== undefined &&
+    commands.every(({ words }) =>
+      commandAllowed(
+        rules,
+        words.map((word) => (t3Launchers.includes(word) ? "t3" : word)),
+      ),
+    )
+  );
+}
+
+const HEAVY_SCRIPT = /^(?:[\w-]+:)?(?:test|build|check|typecheck|lint|validate)(?::[\w:.-]*)?$/;
+const PACKAGE_MANAGERS = new Set(["pnpm", "npm", "yarn", "bun", "vp", "turbo", "nx"]);
+const PACKAGE_MANAGER_CHORES = new Set([
+  "add",
+  "i",
+  "install",
+  "remove",
+  "rm",
+  "uninstall",
+  "update",
+  "up",
+  "upgrade",
+  "why",
+  "info",
+  "view",
+  "outdated",
+  "list",
+  "ls",
+  "link",
+  "unlink",
+  "create",
+  "init",
+]);
+const TEST_RUNNERS = new Set(["vitest", "jest"]);
+const TYPECHECKERS = new Set(["tsc", "tsgo", "effect-tsgo"]);
+const PASS_THROUGH = new Set(["env", "nohup", "time", "npx", "bunx"]);
+const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|vue|svelte|py|rs|go)$/;
+const MAX_TARGETED_FILES = 2;
+
+interface RoughCommand {
+  readonly words: ReadonlyArray<string>;
+  /** Where the command's first word starts in the line. */
+  readonly start: number;
+}
+
+/**
+ * The line's commands as words, split at unquoted `;`, `&`, `|`, and newlines. Scanning stops at
+ * an unquoted `<<`, since a here-doc's body is text, not commands.
+ */
+function roughCommands(line: string): ReadonlyArray<RoughCommand> {
+  const commands: Array<RoughCommand> = [];
+  let words: Array<string> = [];
+  let start = 0;
+  let word: string | undefined;
+  let quote: string | undefined;
+  const begin = (index: number) => {
+    if (words.length === 0 && word === undefined) start = index;
+  };
+  const endWord = () => {
+    if (word !== undefined) words.push(word);
+    word = undefined;
+  };
+  const endCommand = () => {
+    endWord();
+    if (words.length > 0) commands.push({ words, start });
+    words = [];
+  };
+  for (let index = 0; index < line.length; index++) {
+    const char = line[index]!;
+    if (quote !== undefined) {
+      if (char === quote) quote = undefined;
+      else if (char === "\\" && quote === '"') word += line[++index] ?? "";
+      else word += char;
+    } else if (char === "<" && line[index + 1] === "<") {
+      break;
+    } else if (char === "'" || char === '"') {
+      begin(index);
+      quote = char;
+      word ??= "";
+    } else if (char === "\\") {
+      begin(index);
+      word = (word ?? "") + (line[++index] ?? "");
+    } else if (char === " " || char === "\t") {
+      endWord();
+    } else if (
+      char === ";" ||
+      char === "\n" ||
+      char === "|" ||
+      // `2>&1` and `&>` are redirects, not separators.
+      (char === "&" && line[index - 1] !== ">" && line[index + 1] !== ">")
+    ) {
+      endCommand();
+    } else {
+      begin(index);
+      word = (word ?? "") + char;
+    }
+  }
+  endCommand();
+  return commands;
+}
+
+const namesHeavyQueue = (args: ReadonlyArray<string>) =>
+  args.some(
+    (arg, index) => arg === "--queue=heavy" || (arg === "--queue" && args[index + 1] === "heavy"),
+  );
+
+/** The command under wrappers that run it unchanged; undefined when the heavy queue wraps it. */
+function unwrapForHeavyCheck(words: ReadonlyArray<string>): ReadonlyArray<string> | undefined {
+  let rest = dropLeading(words, ASSIGNMENT);
+  for (;;) {
+    const program = programName(rest[0] ?? "");
+    const args = rest.slice(1);
+    if (program === "lockf" && args[0] === "-k" && args[1] === HEAVY_JOBS_LOCK) return undefined;
+    if (program === "lockf") {
+      rest = dropLeading(args, /^-/).slice(1);
+    } else if (program === "t3" && args[0] === "run") {
+      if (namesHeavyQueue(args)) return undefined;
+      const separator = args.indexOf("--");
+      rest = separator < 0 ? [] : args.slice(separator + 1);
+    } else if (PASS_THROUGH.has(program)) {
+      rest = dropLeading(dropLeading(args, /^-/), ASSIGNMENT);
+    } else if (program === "nice" || program === "timeout") {
+      rest = dropLeading(args, /^(?:-.*|[+-]?\d+(?:\.\d+)?[smhd]?)$/);
+    } else if (PACKAGE_MANAGERS.has(program) && ["exec", "dlx", "x"].includes(args[0] ?? "")) {
+      rest = dropLeading(args.slice(1), /^-/);
+    } else {
+      return rest;
+    }
+  }
+}
+
+const INFO_FLAGS = new Set(["--version", "-v", "--help", "-h"]);
+
+function isHeavy(words: ReadonlyArray<string>): boolean {
+  const program = programName(words[0] ?? "");
+  const args = words.slice(1);
+  const operands = args.filter((arg) => !arg.startsWith("-"));
+  if (args.some((arg) => INFO_FLAGS.has(arg))) return false;
+  if (TEST_RUNNERS.has(program)) return operands[0] !== "list";
+  if (TYPECHECKERS.has(program)) {
+    return args.some((arg) => arg === "--noEmit" || arg === "-b" || arg === "--build");
+  }
+  if (PACKAGE_MANAGERS.has(program)) {
+    if (operands.some((arg) => PACKAGE_MANAGER_CHORES.has(arg))) return false;
+    return operands.some(
+      (arg) =>
+        HEAVY_SCRIPT.test(arg) ||
+        TEST_RUNNERS.has(arg) ||
+        TYPECHECKERS.has(arg) ||
+        (program === "nx" && (arg === "run-many" || arg === "affected")),
+    );
+  }
+  switch (program) {
+    case "ng":
+      return ["test", "t", "build", "b"].includes(operands[0] ?? "");
+    case "next":
+      return operands[0] === "build";
+    case "make":
+      return operands.some((arg) => /^(?:check|test)(?:[-:_].*)?$/.test(arg));
+    case "cargo":
+      return operands[0] === "build" || operands[0] === "test";
+    default:
+      return false;
+  }
+}
+
+function isUnqueuedHeavy(command: ReadonlyArray<string>): boolean {
+  const words = unwrapForHeavyCheck(command);
+  if (words === undefined || words.length === 0 || !isHeavy(words)) return false;
+  // Runners also take the file as a flag value, as in `ng test --include=src/a.spec.ts`.
+  const files = words
+    .slice(1)
+    .map((arg) => (arg.startsWith("-") ? arg.slice(arg.indexOf("=") + 1) : arg))
+    .filter((arg) => !arg.startsWith("-") && SOURCE_FILE.test(arg));
+  return files.length === 0 || files.length > MAX_TARGETED_FILES;
+}
+
+/**
+ * Whether the line runs a full test suite, build, typecheck, or lint outside the heavy queue: not
+ * under `t3 run --queue heavy`, `lockf -k /tmp/heavy-jobs.lock`, or `HEAVY_JOBS_LOCKED=1`. A run
+ * that names one or two source files is targeted. A rough matcher for agent commands, not a parser.
+ */
+export function antigravityUnqueuedHeavyCommand(commandLine: string): boolean {
+  const commands = roughCommands(commandLine);
+  if (commands.some(({ words }) => words.includes("HEAVY_JOBS_LOCKED=1"))) return false;
+  return commands.some(({ words }) => isUnqueuedHeavy(words));
+}
+
+const HEAVY_LINE_HELPERS = new Set(["cd", "head", "tail", "grep", "tee"]);
+
+/**
+ * The line with `<t3Command> run --queue heavy --` in front of each heavy command, when the line is
+ * only heavy commands plus `cd` and output filters. Undefined otherwise: agy may have flagged the
+ * line for its other commands, so it is no line to suggest rerunning.
+ */
+export function antigravityHeavyQueueRerun(
+  commandLine: string,
+  t3Command = "t3",
+): string | undefined {
+  if (!antigravityUnqueuedHeavyCommand(commandLine)) return undefined;
+  const commands = roughCommands(commandLine);
+  if (
+    commands.some(
+      ({ words }) =>
+        !isUnqueuedHeavy(words) && !HEAVY_LINE_HELPERS.has(programName(words[0] ?? "")),
+    )
+  ) {
+    return undefined;
+  }
+  let rerun = commandLine.trim();
+  const offset = commandLine.length - commandLine.trimStart().length;
+  for (const { words, start } of commands.toReversed()) {
+    if (!isUnqueuedHeavy(words)) continue;
+    // `t3 run` takes a program, so leading assignments go through `env`.
+    const prefix = `${t3Command} run --queue heavy -- ${ASSIGNMENT.test(words[0] ?? "") ? "env " : ""}`;
+    rerun = `${rerun.slice(0, start - offset)}${prefix}${rerun.slice(start - offset)}`;
+  }
+  return rerun;
 }

@@ -27,7 +27,7 @@ write a \`t3.json\` inside a Git work tree.
 with \`--fg\` so frame timing keeps normal CPU priority, and releases it right after. A dependency
 install goes through the same queue at low priority. Dev servers start outside the lock, and
 diffing, reviewing sheets, and attaching run after it. If you run a custom capture command outside
-\`t3 screenshots capture\`, wrap only that one pass with \`t3 run --queue heavy --fg -- <command>\`.
+\`t3 screenshots capture\`, wrap only that one pass with \`~/.t3/bin/t3 run --queue heavy --fg -- <command>\`.
 Never wrap a dev server in the heavy queue, because it holds the lock until it stops.
 
 Whenever you launch a Chrome or Chromium binary directly rather than through Playwright's default

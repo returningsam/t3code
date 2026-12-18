@@ -2,6 +2,8 @@ import { describe, expect, it } from "@effect/vitest";
 
 import {
   antigravityCommandRulesAllow,
+  antigravityHeavyQueueRerun,
+  antigravityUnqueuedHeavyCommand,
   NO_ANTIGRAVITY_COMMAND_RULES,
   parseAntigravityCommandRules,
 } from "./AntigravityCommandRules.ts";
@@ -238,5 +240,96 @@ describe("antigravityCommandRulesAllow", () => {
     JSON.stringify({ permissions: { allow: ["command(ls)"], deny: null } }),
   ])("reads malformed settings %j as no rules", (text) => {
     expect(parseAntigravityCommandRules(text)).toEqual(NO_ANTIGRAVITY_COMMAND_RULES);
+  });
+});
+
+describe("antigravityUnqueuedHeavyCommand", () => {
+  it.each([
+    "vp run check:changed",
+    "./node_modules/.bin/vp run --no-cache --filter t3 typecheck",
+    "vp test",
+    "cd /repo && ng test --watch=false 2>&1 | tail -50",
+    "npx ng build",
+    "next build",
+    "tsc --noEmit -p tsconfig.json",
+    "pnpm exec tsgo --noEmit",
+    "pnpm --filter web test",
+    "npm run lint",
+    "yarn validate",
+    "bun test",
+    "turbo run build",
+    "nx run-many -t test",
+    "make check",
+    "cargo test",
+    "jest",
+    "t3 run -- vp test",
+    "lockf /tmp/heavy-jobs.lock vp test",
+    "vitest run a.test.ts b.test.ts c.test.ts",
+  ])("declines %s", (line) => {
+    expect(antigravityUnqueuedHeavyCommand(line)).toBe(true);
+  });
+
+  it.each([
+    "t3 run --queue heavy -- vp run check:changed",
+    "~/.t3/bin/t3 run --queue=heavy -- sh -c 'vp test'",
+    "lockf -k /tmp/heavy-jobs.lock vp run typecheck",
+    "HEAVY_JOBS_LOCKED=1 pnpm test",
+    "vp test run src/a.test.ts",
+    "vitest run src/a.test.ts src/b.test.ts",
+    "vp run dev",
+    "next dev",
+    "pnpm add -D vitest",
+    "pnpm install",
+    "git push origin HEAD:feat/x",
+    'gh pr create --body "Verification: vp run typecheck; pnpm test"',
+    "tsc -p tsconfig.json",
+    "gh pr create --body-file - <<'EOF'\nvitest run passes\nEOF",
+    "pnpm --filter web add -D vitest",
+    "vitest --version",
+    "ng test --include=src/app/a.spec.ts",
+    "cargo fmt",
+  ])("leaves %s alone", (line) => {
+    expect(antigravityUnqueuedHeavyCommand(line)).toBe(false);
+  });
+});
+
+describe("antigravityHeavyQueueRerun", () => {
+  it("queues each heavy command in place, and only for a line that does nothing else", () => {
+    expect(antigravityHeavyQueueRerun("vp run typecheck")).toBe(
+      "t3 run --queue heavy -- vp run typecheck",
+    );
+    expect(antigravityHeavyQueueRerun("cd /repo && vp test 2>&1 | tail -50")).toBe(
+      "cd /repo && t3 run --queue heavy -- vp test 2>&1 | tail -50",
+    );
+    expect(antigravityHeavyQueueRerun("rm -rf dist && pnpm test")).toBeUndefined();
+    expect(antigravityHeavyQueueRerun("vp test run a.test.ts")).toBeUndefined();
+    expect(antigravityHeavyQueueRerun("cd /repo && vp test", "/home/me/.t3/bin/t3")).toBe(
+      "cd /repo && /home/me/.t3/bin/t3 run --queue heavy -- vp test",
+    );
+  });
+});
+
+describe("T3 Code's t3 launcher in allow rules", () => {
+  const vpRules = parseAntigravityCommandRules(
+    JSON.stringify({ permissions: { allow: ["command(vp)"] } }),
+  );
+  const launchers = ["/home/me/.t3/bin/t3", "~/.t3/bin/t3"];
+
+  it("reads the launcher's own paths as `t3`, and no other `t3`", () => {
+    for (const launcher of launchers) {
+      expect(
+        antigravityCommandRulesAllow(
+          vpRules,
+          `cd /repo && ${launcher} run --queue heavy -- vp test`,
+          launchers,
+        ),
+      ).toBe(true);
+    }
+    expect(
+      antigravityCommandRulesAllow(vpRules, "/home/me/.t3/bin/t3 run --queue heavy -- vp test"),
+    ).toBe(false);
+    expect(
+      antigravityCommandRulesAllow(vpRules, "./t3 run --queue heavy -- vp test", launchers),
+    ).toBe(false);
   });
 });

@@ -172,6 +172,7 @@ import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import * as VcsAutomaticFetchInterval from "./vcs/VcsAutomaticFetchInterval.ts";
 import * as ContainerLayoutEnabled from "./vcs/ContainerLayoutEnabled.ts";
+import * as T3Launcher from "./cli/T3Launcher.ts";
 import * as VcsDriverRegistry from "./vcs/VcsDriverRegistry.ts";
 import * as VcsProjectConfig from "./vcs/VcsProjectConfig.ts";
 import * as VcsProcess from "./vcs/VcsProcess.ts";
@@ -941,6 +942,7 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   // captures them.
   Layer.provideMerge(VcsAutomaticFetchInterval.layer.pipe(Layer.provide(layerServerSettings))),
   Layer.provideMerge(ContainerLayoutEnabled.layer.pipe(Layer.provide(layerServerSettings))),
+  Layer.provideMerge(T3Launcher.layer),
   Layer.provide(NetService.layer),
 );
 
