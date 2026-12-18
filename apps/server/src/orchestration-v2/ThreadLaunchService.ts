@@ -1844,9 +1844,13 @@ const make = Effect.gen(function* () {
         input.parentWorktreePath === null
           ? null
           : yield* taskFolders.find(input.parentWorktreePath);
-      const repositories = parentFolder?.repositories.map((repository) => ({
-        path: repository.repositoryPath,
-      }));
+      // A container parent's record names no repositories, but its worktree is `main/`'s.
+      const repositories =
+        parentFolder !== null && TaskFolders.isContainerWorktree(path, parentFolder)
+          ? [{ path: parentFolder.projectRoot }]
+          : parentFolder?.repositories.map((repository) => ({
+              path: repository.repositoryPath,
+            }));
       yield* TaskFolders.requireSomeRepository(
         yield* taskFolders.plan({ projectId: input.projectId, repositories }),
       );

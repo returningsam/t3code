@@ -1,15 +1,18 @@
 import { GitCommandError } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { isAbsolutePath, isExplicitRelativePath } from "@t3tools/shared/path";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import { Argument, Command, Flag } from "effect/cli";
 
 import * as ProcessRunner from "../processRunner.ts";
@@ -963,6 +966,42 @@ const ghRepositoryFromRemoteUrl = (url: string): string | null => {
   return match === null ? null : `${match[1]}/${match[2]!.replace(/\.git$/, "")}`;
 };
 
+/**
+ * The folders T3 Code's live threads work in, and the worktrees it made for threads, read from its
+ * database opened read-only, so the answer is the same whether or not the server runs. Empty
+ * without a database, and null when there is one that can't be read.
+ */
+const readT3Worktrees = Effect.fn("cli.worktree.readT3Worktrees")(function* (dbPath: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  if (!(yield* fileSystem.exists(dbPath).pipe(Effect.orElseSucceed(() => true))))
+    return { threads: [], recorded: [] };
+  const read = yield* Effect.exit(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const threads = yield* sql<{ readonly folder: string }>`
+        SELECT DISTINCT json_extract(payload_json, '$.worktreePath') AS "folder"
+        FROM orchestration_v2_projection_threads
+        WHERE deleted_at IS NULL AND json_extract(payload_json, '$.worktreePath') IS NOT NULL
+      `;
+      const recorded = yield* sql<{ readonly folder: string }>`
+        SELECT real_root AS "folder" FROM task_folders
+      `;
+      return { threads, recorded };
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath, readonly: true }))),
+  );
+  if (Exit.isFailure(read)) return null;
+  const realPaths = (rows: ReadonlyArray<{ readonly folder: string }>) =>
+    Effect.forEach(rows, (row) => {
+      const resolved = path.resolve(row.folder);
+      return fileSystem.realPath(resolved).pipe(Effect.orElseSucceed(() => resolved));
+    });
+  return {
+    threads: yield* realPaths(read.value.threads),
+    recorded: yield* realPaths(read.value.recorded),
+  };
+});
+
 export interface WorktreeGcOptions {
   readonly dryRun?: boolean | undefined;
   readonly all?: boolean | undefined;
@@ -974,13 +1013,15 @@ export interface WorktreeGcOptions {
 
 /**
  * Removes merged worktrees that are clean, unlocked, idle for an hour, with no process inside,
- * committed on, and contained in the default branch or a merged same-repo pull request. After a
- * squash merge, main/'s `<branch>` goes too when the pull request contains it and nothing has it.
+ * not made by T3 Code for a thread and no T3 Code thread working in them, committed on, and
+ * contained in the default branch or a merged same-repo pull request. After a squash merge, main/'s `<branch>` goes too when the pull request
+ * contains it and nothing has it.
  */
-const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: WorktreeGcOptions) {
+export const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: WorktreeGcOptions) {
   const gate = yield* requireWorktreeWorkflowEnabledOffline(
     Option.fromUndefinedOr(options.baseDir),
   );
+  const t3Worktrees = yield* readT3Worktrees(gate.paths.dbPath);
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const processRunner = yield* ProcessRunner.ProcessRunner;
@@ -1149,6 +1190,29 @@ const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: WorktreeG
       if (!why) continue;
 
       const realDir = yield* fileSystem.realPath(dir).pipe(Effect.orElseSucceed(() => dir));
+      if (t3Worktrees === null) {
+        yield* say(
+          `skipped ${folder} (${worktreeBranch}): ${why}, but T3 Code's threads in ${gate.paths.dbPath} couldn't be read to rule out one using it`,
+        );
+        continue;
+      }
+      if (
+        t3Worktrees.threads.some(
+          (used) => used === realDir || used.startsWith(`${realDir}${path.sep}`),
+        )
+      ) {
+        yield* say(
+          `skipped ${folder} (${worktreeBranch}): ${why}, but a T3 Code thread works in it`,
+        );
+        continue;
+      }
+      // Removing it here would leave T3 Code's record of it, which a later worktree there inherits.
+      if (t3Worktrees.recorded.includes(realDir)) {
+        yield* say(
+          `skipped ${folder} (${worktreeBranch}): ${why}, but T3 Code made it for a thread and still has it on record`,
+        );
+        continue;
+      }
       if (
         yield* worktreeRecentlyActive({
           git: gitRun,
@@ -1373,7 +1437,7 @@ const worktreeGcCommand = Command.make("gc", {
   ),
 }).pipe(
   Command.withDescription(
-    "Remove merged worktrees that are clean, idle for an hour, and not in use by any process.",
+    "Remove merged worktrees that are clean, idle for an hour, and not in use by any process or tied to a T3 Code thread.",
   ),
   Command.withHandler((flags) =>
     reportWorktreeErrors(

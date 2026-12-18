@@ -3964,15 +3964,35 @@ describe("container-layout worktree and tracking-branch cleanup", () => {
         const merged = yield* made("feat/done");
         const busy = yield* made("feat/busy");
         const unmerged = yield* made("feat/open");
-        for (const worktree of [merged, busy]) {
+        const starting = yield* made("feat/starting");
+        for (const worktree of [merged, busy, starting]) {
           yield* fx.command(fx.mainDir, ["merge", "--no-ff", "-m", "merge", worktree.refName]);
         }
         yield* fx.command(fx.mainDir, ["push", "origin", "main"]);
         const runner = fx.path.join(fx.container, "worktrees", "wt-shots-runner");
         yield* fx.command(fx.mainDir, ["worktree", "add", "--detach", runner, "main"]);
-        for (const worktree of [merged, busy, unmerged]) {
+        for (const worktree of [merged, busy, unmerged, starting]) {
           yield* settle(worktree.path, worktree.refName);
         }
+        // T3 has recorded this thread worktree, and no thread names it yet.
+        const startingRoot = yield* fx.fs.realPath(starting.path);
+        fx.setTaskFolders({
+          find: (target) =>
+            Effect.succeed(
+              target === startingRoot
+                ? {
+                    root: startingRoot,
+                    projectId: ProjectId.make("project-1"),
+                    projectRoot: fx.mainDir,
+                    anchor: fx.mainDir,
+                    projectPath: startingRoot,
+                    projectIsWorktree: true,
+                    repositories: [],
+                  }
+                : null,
+            ),
+          remove: () => Effect.succeed({ removed: [], kept: [], branches: [] }),
+        });
         yield* fx.fs.utimes(runner, 1, 1);
         lsofCwds = [{ command: "vim", cwd: fx.path.join(busy.path, "src") }];
 
@@ -3985,6 +4005,11 @@ describe("container-layout worktree and tracking-branch cleanup", () => {
         expect(yield* fx.fs.exists(merged.path)).toBe(false);
         expect(yield* fx.fs.exists(busy.path)).toBe(true);
         expect(yield* fx.fs.exists(runner)).toBe(true);
+        expect(yield* fx.fs.exists(starting.path)).toBe(true);
+        // Only the report of folders no thread names lists it, and it skips them while fresh.
+        expect(report.entries.filter((entry) => entry.path === starting.path)).toEqual([
+          expect.objectContaining({ outcome: "kept", reason: "No thread uses this worktree" }),
+        ]);
         expect(report.entries).toEqual(
           expect.arrayContaining([
             expect.objectContaining({
@@ -4009,9 +4034,11 @@ describe("container-layout worktree and tracking-branch cleanup", () => {
         expect(yield* fx.branchList(fx.mainDir)).toEqual([
           "feat/busy",
           "feat/open",
+          "feat/starting",
           "main",
           "wt/feat/busy",
           "wt/feat/open",
+          "wt/feat/starting",
         ]);
       }),
     ),
