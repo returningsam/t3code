@@ -576,7 +576,7 @@ const makeHarness = Effect.fn("makeAntigravityCliDriverHarness")(function* (
       readonly model: string;
       readonly options?: ReadonlyArray<{ readonly id: string; readonly value: string }>;
     };
-    readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+    readonly runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy;
   }) {
     const now = yield* DateTime.now;
     const runId = RunId.make(`run:${args.threadId}:${args.runOrdinal}`);
@@ -624,7 +624,7 @@ const makeHarness = Effect.fn("makeAntigravityCliDriverHarness")(function* (
       },
       modelSelection: args.modelSelection,
       runtimePolicy: args.runtimePolicy,
-    } satisfies ProviderAdapter.ProviderAdapterV2TurnInput;
+    } satisfies ProviderAdapter.ProviderAdapterTurnInput;
   });
 
   return {
@@ -645,7 +645,7 @@ const openAutoSession = Effect.fn("AntigravityCliDriverTest.openAutoSession")(fu
   name: string,
 ) {
   const threadId = ThreadId.make(`thread-agy-cli-${name}`);
-  const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+  const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
     runtimeMode: "auto",
     interactionMode: "default",
     cwd: h.cwd,
@@ -713,6 +713,7 @@ const layerDeps = ServerConfig.layerTest(process.cwd(), {
   Layer.provideMerge(ModelManifest.layerTest),
   Layer.provideMerge(IdAllocator.layer),
   Layer.provideMerge(McpProviderSessions.layer),
+  Layer.provideMerge(NodeCrypto.layer),
 );
 const layerTest = ProviderHostLive.layer.pipe(
   Layer.provideMerge(ServerSecretStore.layer),
@@ -739,7 +740,7 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
           authorizationHeader: "Bearer test-token",
           browserToolsAvailable: false,
         });
-        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "auto-accept-edits",
           interactionMode: "default",
           cwd: h.cwd,
@@ -842,7 +843,12 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
         const acpSpawn = entries.find(
           (entry) => entry.kind === "spawn" && entry.args?.[0] === "acp",
         );
-        expect(acpSpawn?.args).toEqual(["acp", "--stdio"]);
+        expect(acpSpawn?.args).toEqual([
+          "acp",
+          "--stdio",
+          "--log-file",
+          expect.stringMatching(/antigravity-cli[/\\]log[/\\]acp-server-t3-.*\.log$/),
+        ]);
         expect(acpSpawn?.env?.GEMINI_API_KEY).toBe("user-owned-key");
         expect(acpSpawn?.env?.CUSTOM_USER_VAR).toBe("preserved-value");
 
@@ -907,7 +913,7 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
         yield* h.instance.snapshot.refresh;
 
         const threadId = ThreadId.make("thread-agy-cli-resume");
-        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "approval-required",
           interactionMode: "default",
           cwd: h.cwd,
@@ -968,7 +974,7 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
     Effect.gen(function* () {
       const h = yield* makeHarness({ authRequired: true });
       const threadId = ThreadId.make("thread-agy-cli-auth");
-      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+      const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
         runtimeMode: "approval-required",
         interactionMode: "default",
         cwd: h.cwd,
@@ -1000,7 +1006,7 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
       const h = yield* makeHarness({ version: "1.4.9" });
       expect(h.instance.driverKind).toBe(ANTIGRAVITY_CLI_PROVIDER);
       const threadId = ThreadId.make("thread-agy-cli-old");
-      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+      const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
         runtimeMode: "approval-required",
         interactionMode: "default",
         cwd: h.cwd,
@@ -1028,7 +1034,7 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
       Effect.gen(function* () {
         const h = yield* makeHarness({ initAuthError: true });
         const threadId = ThreadId.make("thread-agy-cli-init-auth");
-        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "approval-required",
           interactionMode: "default",
           cwd: h.cwd,
@@ -1062,7 +1068,7 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
         const h = yield* makeHarness({ rejectThoughtLevel: true });
         yield* h.instance.snapshot.refresh;
         const threadId = ThreadId.make("thread-agy-cli-thought-reject");
-        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "approval-required",
           interactionMode: "default",
           cwd: h.cwd,
@@ -1110,7 +1116,7 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
           promptError: { code: -32000, message: "Authentication required" },
         });
         const authThreadId = ThreadId.make("thread-agy-cli-prompt-auth");
-        const authPolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        const authPolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "approval-required",
           interactionMode: "default",
           cwd: authHarness.cwd,
@@ -1156,7 +1162,7 @@ it.layer(layerTest)("AntigravityCliDriver (ACP)", (it) => {
           promptError: { code: -32603, message: "Backend exploded" },
         });
         const errThreadId = ThreadId.make("thread-agy-cli-prompt-err");
-        const errPolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        const errPolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "approval-required",
           interactionMode: "default",
           cwd: errHarness.cwd,

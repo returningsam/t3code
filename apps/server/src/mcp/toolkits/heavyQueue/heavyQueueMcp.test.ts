@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Creates real temp workspace directories for subprocess cwd checks.
+// oxlint-disable effecttsgo/node-builtin-import -- Creates real temp workspace directories for subprocess cwd checks.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -54,7 +54,6 @@ const makeTestHarness = (options: {
     const settingsContext = yield* Layer.build(
       ServerSettings.layerTest({
         worktreeWorkflowEnabled: options.enabled,
-        linkedEnvironmentsEnabled: true,
       }),
     );
     const settings = Context.get(settingsContext, ServerSettings.ServerSettingsService);

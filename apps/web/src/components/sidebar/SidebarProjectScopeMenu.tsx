@@ -276,6 +276,7 @@ export function SidebarProjectScopeMenu({
                 ? gt`${{ projects: projectLabel }} · ${{ environments: environmentLabel }}`
                 : projectLabel
             }
+            variant="favicon"
           />
         }
       >

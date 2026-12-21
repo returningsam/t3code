@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Uses node:fs, node:os, node:path, and node:zlib for synthetic PNG fixtures.
+// oxlint-disable effecttsgo/node-builtin-import -- Uses node:fs, node:os, node:path, and node:zlib for synthetic PNG fixtures.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

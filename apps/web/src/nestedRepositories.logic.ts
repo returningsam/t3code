@@ -1,7 +1,7 @@
 import type { VcsNestedRepositoryChanges } from "@t3tools/contracts";
-import { msg, part, plural } from "gt-react";
+import { mSource, msg, part, plural } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 const NESTED_REPOSITORY_ROW_LIMIT = 5;
 
@@ -77,7 +77,7 @@ export function toggleAllNestedRepositories(
 
 export function nestedRepositorySelectionLabel(
   selected: ReadonlyArray<string>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (selected.length === 0) return resolve(msg("All repositories"));
   if (selected.length === 1) return selected[0]!;

@@ -72,6 +72,7 @@ import * as OrchestrationCommandReceipts from "../src/persistence/OrchestrationC
 import * as OrchestrationEventStore from "../src/persistence/OrchestrationEventStore.ts";
 import * as PullRequestFilesViewed from "../src/persistence/PullRequestFilesViewed.ts";
 import * as SqlitePersistence from "../src/persistence/Sqlite.ts";
+import * as PlaybookService from "../src/playbooks/PlaybookService.ts";
 import * as ManagedPolicy from "../src/policy/ManagedPolicy.ts";
 import * as ExternalLauncher from "../src/process/externalLauncher.ts";
 import * as ProcessRunner from "../src/processRunner.ts";
@@ -462,6 +463,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
     SecretResolver.layer,
     BackgroundPolicy.layer,
     LegacyV1ThreadImporter.layer,
+    PlaybookService.layerDisabled,
     SourceControlBuiltInDrivers.layer,
     PullRequestProviderRegistry.layer,
     RepositoryIdentityResolver.layer,

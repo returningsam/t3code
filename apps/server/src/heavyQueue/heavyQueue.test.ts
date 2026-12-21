@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Tests real subprocess lockf/flock locking and filesystem fixture setup.
+// oxlint-disable effecttsgo/node-builtin-import -- Tests real subprocess lockf/flock locking and filesystem fixture setup.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

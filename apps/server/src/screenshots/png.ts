@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Uses node:zlib for pure-TS PNG compression without npm dependencies.
 import * as NodeZlib from "node:zlib";
 
 export interface RgbaImage {

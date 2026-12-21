@@ -252,6 +252,7 @@ export function makePullRequestServiceHarness(
       input.rateLimits === undefined
         ? SourceControlRateLimit.layer
         : Layer.succeed(SourceControlRateLimit.SourceControlRateLimit, input.rateLimits),
+      NodeServices.layer,
       PullRequestFilesViewed.layer.pipe(Layer.provide(layerDatabase)),
     ).pipe(Layer.provideMerge(NodeCrypto.layer));
 

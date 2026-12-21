@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Spawns gh CLI and manages local PR body backup files.
+// oxlint-disable effecttsgo/node-builtin-import -- Spawns gh CLI and manages local PR body backup files.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

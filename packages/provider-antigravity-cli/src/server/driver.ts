@@ -112,7 +112,7 @@ export function makeAntigravityCliDriver<R = never>(options: {
   readonly makeOrchestrationAdapter: (
     input: AntigravityCliDriverAdapterFactoryInput,
   ) => Effect.Effect<
-    ProviderAdapter.ProviderAdapterV2["Service"],
+    ProviderAdapter.ProviderAdapter["Service"],
     ProviderDriverError,
     AntigravityCliDriverBaseEnv | R | Scope.Scope
   >;

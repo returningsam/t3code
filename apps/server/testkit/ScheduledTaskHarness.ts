@@ -34,6 +34,7 @@ import * as ThreadLaunchService from "../src/orchestration-v2/ThreadLaunchServic
 import * as ThreadManagementService from "../src/orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "../src/orchestration-v2/ThreadViewers.ts";
 import * as TurnItemPositionStore from "../src/orchestration-v2/TurnItemPositionStore.ts";
+import * as PlaybookService from "../src/playbooks/PlaybookService.ts";
 import * as ManagedPolicy from "../src/policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../src/processRunner.ts";
 import * as ManagedProjectFolders from "../src/project/ManagedProjectFolders.ts";
@@ -250,6 +251,7 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
         layerOrchestrator,
         layerReceipts,
         layerServerSettings,
+        PlaybookService.layerDisabled,
         LegacyV1ThreadImporter.layer.pipe(
           Layer.provide(Layer.mergeAll(layerOrchestrator, layerDatabase)),
         ),

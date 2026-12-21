@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Fixture tests spawn real git and node subprocesses in temp directories.
+// oxlint-disable effecttsgo/node-builtin-import -- Fixture tests spawn real git and node subprocesses in temp directories.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

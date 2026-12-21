@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Resolves real paths synchronously when matching file-access rules.
 import {
   acpCanonicalPathForContainment,
   acpChangedPathsOfToolCall,

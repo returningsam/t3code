@@ -2068,14 +2068,14 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
           rootSessionId: ROOT,
           toolCallIds: ["call_cli_1"],
         }),
-      ).toEqual(["call_cli_1"]);
+      ).toEqual({ atWork: ["call_cli_1"], ended: [], parked: [] });
       expect(
         yield* readAntigravityChildrenAtWork({
           profileDirectory: profile,
           rootSessionId: ROOT,
           toolCallIds: ["call_cli_1"],
         }),
-      ).toEqual([]);
+      ).toEqual({ atWork: [], ended: [], parked: [] });
     }),
   );
 });

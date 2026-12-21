@@ -364,6 +364,7 @@ describe("typedPlaybookPick", () => {
     expect(pick("Fix the build, then /imp")).toBeNull();
     expect(pick("/imp", { plainSend: false })).toBeNull();
     expect(pick("/imp", { instanceId: undefined })).toBeNull();
+    expect(pick(":imp")).toBeNull();
   });
 });
 

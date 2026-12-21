@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off -- Launches Playwright / Chrome for screenshot capture with frame stability polling.
+// oxlint-disable effecttsgo/node-builtin-import effecttsgo/global-timers effecttsgo/global-date -- Launches Playwright / Chrome for screenshot capture with frame stability polling.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
