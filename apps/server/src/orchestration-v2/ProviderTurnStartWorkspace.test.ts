@@ -18,6 +18,7 @@ import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ContainerLayoutEnabled from "../vcs/ContainerLayoutEnabled.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as LayoutCommandApprovals from "../workspace/LayoutCommandApprovals.ts";
 import * as WorktreeRestore from "../workspace/restoreMissingWorktree.ts";
@@ -334,6 +335,36 @@ it.effect(
       yield* restore.restore({ ...thread, worktreePath });
       assert.isTrue(yield* fs.exists(path.join(worktreePath, ".git")));
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  {
+    label: "a wt layout worktree",
+    relative: ["wt", "worktrees", "wt-feature-restore"],
+    recreated: true,
+  },
+  {
+    label: "a folder nested below a wt layout worktree",
+    relative: ["wt", "worktrees", "wt-feature-restore", "hooks"],
+    recreated: false,
+  },
+  {
+    label: "a worktrees folder without a .wt marker",
+    relative: ["unmarked", "worktrees", "feature-restore"],
+    recreated: false,
+  },
+] as const)(
+  "recreates a missing container-layout worktree only at the managed location: $label",
+  ({ relative, recreated }) =>
+    Effect.gen(function* () {
+      const { fs, path, baseDir, restore, thread } = yield* fixture;
+      const wtContainer = path.join(baseDir, "wt");
+      yield* fs.makeDirectory(wtContainer, { recursive: true });
+      yield* fs.writeFileString(path.join(wtContainer, ".wt"), "[wt]\n\tname = project\n");
+      const worktreePath = path.join(baseDir, ...relative);
+      yield* restore.restore({ ...thread, worktreePath });
+      assert.equal(yield* fs.exists(path.join(worktreePath, ".git")), recreated);
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(ContainerLayoutEnabled.layerEnabled)))),
 );
 
 it.effect("recreates missing Scratch folders only in the Scratch root", () =>

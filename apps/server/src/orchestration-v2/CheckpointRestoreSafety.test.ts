@@ -925,3 +925,93 @@ it.effect(
       }).pipe(Effect.provide(layerTest));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect.each([{ published: false }, { published: true }] as const)(
+  "recreates a removed worktree when storage cleanup also deleted its local branch (published=$published)",
+  ({ published }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const parent = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-v2-restore-deleted-branch-" }),
+      );
+      const repoDir = path.join(parent, "repo");
+      const worktreesDir = path.join(parent, "worktrees");
+      const worktreePath = path.join(worktreesDir, "repo", "feature");
+      const threadId = ThreadId.make("restore-deleted-branch");
+      const projectId = ProjectId.make("restore-project");
+      const providerThreadId = ProviderThreadId.make("restore-provider");
+      const providerSessionId = ProviderSessionId.make("restore-session");
+      const instanceId = ProviderInstanceId.make("restore-instance");
+      const checkpointId = CheckpointId.make("restore-checkpoint");
+      const scopeId = CheckpointScopeId.make("restore-scope");
+      const layerTest = makeRealGitRollbackLayer({ worktreesDir, instanceId });
+
+      yield* Effect.gen(function* () {
+        const vcsProcess = yield* VcsProcess.VcsProcess;
+        const gitIn = (cwd: string, ...args: ReadonlyArray<string>) =>
+          vcsProcess
+            .run({ operation: "CheckpointRestoreSafety.test.git", command: "git", cwd, args })
+            .pipe(
+              Effect.map((result) => result.stdout.trim()),
+              Effect.orDie,
+            );
+        const git = yield* initGitRepo(repoDir, { "README.md": "start\n" });
+        yield* fs.makeDirectory(path.dirname(worktreePath), { recursive: true });
+        yield* git("worktree", "add", "-b", "feature", worktreePath);
+        yield* fs.writeFileString(path.join(worktreePath, "feature.txt"), "published\n");
+        yield* gitIn(worktreePath, "add", "feature.txt");
+        yield* gitIn(worktreePath, "commit", "-m", "feature commit");
+        const publishedSha = yield* gitIn(worktreePath, "rev-parse", "HEAD");
+        if (published) {
+          const originDir = path.join(parent, "origin.git");
+          yield* gitIn(parent, "init", "--bare", "-b", "main", originDir);
+          yield* git("remote", "add", "origin", originDir);
+          yield* git("push", "origin", "main", "feature");
+        }
+        yield* fs.writeFileString(path.join(repoDir, "main.txt"), "later\n");
+        yield* git("add", "main.txt");
+        yield* git("commit", "-m", "main commit");
+        const mainSha = yield* gitIn(repoDir, "rev-parse", "HEAD");
+
+        yield* fs.writeFileString(path.join(worktreePath, "README.md"), "checkpoint\n");
+        yield* seedRealGitRollbackThread({
+          prefix: "deleted-branch",
+          threadId,
+          projectId,
+          workspaceRoot: repoDir,
+          instanceId,
+          providerThreadId,
+          providerSessionId,
+          scopeId,
+          checkpointId,
+          worktreePath,
+          branch: "feature",
+        });
+
+        // Storage cleanup removed the merged local branch alongside its worktree.
+        yield* fs.remove(worktreePath, { recursive: true, force: true });
+        yield* git("worktree", "prune");
+        yield* git("branch", "-D", "feature");
+
+        const service = yield* CheckpointRollbackService.CheckpointRollbackServiceV2;
+        yield* service.execute({
+          threadId,
+          providerThreadId,
+          checkpointId,
+          scopeId,
+          restoreFiles: true,
+        });
+        assert.isTrue(yield* fs.exists(path.join(worktreePath, ".git")));
+        assert.equal(yield* gitIn(worktreePath, "branch", "--show-current"), "feature");
+        assert.equal(
+          yield* gitIn(worktreePath, "rev-parse", "HEAD"),
+          published ? publishedSha : mainSha,
+        );
+        assert.equal(
+          yield* fs.readFileString(path.join(worktreePath, "README.md")),
+          "checkpoint\n",
+        );
+      }).pipe(Effect.provide(layerTest));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

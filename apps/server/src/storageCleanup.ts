@@ -3104,9 +3104,19 @@ const make = Effect.gen(function* () {
                 cwd: checkout.worktreePath,
                 revision: "HEAD",
               })).commitSha;
+              const publishedBranch = yield* strippedContainerBranch(
+                checkout.worktreePath,
+                thread.branch,
+              );
+              const pullRequestBranch = publishedBranch ?? thread.branch;
               const pullRequest = yield* gitManager.branchPullRequest(
-                { cwd: checkout.worktreePath, branch: thread.branch },
-                { refresh: true, retryFailure: trigger === "manual", includeHeadRepository: true },
+                { cwd: checkout.worktreePath, branch: pullRequestBranch },
+                {
+                  refresh: true,
+                  retryFailure: trigger === "manual",
+                  includeHeadRepository: true,
+                  ...(publishedBranch !== null ? { allowUnpublishedLookup: true } : {}),
+                },
               );
               if (pullRequest === null) continue;
               const checkoutDefault =
@@ -3119,7 +3129,7 @@ const make = Effect.gen(function* () {
               unmerged =
                 checkoutDefault === null ||
                 !storageCleanupPullRequestMerged(pullRequest, {
-                  branch: thread.branch,
+                  branch: pullRequestBranch,
                   defaultBranch: checkoutDefault,
                   headSha: checkoutHead,
                   integrated: false,

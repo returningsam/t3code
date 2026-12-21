@@ -2237,6 +2237,19 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     return bisectStart === "" ? null : bisectStart;
   });
 
+  const resolveWorktreeBranchPaths = Effect.fnUntraced(function* (stdout: string) {
+    const { worktreePaths, detachedPaths } = parseWorktreeBranchPaths(stdout);
+    const busyBranches = yield* Effect.forEach(
+      detachedPaths,
+      (worktreePath) =>
+        readOperationBranch(worktreePath).pipe(
+          Effect.map((branch) => (branch === null ? [] : [[branch, worktreePath] as const])),
+        ),
+      { concurrency: 16 },
+    );
+    return new Map([...worktreePaths, ...busyBranches.flat()]);
+  });
+
   const readWorktreeBranchPaths = Effect.fn("GitVcsDriver.readWorktreeBranchPaths")(function* (
     gitCommonDir: string,
   ) {
@@ -2249,16 +2262,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     );
     if (result.exitCode !== 0) return null;
 
-    const { worktreePaths, detachedPaths } = parseWorktreeBranchPaths(result.stdout);
-    const busyBranches = yield* Effect.forEach(
-      detachedPaths,
-      (worktreePath) =>
-        readOperationBranch(worktreePath).pipe(
-          Effect.map((branch) => (branch === null ? [] : [[branch, worktreePath] as const])),
-        ),
-      { concurrency: 16 },
-    );
-    const entries = [...worktreePaths, ...busyBranches.flat()].map(
+    const entries = [...(yield* resolveWorktreeBranchPaths(result.stdout))].map(
       ([branchName, worktreePath]) =>
         [branchName, path.normalize(path.resolve(worktreePath))] as const,
     );
@@ -2500,7 +2504,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       cwd,
       [],
     );
-    if (parseWorktreeBranchPaths(worktrees.stdout).worktreePaths.has(trackingBranch)) return;
+    if ((yield* resolveWorktreeBranchPaths(worktrees.stdout)).has(trackingBranch)) return;
     // The old value makes this a compare-and-swap: a branch that moved meanwhile stays put.
     yield* runGit("GitVcsDriver.linkTrackingBranch.fastForward", cwd, [
       "update-ref",
@@ -12076,7 +12080,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         input.cwd,
         [],
       );
-      const checkedOutPaths = parseWorktreeBranchPaths(worktreeList.stdout).worktreePaths;
+      const checkedOutPaths = yield* resolveWorktreeBranchPaths(worktreeList.stdout);
       const mainCheckoutRealPath = yield* fileSystem
         .realPath(state.mainCheckout)
         .pipe(Effect.orElseSucceed(() => state.mainCheckout));

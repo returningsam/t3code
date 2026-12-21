@@ -897,69 +897,80 @@ it.live(
 );
 
 it.effect.each([
-  { prefix: "my-prefix", collision: null, expected: /^my-prefix\/[0-9a-f]{8}$/ },
-  { prefix: "my-prefix", collision: "my-prefix", expected: /^my-prefix-[0-9a-f]{8}$/ },
-  { prefix: "team/topic", collision: "team", expected: /^team-topic-[0-9a-f]{8}$/ },
-  { prefix: "t3", collision: null, expected: /^wt\/[0-9a-f]{8}$/ },
-])("keeps prefix '$prefix' with collision '$collision' when naming fails", (scenario) =>
-  withGitRepo("launch-prefix-", ({ repo, git }) =>
-    Effect.gen(function* () {
-      if (scenario.collision !== null) {
-        yield* git.execute({
-          operation: "launch-test",
-          cwd: repo,
-          args: ["branch", scenario.collision],
-        });
-      }
-      const namingAttempted = yield* Deferred.make<void>();
-      const created: Array<string | undefined> = [];
-      const fixture = makeLaunchFixture({
-        workspaceRoot: repo,
-        serverSettings: {
-          branchNamePrefix: "global-prefix",
-          projectSettingsOverrides: {
-            [projectId]: { branchNamingMode: "static", branchNamePrefix: scenario.prefix },
+  { mode: "static", prefix: "my-prefix", collision: null, expected: /^my-prefix\/[0-9a-f]{8}$/ },
+  {
+    mode: "static",
+    prefix: "my-prefix",
+    collision: "my-prefix",
+    expected: /^my-prefix-[0-9a-f]{8}$/,
+  },
+  { mode: "static", prefix: "team/topic", collision: "team", expected: /^team-topic-[0-9a-f]{8}$/ },
+  { mode: "static", prefix: "t3", collision: null, expected: /^wt\/[0-9a-f]{8}$/ },
+  { mode: "custom", prefix: "my-prefix", collision: null, expected: /^[0-9a-f]{8}$/ },
+] as const)(
+  "names the temporary branch for $mode prefix '$prefix' (collision '$collision') when naming fails",
+  (scenario) =>
+    withGitRepo("launch-prefix-", ({ repo, git }) =>
+      Effect.gen(function* () {
+        if (scenario.collision !== null) {
+          yield* git.execute({
+            operation: "launch-test",
+            cwd: repo,
+            args: ["branch", scenario.collision],
+          });
+        }
+        const namingAttempted = yield* Deferred.make<void>();
+        const created: Array<string | undefined> = [];
+        const fixture = makeLaunchFixture({
+          workspaceRoot: repo,
+          serverSettings: {
+            branchNamePrefix: "global-prefix",
+            projectSettingsOverrides: {
+              [projectId]: { branchNamingMode: scenario.mode, branchNamePrefix: scenario.prefix },
+            },
           },
-        },
-        generateBranchName: () =>
-          Deferred.succeed(namingAttempted, undefined).pipe(
-            Effect.andThen(
-              Effect.fail(
-                new TextGenerationError({ operation: "generateBranchName", detail: "Unavailable" }),
+          generateBranchName: () =>
+            Deferred.succeed(namingAttempted, undefined).pipe(
+              Effect.andThen(
+                Effect.fail(
+                  new TextGenerationError({
+                    operation: "generateBranchName",
+                    detail: "Unavailable",
+                  }),
+                ),
               ),
             ),
-          ),
-        git: () => ({
-          createWorktree: (input) => {
-            created.push(input.newRefName);
-            return Effect.succeed({
-              worktree: {
-                path: NonBlankString.make(`${repo}-wt`),
-                refName: GitRefName.make(input.newRefName ?? "main"),
-              },
-            });
-          },
-        }),
-      });
-      yield* Effect.gen(function* () {
-        const launches = yield* ThreadLaunch.ThreadLaunchService;
-        const launched = yield* launches.launch(
-          launchInput({
-            command: "prefix-launch",
-            thread: "prefix-thread",
-            message: "Fix the parser",
-            workspace: { type: "worktree", baseRef: "main" },
+          git: () => ({
+            createWorktree: (input) => {
+              created.push(input.newRefName);
+              return Effect.succeed({
+                worktree: {
+                  path: NonBlankString.make(`${repo}-wt`),
+                  refName: GitRefName.make(input.newRefName ?? "main"),
+                },
+              });
+            },
           }),
-        );
-        const projection = yield* preparationSettled(launched.threadId);
-        assert.match(projection.thread.branch!, scenario.expected);
-        yield* Deferred.await(namingAttempted);
-        assert.equal(projection.runs[0]?.status, "starting");
-        assert.equal(created[0], projection.thread.branch);
-        assert.isFalse(projection.turnItems.some((item) => item.type === "error"));
-      }).pipe(Effect.provide(fixture.layer));
-    }),
-  ),
+        });
+        yield* Effect.gen(function* () {
+          const launches = yield* ThreadLaunch.ThreadLaunchService;
+          const launched = yield* launches.launch(
+            launchInput({
+              command: "prefix-launch",
+              thread: "prefix-thread",
+              message: "Fix the parser",
+              workspace: { type: "worktree", baseRef: "main" },
+            }),
+          );
+          const projection = yield* preparationSettled(launched.threadId);
+          assert.match(projection.thread.branch!, scenario.expected);
+          yield* Deferred.await(namingAttempted);
+          assert.equal(projection.runs[0]?.status, "starting");
+          assert.equal(created[0], projection.thread.branch);
+          assert.isFalse(projection.turnItems.some((item) => item.type === "error"));
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+    ),
 );
 
 it.effect(

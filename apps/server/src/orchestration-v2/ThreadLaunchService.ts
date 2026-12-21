@@ -904,14 +904,16 @@ const make = Effect.gen(function* () {
             Effect.map((settings) => resolveProjectSettings(settings, input.projectId).settings),
             Effect.orElseSucceed(() => null),
           );
-          if (settings?.branchNamingMode === "static") {
-            const prefixed = formatGeneratedBranchName(branch.slice(-8), {
-              mode: "static",
+          if (settings?.branchNamingMode === "static" || settings?.branchNamingMode === "custom") {
+            const formatted = formatGeneratedBranchName(branch.slice(-8), {
+              mode: settings.branchNamingMode,
               prefix: settings.branchNamePrefix,
               instructions: "",
             });
-            // An emptied prefix (the old `t3` default) keeps the recognizable wt/<hex> name.
-            if (prefixed.includes("/")) branch = prefixed;
+            // An emptied static prefix (the old `t3` default) keeps the recognizable wt/<hex> name.
+            if (settings.branchNamingMode === "custom" || formatted.includes("/")) {
+              branch = formatted;
+            }
           }
         }
         if (

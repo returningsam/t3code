@@ -99,7 +99,11 @@ export function exhaustedUsageWindow(
   // Within a pool, every exhausted window must reset before it is usable.
   if (model === null) {
     const limits = exhausted
-      .filter((window) => !window.modelIds && !window.providerIds)
+      // Antigravity CLI records pool membership in modelIds, so it does not denote a single-model limit here.
+      .filter(
+        (window) =>
+          (provider?.driver === "antigravityCli" || !window.modelIds) && !window.providerIds,
+      )
       .sort((a, b) => (Date.parse(b.resetsAt ?? "") || 0) - (Date.parse(a.resetsAt ?? "") || 0));
     switch (provider?.driver) {
       case "claudeAgent": {

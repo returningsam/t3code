@@ -222,6 +222,44 @@ describe("new thread model fallback", () => {
       ).toEqual(usesFallback ? fallback : defaultSelection);
     },
   );
+  it.each([
+    ["antigravityCli", ["gemini-4-neon"], 100, 100, "3p-wtu-daily"],
+    ["antigravityCli", [], 100, 100, "3p-wtu-daily"],
+    ["antigravityCli", ["gemini-4-neon"], 100, 40, undefined],
+    ["antigravityCli", ["gemini-4-neon"], 40, 100, undefined],
+    ["antigravity", ["gemini-4-neon"], 100, 100, undefined],
+  ] as const)(
+    "checks %s account-wide exhaustion with modelIds=%j (gemini=%i%%, 3p=%i%%)",
+    (driver, geminiModelIds, geminiUsed, thirdPartyUsed, expectedId) => {
+      const result = exhaustedUsageWindow(
+        provider({
+          driver: ProviderDriverKind.make(driver),
+          usageLimits: {
+            checkedAt: limited.checkedAt,
+            windows: [
+              {
+                ...window,
+                id: "gemini-google-teamfood-wtu-v2",
+                usedPercent: geminiUsed,
+                resetsAt: "2026-09-03T16:00:00.000Z",
+                modelIds: geminiModelIds,
+              },
+              {
+                ...window,
+                id: "3p-wtu-daily",
+                usedPercent: thirdPartyUsed,
+                resetsAt: "2026-09-03T14:00:00.000Z",
+                modelIds: ["claude-opus-5-5"],
+              },
+            ],
+          },
+        }),
+        now,
+        null,
+      );
+      expect(result?.id).toBe(expectedId);
+    },
+  );
 });
 
 describe("pace", () => {

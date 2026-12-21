@@ -9731,6 +9731,48 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("treats a tracking branch mid-rebase in main/ as checked out", () =>
+      Effect.gen(function* () {
+        const pathService = yield* Path.Path;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const container = yield* fileSystem.realPath(yield* makeTmpDir("git-wt-rebase-"));
+        yield* writeTextFile(container, "t3.json", '{"containerLayout":true}\n');
+        const cwd = pathService.join(container, "main");
+        yield* fileSystem.makeDirectory(cwd);
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+
+        const { worktree } = yield* driver.createWorktree(
+          { cwd, path: null, refName: initialBranch, newRefName: "fix-rebase" },
+          { generatedBranchName: true, layoutBranch: true },
+        );
+        const beforeSha = yield* git(cwd, ["rev-parse", "refs/heads/fix-rebase"]);
+        yield* git(worktree.path, ["commit", "--allow-empty", "-m", "ahead"]);
+        const aheadSha = yield* git(worktree.path, ["rev-parse", "HEAD"]);
+        assert.notEqual(aheadSha, beforeSha);
+        yield* driver.removeWorktree({ cwd, path: worktree.path, force: true });
+
+        yield* git(cwd, ["switch", "--quiet", "fix-rebase"]);
+        yield* git(cwd, ["rebase", "--exec", "false", "--root"]).pipe(Effect.ignore);
+
+        yield* driver.linkTrackingBranch({ cwd, branch: "wt/fix-rebase" });
+        assert.equal(yield* git(cwd, ["rev-parse", "refs/heads/fix-rebase"]), beforeSha);
+
+        const cleanup = yield* driver.cleanupContainerWorktreeBranches({
+          cwd,
+          worktreeBranch: "wt/fix-rebase",
+        });
+        assert.deepEqual(cleanup, [
+          {
+            branch: "fix-rebase",
+            outcome: "kept",
+            reason: `Checked out in main checkout (${cwd})`,
+          },
+        ]);
+        assert.equal(yield* git(cwd, ["rev-parse", "refs/heads/fix-rebase"]), beforeSha);
+      }),
+    );
+
     it.effect("moves a generated name to the next free one and names the folder after it", () =>
       Effect.gen(function* () {
         const pathService = yield* Path.Path;

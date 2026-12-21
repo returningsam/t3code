@@ -246,7 +246,10 @@ export async function setLocalUpdateInstallWhenIdle(
   }
 }
 
-async function confirmAndInstallLocalUpdate(bridge: DesktopBridge, state: DesktopUpdateState) {
+export async function confirmAndInstallLocalUpdate(
+  bridge: DesktopBridge,
+  state: DesktopUpdateState,
+) {
   const version = state.downloadedVersion;
   if (!version) return;
   const installAction = await chooseLocalUpdateInstall(state);

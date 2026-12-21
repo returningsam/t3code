@@ -4116,7 +4116,7 @@ describe("container-layout worktree and tracking-branch cleanup", () => {
         Effect.provideService(GitManager.GitManager, {
           invalidateStatus: () => Effect.void,
           branchPullRequest: (
-            input: { branch: string },
+            input: { cwd: string; branch: string },
             lookupOptions?: { allowUnpublishedLookup?: boolean },
           ) =>
             Effect.sync(() => {
@@ -4124,7 +4124,11 @@ describe("container-layout worktree and tracking-branch cleanup", () => {
                 branch: input.branch,
                 allowUnpublishedLookup: lookupOptions?.allowUnpublishedLookup,
               });
-              return branchPullRequests[input.branch] ?? null;
+              return (
+                branchPullRequests[`${input.cwd}#${input.branch}`] ??
+                branchPullRequests[input.branch] ??
+                null
+              );
             }),
         } as unknown as GitManager.GitManager["Service"]),
         Effect.provideService(TerminalManager.TerminalManager, {
@@ -4667,6 +4671,111 @@ describe("container-layout worktree and tracking-branch cleanup", () => {
         ]);
       }),
     ),
+  );
+
+  it.live(
+    "removes a container task folder when only its tracked repository merged under the stripped branch",
+    () =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          const fx = yield* containerCleanupFixture({
+            worktreeWorkflowEnabled: true,
+            storageCleanup: {
+              worktreeOnMerge: true,
+              worktreeOnDelete: true,
+              worktreeUnchanged: false,
+              worktreeAfterDays: null,
+              worktreeSettledAfterDays: null,
+            },
+          });
+          const secondContainer = fx.path.join(fx.root, "lib");
+          const secondMain = fx.path.join(secondContainer, "main");
+          const secondOrigin = fx.path.join(fx.root, "lib-origin.git");
+          yield* fx.fs.makeDirectory(secondMain, { recursive: true });
+          yield* fx.fs.writeFileString(
+            fx.path.join(secondContainer, "t3.json"),
+            '{"containerLayout":true}\n',
+          );
+          yield* fx.command(secondMain, ["init", "-b", "main"]);
+          yield* fx.command(secondMain, ["config", "user.email", "cleanup@example.test"]);
+          yield* fx.command(secondMain, ["config", "user.name", "Cleanup test"]);
+          yield* fx.fs.writeFileString(fx.path.join(secondMain, "lib.txt"), "lib\n");
+          yield* fx.command(secondMain, ["add", "."]);
+          yield* fx.command(secondMain, ["commit", "-m", "initial"]);
+          yield* fx.fs.makeDirectory(secondOrigin, { recursive: true });
+          yield* fx.command(secondOrigin, ["init", "--bare", "-b", "main"]);
+          yield* fx.command(secondMain, ["remote", "add", "origin", secondOrigin]);
+          yield* fx.command(secondMain, ["push", "-u", "origin", "main"]);
+          yield* fx.command(secondMain, ["remote", "set-head", "origin", "main"]);
+
+          const tfContext = yield* Layer.build(
+            layerTaskFoldersWithGit({
+              workspaceRoot: fx.mainDir,
+              trackedFolders: [{ path: secondMain, name: "lib" }],
+              thread: null,
+            }).pipe(
+              Layer.provide(Layer.succeed(GitVcsDriver.GitVcsDriver, fx.git)),
+              Layer.provide(Layer.succeed(ContainerLayoutEnabled, Effect.succeed(true))),
+              Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            ),
+          );
+          const realTaskFolders = Context.get(tfContext, TaskFolders.TaskFolders);
+          fx.setTaskFolders(realTaskFolders);
+
+          const plan = yield* realTaskFolders.plan({
+            projectId: ProjectId.make("project:task-folders"),
+          });
+          const { taskFolder, branch } = yield* realTaskFolders.create({
+            plan: plan!,
+            branch: "feat/tf-tracked-pr",
+            projectStart: { refName: "main", baseRefName: "main" },
+            startFromOrigin: false,
+            projectCommands: "permitted",
+          });
+          expect(branch).toBe("wt/feat/tf-tracked-pr");
+          const trackedCheckout = taskFolder.repositories[0]!.worktreePath;
+          yield* fx.fs.writeFileString(fx.path.join(trackedCheckout, "lib.txt"), "shipped\n");
+          yield* fx.command(trackedCheckout, ["commit", "-am", "shipped in tracked repo"]);
+          const headSha = (yield* fx.command(trackedCheckout, ["rev-parse", "HEAD"])).stdout.trim();
+
+          fx.setBranchPullRequests({
+            [`${trackedCheckout}#feat/tf-tracked-pr`]: {
+              number: 42,
+              title: "Tracked repo PR",
+              url: "https://github.com/org/lib/pull/42",
+              baseRef: "main",
+              headRef: "feat/tf-tracked-pr",
+              state: "merged",
+              closedAt: null,
+              mergedAt: "2026-06-10T11:00:00.000Z",
+              updatedAt: "2026-06-10T11:00:00.000Z",
+              headSha,
+              repositoryKey: "github.com/org/lib",
+            },
+          });
+          fx.setThreads([shell({ branch, worktreePath: taskFolder.projectPath })]);
+
+          const report = yield* fx.service.runNow;
+          expect(yield* fx.fs.exists(taskFolder.root)).toBe(false);
+          expect(yield* fx.fs.exists(trackedCheckout)).toBe(false);
+          expect(report.entries.find((entry) => entry.path === trackedCheckout)).toMatchObject({
+            outcome: "removed",
+            reason: "Pull request was merged",
+          });
+          expect(
+            report.entries.find((entry) => entry.path === taskFolder.projectPath),
+          ).toMatchObject({
+            outcome: "removed",
+            reason: "Pull request was merged",
+          });
+          expect(
+            fx.prLookupCalls.filter(
+              (call) =>
+                call.branch === "feat/tf-tracked-pr" && call.allowUnpublishedLookup === true,
+            ),
+          ).toHaveLength(2);
+        }),
+      ),
   );
 
   it.live(

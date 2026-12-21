@@ -102,18 +102,21 @@ describe("getProviderSlashCommandsForSlashMenu", () => {
     ).toEqual([{ name: "compact" }]);
   });
 
-  it("prefers a matching native Antigravity command and keeps the skill as a fallback", () => {
-    const driver = ProviderDriverKind.make("antigravity");
-    const skill = { name: "review", path: "/review/SKILL.md", enabled: true };
-    const command = { name: "Review" };
-    const skillItem = { type: "skill", skill };
-    const commandItem = { type: "provider-slash-command", command };
+  it.each(["antigravity", "antigravityCli"] as const)(
+    "prefers a matching native %s command and keeps the skill as a fallback",
+    (driverName) => {
+      const driver = ProviderDriverKind.make(driverName);
+      const skill = { name: "review", path: "/review/SKILL.md", enabled: true };
+      const command = { name: "Review" };
+      const skillItem = { type: "skill", skill };
+      const commandItem = { type: "provider-slash-command", command };
 
-    expect(getProviderSlashCommandsForSlashMenu([command], [skill], driver)).toEqual([command]);
-    expect(dedupeSlashMenuItems([skillItem, commandItem])).toEqual([commandItem]);
-    expect(dedupeSlashMenuItems([skillItem])).toEqual([skillItem]);
-    expect(getProviderSlashCommandsForSlashMenu([command], [skill], driver, false)).toEqual([]);
-  });
+      expect(getProviderSlashCommandsForSlashMenu([command], [skill], driver)).toEqual([command]);
+      expect(dedupeSlashMenuItems([skillItem, commandItem])).toEqual([commandItem]);
+      expect(dedupeSlashMenuItems([skillItem])).toEqual([skillItem]);
+      expect(getProviderSlashCommandsForSlashMenu([command], [skill], driver, false)).toEqual([]);
+    },
+  );
 });
 
 describe("hideOfferedPlaybookSkills", () => {

@@ -143,12 +143,7 @@ import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer } from "../ServerUpdateAction";
-import {
-  chooseLocalUpdateInstall,
-  downloadLocalUpdate,
-  installLocalUpdate,
-  setLocalUpdateInstallWhenIdle,
-} from "../sidebar/SidebarUpdatePill";
+import { confirmAndInstallLocalUpdate, downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
 import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
 import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
@@ -249,21 +244,11 @@ function AboutVersionSection() {
     }
 
     if (action === "install" && updateState) {
-      const version = updateState.downloadedVersion;
-      if (isUpdateActionPending || !version) return;
+      if (isUpdateActionPending) return;
       setIsUpdateActionPending(true);
-      const installAction = await chooseLocalUpdateInstall(updateState);
-      if (installAction === null) {
-        setIsUpdateActionPending(false);
-        return;
-      }
-      if (installAction !== "restart-now") {
-        void setLocalUpdateInstallWhenIdle(bridge, installAction === "restart-when-idle").finally(
-          () => setIsUpdateActionPending(false),
-        );
-        return;
-      }
-      void installLocalUpdate(bridge, version).finally(() => setIsUpdateActionPending(false));
+      void confirmAndInstallLocalUpdate(bridge, updateState).finally(() =>
+        setIsUpdateActionPending(false),
+      );
       return;
     }
 
