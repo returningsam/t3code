@@ -72,7 +72,7 @@ export interface AntigravityCliCommandsOptions {
 }
 
 interface ActiveCliTurn {
-  readonly input: ProviderAdapter.ProviderAdapterV2TurnInput;
+  readonly input: ProviderAdapter.ProviderAdapterTurnInput;
   readonly kill: Effect.Effect<void>;
   readonly cleanup: Effect.Effect<void>;
   providerTurn: OrchestrationV2ProviderTurn;
@@ -106,7 +106,7 @@ const agyFailureText = (error: string | undefined) =>
       : error.trim();
 
 export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands")(function* (
-  baseAdapter: ProviderAdapter.ProviderAdapterV2["Service"],
+  baseAdapter: ProviderAdapter.ProviderAdapter["Service"],
   options: AntigravityCliCommandsOptions,
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -116,7 +116,7 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
   const protocolError = (detail: string) =>
     new ProviderAdapter.ProviderAdapterProtocolError({ driver: DRIVER, detail });
 
-  return ProviderAdapter.ProviderAdapterV2.of({
+  return ProviderAdapter.ProviderAdapter.of({
     instanceId: baseAdapter.instanceId,
     driver: baseAdapter.driver,
     ...(baseAdapter.checksVersionAtHandshake === undefined
@@ -125,7 +125,7 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
     getCapabilities: baseAdapter.getCapabilities,
     planSelectionTransition: baseAdapter.planSelectionTransition,
     openSession: Effect.fn("AntigravityCliCommands.openSession")(function* (
-      input: ProviderAdapter.ProviderAdapterV2OpenSessionInput,
+      input: ProviderAdapter.ProviderAdapterOpenSessionInput,
     ) {
       if (!options.settings.enabled) {
         return yield* new ProviderAdapter.ProviderAdapterOpenSessionError({
@@ -136,8 +136,8 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
       }
       const sessionScope = yield* Effect.scope;
       const events = yield* Queue.unbounded<
-        ProviderAdapter.ProviderAdapterV2Event,
-        ProviderAdapter.ProviderAdapterV2Error | Cause.Done
+        ProviderAdapter.ProviderAdapterEvent,
+        ProviderAdapter.ProviderAdapterError | Cause.Done
       >();
       const forwarderDone = yield* Deferred.make<void>();
       let forwardedCount = 0;
@@ -172,7 +172,7 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
       let pendingBaseRunOrdinal: number | undefined;
       let closed = false;
 
-      const emit = (event: ProviderAdapter.ProviderAdapterV2Event) =>
+      const emit = (event: ProviderAdapter.ProviderAdapterEvent) =>
         Queue.offer(events, event).pipe(Effect.asVoid);
 
       const updateSession = Effect.fnUntraced(function* (
@@ -412,7 +412,7 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
       );
 
       const startCliCommandTurn = Effect.fnUntraced(function* (
-        turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
+        turnInput: ProviderAdapter.ProviderAdapterTurnInput,
         cliCommand: { readonly name: string; readonly commandText: string },
       ) {
         const models = yield* options.models;
@@ -609,7 +609,7 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
       });
 
       const wrapTurnStartError = (
-        turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
+        turnInput: ProviderAdapter.ProviderAdapterTurnInput,
         cause: unknown,
       ) =>
         new ProviderAdapter.ProviderAdapterTurnStartError({
@@ -631,7 +631,7 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
           }),
         );
 
-      const startTurn: ProviderAdapter.ProviderAdapterV2SessionRuntime["startTurn"] = Effect.fn(
+      const startTurn: ProviderAdapter.ProviderAdapterSessionRuntime["startTurn"] = Effect.fn(
         "AntigravityCliCommands.startTurn",
       )(function* (turnInput) {
         const target = yield* permit.withPermits(1)(
@@ -821,7 +821,7 @@ export const withAntigravityCliCommands = Effect.fn("withAntigravityCliCommands"
           }
           yield* baseSession.interruptTurn(args);
         }),
-      } satisfies ProviderAdapter.ProviderAdapterV2SessionRuntime;
+      } satisfies ProviderAdapter.ProviderAdapterSessionRuntime;
     }),
   });
 });

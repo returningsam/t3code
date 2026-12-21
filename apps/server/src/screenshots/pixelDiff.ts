@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Pure-TS pixel diffing with direct local PNG I/O.
+// oxlint-disable effecttsgo/node-builtin-import -- Pure-TS pixel diffing with direct local PNG I/O.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

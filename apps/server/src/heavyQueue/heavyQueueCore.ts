@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off -- Low-level lockf/flock process-group execution, symlink lstat checks, and offline CLI lock probing.
+// oxlint-disable effecttsgo/node-builtin-import effecttsgo/global-timers effecttsgo/global-date -- Low-level lockf/flock process-group execution, symlink lstat checks, and offline CLI lock probing.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

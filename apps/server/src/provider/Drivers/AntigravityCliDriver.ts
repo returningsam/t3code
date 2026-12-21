@@ -22,16 +22,17 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as AcpErrors from "effect-acp/errors";
 
 import {
-  makeAntigravityAdapterV2,
-  type AntigravityAdapterV2Options,
-  type AntigravityAdapterV2RuntimeInput,
-} from "../../orchestration-v2/Adapters/AntigravityAdapterV2.ts";
+  makeAntigravityAdapter,
+  type AntigravityAdapterOptions,
+  type AntigravityAdapterRuntimeInput,
+} from "../../orchestration-v2/Adapters/AntigravityAdapter.ts";
 import { isAntigravitySignInRequiredError } from "../antigravityAuthSupport.ts";
 import {
   antigravityModelOptions,
@@ -41,6 +42,7 @@ import {
   applyAntigravityAcpModelSelection,
   makeAntigravityAcpRuntime,
   OPEN_MODEL_ACCESS_RELEASE,
+  readAntigravityProfileMcpNames,
 } from "../acp/AntigravityAcpSupport.ts";
 import { T3Launcher } from "../../cli/T3Launcher.ts";
 import { ContainerLayoutEnabled } from "../../vcs/ContainerLayoutEnabled.ts";
@@ -75,6 +77,7 @@ export const AntigravityCliDriver = makeAntigravityCliDriver<
     onUsageLimits,
   }) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const host = yield* ProviderHost.ProviderHost;
     const random = yield* SecureRandom.SecureRandom;
@@ -100,16 +103,33 @@ export const AntigravityCliDriver = makeAntigravityCliDriver<
     );
 
     const makeRuntime = Effect.fn("AntigravityCliDriver.makeRuntime")(function* (
-      input: AntigravityAdapterV2RuntimeInput,
+      input: AntigravityAdapterRuntimeInput,
     ) {
-      const { processEnvironment: threadEnvironment, ...runtimeInput } = input;
+      const { processEnvironment: threadEnvironment, profileMcpLogFile, ...runtimeInput } = input;
       const mergedEnv =
         threadEnvironment === undefined
           ? processEnvironment
           : { ...processEnvironment, ...threadEnvironment };
+      const profileMcpNames =
+        profileDirectory === undefined
+          ? []
+          : yield* readAntigravityProfileMcpNames(profileDirectory).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
+              Effect.orElseSucceed((): ReadonlyArray<string> => []),
+            );
+      const logFile =
+        profileMcpLogFile === undefined
+          ? undefined
+          : yield* fileSystem
+              .makeDirectory(path.dirname(profileMcpLogFile), { recursive: true })
+              .pipe(
+                Effect.as(profileMcpLogFile),
+                Effect.orElseSucceed(() => undefined),
+              );
       const spawn = {
         command: settings.binaryPath,
-        args: ["acp", "--stdio"],
+        args: ["acp", "--stdio", ...(logFile === undefined ? [] : ["--log-file", logFile])],
         cwd: runtimeInput.cwd,
         env: mergedEnv,
         extendEnv: false as const,
@@ -120,6 +140,7 @@ export const AntigravityCliDriver = makeAntigravityCliDriver<
         authenticateOnAuthRequired: false,
         childProcessSpawner: spawner,
         spawn,
+        profileMcpNames,
       }).pipe(Effect.provideService(SecureRandom.SecureRandom, random));
 
       const startCompatible = Effect.fn("AntigravityCliDriver.startCompatible")(
@@ -161,7 +182,7 @@ export const AntigravityCliDriver = makeAntigravityCliDriver<
       };
     });
 
-    const applyModelSelection: NonNullable<AntigravityAdapterV2Options["applyModelSelection"]> =
+    const applyModelSelection: NonNullable<AntigravityAdapterOptions["applyModelSelection"]> =
       Effect.fn("AntigravityCliDriver.applyModelSelection")(function* ({
         runtime,
         startResult,
@@ -253,7 +274,7 @@ export const AntigravityCliDriver = makeAntigravityCliDriver<
         return appliedModel;
       });
 
-    const baseAdapter = yield* makeAntigravityAdapterV2({
+    const baseAdapter = yield* makeAntigravityAdapter({
       driver: ANTIGRAVITY_CLI_PROVIDER,
       runtimeHarness: "Antigravity CLI",
       instanceId,

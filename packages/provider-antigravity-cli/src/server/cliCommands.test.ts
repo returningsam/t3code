@@ -184,25 +184,25 @@ const dummyCapabilities = {
 function makeBaseAdapter(
   options: {
     readonly onSessionClose?: (
-      emit: (event: ProviderAdapter.ProviderAdapterV2Event) => Effect.Effect<void>,
+      emit: (event: ProviderAdapter.ProviderAdapterEvent) => Effect.Effect<void>,
       providerThread: OrchestrationV2ProviderThread,
     ) => Effect.Effect<void>;
     readonly onStartTurn?: (
-      turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
-    ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>;
+      turnInput: ProviderAdapter.ProviderAdapterTurnInput,
+    ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterError>;
   } = {},
 ) {
-  const startedTurns: Array<ProviderAdapter.ProviderAdapterV2TurnInput> = [];
-  const steeredTurns: Array<ProviderAdapter.ProviderAdapterV2SteerInput> = [];
-  const interruptedTurns: Array<ProviderAdapter.ProviderAdapterV2InterruptInput> = [];
+  const startedTurns: Array<ProviderAdapter.ProviderAdapterTurnInput> = [];
+  const steeredTurns: Array<ProviderAdapter.ProviderAdapterSteerInput> = [];
+  const interruptedTurns: Array<ProviderAdapter.ProviderAdapterInterruptInput> = [];
   let baseEventsQueue:
     | Queue.Queue<
-        ProviderAdapter.ProviderAdapterV2Event,
-        ProviderAdapter.ProviderAdapterV2Error | import("effect/Cause").Done
+        ProviderAdapter.ProviderAdapterEvent,
+        ProviderAdapter.ProviderAdapterError | import("effect/Cause").Done
       >
     | undefined;
 
-  const adapter = ProviderAdapter.ProviderAdapterV2.of({
+  const adapter = ProviderAdapter.ProviderAdapter.of({
     instanceId: INSTANCE_ID,
     driver: ANTIGRAVITY_CLI_PROVIDER,
     checksVersionAtHandshake: true,
@@ -211,8 +211,8 @@ function makeBaseAdapter(
     openSession: Effect.fn("BaseStub.openSession")(function* (input) {
       const now = yield* DateTime.now;
       const queue = yield* Queue.unbounded<
-        ProviderAdapter.ProviderAdapterV2Event,
-        ProviderAdapter.ProviderAdapterV2Error | import("effect/Cause").Done
+        ProviderAdapter.ProviderAdapterEvent,
+        ProviderAdapter.ProviderAdapterError | import("effect/Cause").Done
       >();
       baseEventsQueue = queue;
       const providerSession: OrchestrationV2ProviderSession = {
@@ -298,7 +298,7 @@ function makeBaseAdapter(
     startedTurns,
     steeredTurns,
     interruptedTurns,
-    emitBaseEvent: (event: ProviderAdapter.ProviderAdapterV2Event) =>
+    emitBaseEvent: (event: ProviderAdapter.ProviderAdapterEvent) =>
       baseEventsQueue ? Queue.offer(baseEventsQueue, event).pipe(Effect.asVoid) : Effect.void,
   };
 }
@@ -317,7 +317,7 @@ const makeTurnInput = Effect.fn("makeTurnInput")(function* (args: {
     model: args.model ?? "default",
     ...(args.effort === undefined ? {} : { options: [{ id: "effort", value: args.effort }] }),
   };
-  const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+  const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
     runtimeMode: "approval-required",
     interactionMode: "default",
     cwd: "/tmp",
@@ -362,7 +362,7 @@ const makeTurnInput = Effect.fn("makeTurnInput")(function* (args: {
     },
     modelSelection,
     runtimePolicy,
-  } satisfies ProviderAdapter.ProviderAdapterV2TurnInput;
+  } satisfies ProviderAdapter.ProviderAdapterTurnInput;
 });
 
 describe("withAntigravityCliCommands", () => {
@@ -403,13 +403,13 @@ describe("withAntigravityCliCommands", () => {
           threadId: THREAD_ID,
           providerSessionId: SESSION_ID,
           modelSelection: { instanceId: INSTANCE_ID, model: "opus-5.5" },
-          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
             runtimeMode: "approval-required",
             interactionMode: "default",
             cwd: "/tmp",
           }),
         });
-        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
         yield* Stream.runForEach(session.events, (event) => Queue.offer(events, event)).pipe(
           Effect.ignore,
           Effect.forkScoped,
@@ -417,7 +417,7 @@ describe("withAntigravityCliCommands", () => {
         const providerThread = yield* session.ensureThread({
           threadId: THREAD_ID,
           modelSelection: { instanceId: INSTANCE_ID, model: "opus-5.5" },
-          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
             runtimeMode: "approval-required",
             interactionMode: "default",
             cwd: "/tmp",
@@ -434,7 +434,7 @@ describe("withAntigravityCliCommands", () => {
           }),
         );
 
-        const collected: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+        const collected: Array<ProviderAdapter.ProviderAdapterEvent> = [];
         while (true) {
           const event = yield* Queue.take(events);
           collected.push(event);
@@ -500,13 +500,13 @@ describe("withAntigravityCliCommands", () => {
           threadId: THREAD_ID,
           providerSessionId: SESSION_ID,
           modelSelection: { instanceId: INSTANCE_ID, model: "default" },
-          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
             runtimeMode: "approval-required",
             interactionMode: "default",
             cwd: "/tmp",
           }),
         });
-        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
         yield* Stream.runForEach(session.events, (event) => Queue.offer(events, event)).pipe(
           Effect.ignore,
           Effect.forkScoped,
@@ -514,7 +514,7 @@ describe("withAntigravityCliCommands", () => {
         const providerThread = yield* session.ensureThread({
           threadId: THREAD_ID,
           modelSelection: { instanceId: INSTANCE_ID, model: "default" },
-          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
             runtimeMode: "approval-required",
             interactionMode: "default",
             cwd: "/tmp",
@@ -522,7 +522,7 @@ describe("withAntigravityCliCommands", () => {
         });
 
         const collectTurn = Effect.gen(function* () {
-          const collected: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+          const collected: Array<ProviderAdapter.ProviderAdapterEvent> = [];
           while (true) {
             const event = yield* Queue.take(events);
             collected.push(event);
@@ -628,13 +628,13 @@ describe("withAntigravityCliCommands", () => {
           threadId: THREAD_ID,
           providerSessionId: SESSION_ID,
           modelSelection: { instanceId: INSTANCE_ID, model: "default" },
-          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
             runtimeMode: "approval-required",
             interactionMode: "default",
             cwd: "/tmp",
           }),
         });
-        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
         yield* Stream.runForEach(session.events, (event) => Queue.offer(events, event)).pipe(
           Effect.ignore,
           Effect.forkScoped,
@@ -642,7 +642,7 @@ describe("withAntigravityCliCommands", () => {
         const providerThread = yield* session.ensureThread({
           threadId: THREAD_ID,
           modelSelection: { instanceId: INSTANCE_ID, model: "default" },
-          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
             runtimeMode: "approval-required",
             interactionMode: "default",
             cwd: "/tmp",
@@ -698,7 +698,7 @@ describe("withAntigravityCliCommands", () => {
           providerTurnId: cliTurnId,
         });
         assert.isTrue(killed);
-        let interruptedTerminal: ProviderAdapter.ProviderAdapterV2Event | undefined;
+        let interruptedTerminal: ProviderAdapter.ProviderAdapterEvent | undefined;
         while (true) {
           const event = yield* Queue.take(events);
           if (event.type === "turn.terminal") {
@@ -758,7 +758,7 @@ describe("withAntigravityCliCommands", () => {
           threadId: THREAD_ID,
           providerSessionId: SESSION_ID,
           modelSelection: { instanceId: INSTANCE_ID, model: "default" },
-          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
             runtimeMode: "approval-required",
             interactionMode: "default",
             cwd: "/tmp",
@@ -805,13 +805,13 @@ describe("withAntigravityCliCommands", () => {
         threadId: THREAD_ID,
         providerSessionId: SESSION_ID,
         modelSelection: { instanceId: INSTANCE_ID, model: "default" },
-        runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "approval-required",
           interactionMode: "default",
           cwd: "/tmp",
         }),
       });
-      const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+      const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
       yield* Stream.runForEach(session.events, (event) => Queue.offer(events, event)).pipe(
         Effect.ignore,
         Effect.forkScoped,
@@ -819,7 +819,7 @@ describe("withAntigravityCliCommands", () => {
       const providerThread = yield* session.ensureThread({
         threadId: THREAD_ID,
         modelSelection: { instanceId: INSTANCE_ID, model: "default" },
-        runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "approval-required",
           interactionMode: "default",
           cwd: "/tmp",
@@ -831,7 +831,7 @@ describe("withAntigravityCliCommands", () => {
       );
       yield* TestClock.adjust("60 seconds");
 
-      let terminal: ProviderAdapter.ProviderAdapterV2Event | undefined;
+      let terminal: ProviderAdapter.ProviderAdapterEvent | undefined;
       while (true) {
         const event = yield* Queue.take(events);
         if (event.type === "turn.terminal") {
@@ -892,13 +892,13 @@ describe("withAntigravityCliCommands", () => {
           threadId: THREAD_ID,
           providerSessionId: SESSION_ID,
           modelSelection: { instanceId: INSTANCE_ID, model: "default" },
-          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
             runtimeMode: "approval-required",
             interactionMode: "default",
             cwd: "/tmp",
           }),
         });
-        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
         yield* Stream.runForEach(session.events, (event) => Queue.offer(events, event)).pipe(
           Effect.ignore,
           Effect.forkScoped,
@@ -906,7 +906,7 @@ describe("withAntigravityCliCommands", () => {
         const providerThread = yield* session.ensureThread({
           threadId: THREAD_ID,
           modelSelection: { instanceId: INSTANCE_ID, model: "default" },
-          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
             runtimeMode: "approval-required",
             interactionMode: "default",
             cwd: "/tmp",
@@ -988,7 +988,7 @@ describe("withAntigravityCliCommands", () => {
             threadId: THREAD_ID,
             providerSessionId: SESSION_ID,
             modelSelection: { instanceId: INSTANCE_ID, model: "default" },
-            runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
               runtimeMode: "approval-required",
               interactionMode: "default",
               cwd: "/tmp",
@@ -996,7 +996,7 @@ describe("withAntigravityCliCommands", () => {
           })
           .pipe(Scope.provide(sessionScope));
 
-        const received: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+        const received: Array<ProviderAdapter.ProviderAdapterEvent> = [];
         const collector = yield* Stream.runForEach(session.events, (event) =>
           Effect.sync(() => {
             received.push(event);
@@ -1006,7 +1006,7 @@ describe("withAntigravityCliCommands", () => {
         const providerThread = yield* session.ensureThread({
           threadId: THREAD_ID,
           modelSelection: { instanceId: INSTANCE_ID, model: "default" },
-          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
             runtimeMode: "approval-required",
             interactionMode: "default",
             cwd: "/tmp",

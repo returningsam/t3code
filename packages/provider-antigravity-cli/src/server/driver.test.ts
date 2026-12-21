@@ -56,7 +56,7 @@ const makeHandle = (output: { stdout?: string; stderr?: string; exitCode?: numbe
 };
 
 const makeStubAdapter = (instanceId: ProviderInstanceId) =>
-  ProviderAdapter.ProviderAdapterV2.of({
+  ProviderAdapter.ProviderAdapter.of({
     instanceId,
     driver: ANTIGRAVITY_CLI_PROVIDER,
     getCapabilities: () => Effect.die("unused"),

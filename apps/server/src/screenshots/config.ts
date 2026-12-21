@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Uses node:crypto for repo hash keys and node:fs to move legacy caches.
+// oxlint-disable effecttsgo/node-builtin-import -- Uses node:crypto for repo hash keys and node:fs to move legacy caches.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

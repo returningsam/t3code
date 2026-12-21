@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Uses node:fs, node:os, and node:path for symlink and temp directory test fixtures.
 import { afterAll, describe, expect, it } from "@effect/vitest";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import * as NodeFS from "node:fs";

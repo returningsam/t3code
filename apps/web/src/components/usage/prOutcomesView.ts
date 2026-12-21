@@ -12,9 +12,9 @@ import {
   resolveSelectableModel,
   type SelectableModelOption,
 } from "@t3tools/shared/model";
-import { msg, type Msg } from "gt-react";
+import { getLocale, mSource, msg, type Msg } from "gt-react";
 
-import { getActiveLocale, m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import type { ShareSegment } from "./UsageShareBar";
 import { PROVIDER_PRESENTATION, usageProviderKind } from "./usageProviders";
 
@@ -363,7 +363,7 @@ export function stripTrailingEffort(
 export function resolveProvider(
   raw: string | null | undefined,
   providers: readonly PrOutcomeProviderInfo[],
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ResolvedProvider {
   if (isUnknownValue(raw)) {
     const label = resolve(NOT_RECORDED);
@@ -448,7 +448,10 @@ function normalizeFamilyKey(raw: string | null | undefined): string {
   return lower === "claude" ? "anthropic" : lower;
 }
 
-function formatFamilyLabel(raw: string | null | undefined, resolve: MessageResolver = m): string {
+function formatFamilyLabel(
+  raw: string | null | undefined,
+  resolve: MessageResolver = mSource,
+): string {
   const key = normalizeFamilyKey(raw);
   if (key === UNKNOWN_KEY) return resolve(NOT_RECORDED);
   const brand = lookupOwn(FAMILY_BRAND_LABELS, key);
@@ -458,7 +461,10 @@ function formatFamilyLabel(raw: string | null | undefined, resolve: MessageResol
   return raw!.trim();
 }
 
-function formatEffortLabel(raw: string | null | undefined, resolve: MessageResolver = m): string {
+function formatEffortLabel(
+  raw: string | null | undefined,
+  resolve: MessageResolver = mSource,
+): string {
   if (isUnknownValue(raw)) return resolve(NOT_RECORDED);
   const value = raw!.trim();
   const known = lookupOwn(EFFORT_LABELS, value.toLowerCase());
@@ -467,7 +473,7 @@ function formatEffortLabel(raw: string | null | undefined, resolve: MessageResol
 
 export function formatRoutingReason(
   raw: string | null | undefined,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (isUnknownValue(raw)) return resolve(NOT_RECORDED);
   const value = raw!.trim();
@@ -479,7 +485,7 @@ export function formatRoutingReason(
 
 export function formatLensLabel(
   raw: string | null | undefined,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (isUnknownValue(raw)) return resolve(NOT_RECORDED);
   const value = raw!.trim();
@@ -496,7 +502,7 @@ export function formatLensLabel(
 
 export function formatHarnessFallback(
   raw: string | null | undefined,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (isUnknownValue(raw)) return resolve(NOT_RECORDED);
   const value = raw!.trim();
@@ -549,7 +555,7 @@ export function resolveModel(
     readonly resolve?: MessageResolver;
   },
 ): ResolvedModel & { readonly suffixEffort: string | null } {
-  const resolve = options.resolve ?? m;
+  const resolve = options.resolve ?? mSource;
   if (isUnknownValue(raw)) {
     return { isUnknown: true, key: UNKNOWN_KEY, label: resolve(NOT_RECORDED), suffixEffort: null };
   }
@@ -752,8 +758,8 @@ function precisionFields(blocking: number, worthFixing: number, rejected: number
 export function buildPrOutcomesView(
   report: PrOutcomeReport,
   providers: readonly PrOutcomeProviderInfo[],
-  resolve: MessageResolver = m,
-  locale: string = getActiveLocale(),
+  resolve: MessageResolver = mSource,
+  locale: string = getLocale(),
 ): PrOutcomesView {
   const cmp = (left: string, right: string) => compareText(left, right, locale);
   let totalPrs = 0;

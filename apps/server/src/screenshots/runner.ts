@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off globalFetch:off -- Manages runner worktree, dev server PID lifecycle, HTTP readiness probes, and per-pass heavy queue locking.
+// oxlint-disable effecttsgo/node-builtin-import effecttsgo/global-timers effecttsgo/global-date effecttsgo/global-fetch -- Manages runner worktree, dev server PID lifecycle, HTTP readiness probes, and per-pass heavy queue locking.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- rmdir removes a folder only when it is empty, which FileSystem.remove cannot promise.
+// oxlint-disable effecttsgo/node-builtin-import -- rmdir removes a folder only when it is empty, which FileSystem.remove cannot promise.
 import * as NodeFSP from "node:fs/promises";
 
 import {

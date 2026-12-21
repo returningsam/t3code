@@ -13,6 +13,7 @@ export const antigravityCliClient = defineProviderClient({
   driverKind: ProviderDriverKind.make("antigravityCli"),
   label: "Antigravity CLI",
   settingsSchema: AntigravityCliSettings,
+  nativeCommandsShadowSkills: true,
   icon: {
     viewBox: "0 0 24 24",
     fill: { light: "#5B87BF", dark: "#7FA6D6" },

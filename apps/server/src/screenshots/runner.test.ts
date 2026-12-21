@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercises git worktrees, local HTTP dev server lifecycle, and real OS lockf/flock concurrency.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercises git worktrees, local HTTP dev server lifecycle, and real OS lockf/flock concurrency.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";

@@ -21,6 +21,6 @@ export const layer = McpToolAccess.toLayer(PrOutcomesToolkit, {
             ),
         }),
       ),
-    { what: "record PR outcomes here" },
+    { linkedCallers: { refused: "record PR outcomes here" } },
   ),
 });
