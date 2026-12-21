@@ -8,5 +8,6 @@ packages/source-control-github/schema/** linguist-generated
 packages/issue-tracker-linear/schema/** linguist-generated
 apps/server/schema/** linguist-generated
 **/*.graphql.ts linguist-generated
+packages/shared/src/htmlRender/assets.generated.ts linguist-generated
 # Merge GT translation catalogs by key; rebuild with scripts/i18n-merge-catalogs.ts after merging.
 apps/*/src/i18n/translations/*.json merge=i18n-catalog
