@@ -5433,6 +5433,90 @@ describe("container-layout worktree and tracking-branch cleanup", () => {
     ),
   );
 
+  it.live(
+    "recovers a stopped removal for an idle unowned container worktree, not a locked one",
+    () =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          const fx = yield* containerCleanupFixture({
+            worktreeWorkflowEnabled: true,
+            storageCleanup: { worktreeOnMerge: true, worktreeUnchanged: false },
+          });
+          fx.setProjectRoots([fx.container]);
+          const makeHalfRemoved = (name: string, lock: boolean) =>
+            Effect.gen(function* () {
+              const worktreePath = fx.path.join(
+                fx.container,
+                "worktrees",
+                `wt-${name.replace("/", "-")}`,
+              );
+              const refName = `wt/${name}`;
+              yield* fx.command(fx.mainDir, [
+                "worktree",
+                "add",
+                "-b",
+                refName,
+                worktreePath,
+                "main",
+              ]);
+              yield* fx.fs.writeFileString(fx.path.join(worktreePath, "tracked.txt"), `${name}\n`);
+              yield* fx.command(worktreePath, ["add", "tracked.txt"]);
+              yield* fx.command(worktreePath, ["commit", "-m", name]);
+              yield* fx.command(fx.mainDir, ["merge", "--no-ff", "-m", `merge ${name}`, refName]);
+              const adminDir = (yield* fx.command(worktreePath, [
+                "rev-parse",
+                "--absolute-git-dir",
+              ])).stdout.trim();
+              const aside = `${worktreePath}.removing-abc123`;
+              yield* fx.fs.makeDirectory(aside);
+              yield* fx.fs.rename(
+                fx.path.join(worktreePath, "tracked.txt"),
+                fx.path.join(aside, "tracked.txt"),
+              );
+              yield* fx.fs.writeFileString(fx.path.join(adminDir, "t3-removing"), aside);
+              if (lock) yield* fx.command(fx.mainDir, ["worktree", "lock", worktreePath]);
+              const own = (yield* fx.command(worktreePath, [
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-path",
+                "index",
+                "--git-path",
+                "logs/HEAD",
+              ])).stdout;
+              const reflog = (yield* fx.command(fx.mainDir, [
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-path",
+                `logs/refs/heads/${refName}`,
+              ])).stdout;
+              for (const file of [...own.split("\n"), reflog.trim(), worktreePath]) {
+                if (file !== "") yield* fx.fs.utimes(file, 1, 1);
+              }
+              return { path: worktreePath, aside };
+            });
+
+          const stopped = yield* makeHalfRemoved("feat/stopped", false);
+          const locked = yield* makeHalfRemoved("feat/locked-stopped", true);
+          yield* fx.command(fx.mainDir, ["push", "origin", "main"]);
+
+          const report = yield* fx.service.runNow;
+          expect(report.entries).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({ path: stopped.path, outcome: "removed" }),
+              expect.objectContaining({
+                path: locked.path,
+                outcome: "kept",
+                reason: "Worktree is locked",
+              }),
+            ]),
+          );
+          expect(yield* fx.fs.exists(stopped.path)).toBe(false);
+          expect(yield* fx.fs.exists(stopped.aside)).toBe(false);
+          expect(yield* fx.fs.exists(fx.path.join(locked.aside, "tracked.txt"))).toBe(true);
+        }),
+      ),
+  );
+
   it.live("skips container layout cleanup when t3.json explicitly sets containerLayout false", () =>
     runCleanupTest(
       Effect.gen(function* () {

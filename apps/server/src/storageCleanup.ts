@@ -2620,6 +2620,12 @@ const make = Effect.gen(function* () {
             return ancestryReason === null
               ? undefined
               : keep(`${ancestryReason}, but active in the last hour`);
+          const stoppedAdminDir = Option.getOrNull(yield* linkedAdminDir(realPath));
+          if (
+            stoppedAdminDir !== null &&
+            (yield* fs.exists(path.join(stoppedAdminDir, REMOVAL_MARK)))
+          )
+            yield* withWorkspaceLease(realPath, undoStoppedRemoval(realPath, stoppedAdminDir));
           const status = yield* mergeCheckGit(realPath, statusArgs);
           if (status.code !== 0)
             return ancestryReason === null

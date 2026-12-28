@@ -1,5 +1,6 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { cliReleaseVersionOf } from "@t3tools/shared/cliRelease";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -47,7 +48,7 @@ export const trialUnderLauncher = Effect.fn("cli.service_preflight.trial")(funct
   const baseDir = path.dirname(path.dirname(databasePath));
   const home = `--base-dir ${hostShellWord(platform, baseDir)}`;
   return {
-    updateCommand: `t3 update ${packageJson.version} --yes ${home}`,
+    updateCommand: `t3 update ${cliReleaseVersionOf(packageJson.version)} --yes ${home}`,
     restartCommand: `t3 service restart ${home}`,
     runningLauncherVersion: running,
     // A server whose launcher cannot be told may not run under the service at all.

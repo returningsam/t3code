@@ -7008,6 +7008,70 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect(
+      "leaves nested repository files out of a file group so outer files share one read",
+      () =>
+        Effect.gen(function* () {
+          const pathService = yield* Path.Path;
+          const driver = yield* GitVcsDriver.GitVcsDriver;
+          const upstream = yield* makeTmpDir("git-submodule-group-");
+          yield* initRepoWithCommit(upstream);
+          const cwd = yield* makeTmpDir();
+          yield* initRepoWithCommit(cwd);
+          yield* writeTextFile(cwd, "other.txt", "before\n");
+          yield* git(cwd, ["add", "other.txt"]);
+          yield* git(cwd, ["commit", "-m", "add other"]);
+          yield* git(cwd, [
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            upstream,
+            "sub",
+          ]);
+          yield* git(cwd, ["commit", "-m", "add submodule"]);
+          const sub = pathService.join(cwd, "sub");
+          yield* git(sub, ["config", "user.email", "test@test.com"]);
+          yield* git(sub, ["config", "user.name", "Test"]);
+          yield* writeTextFile(sub, "README.md", "# nested edit\n");
+          yield* writeTextFile(sub, "added.txt", "nested added\n");
+          yield* writeTextFile(cwd, "README.md", "# root edit\n");
+          yield* writeTextFile(cwd, "other.txt", "after\n");
+
+          const file = (filePath: string, sourceKind: "working-tree" | "commit" = "working-tree") =>
+            ({ path: filePath, previousPath: null, sourceKind }) as const;
+          const mixed = yield* driver.getReviewDiffPreview({
+            cwd,
+            files: [
+              file("sub/README.md"),
+              file("sub/added.txt"),
+              file("README.md"),
+              file("other.txt"),
+            ],
+          });
+          assert.deepStrictEqual(mixed.sources.map((source) => source.files![0]!.path).toSorted(), [
+            "README.md",
+            "other.txt",
+          ]);
+          const nestedOnly = yield* driver.getReviewDiffPreview({
+            cwd,
+            files: [file("sub/README.md"), file("sub/added.txt")],
+          });
+          assert.deepStrictEqual(nestedOnly.sources, []);
+
+          const commitSha = (yield* git(cwd, ["rev-parse", "HEAD"])).trim();
+          const commitGroup = yield* driver.getReviewDiffPreview({
+            cwd,
+            commitSha,
+            files: [file(".gitmodules", "commit"), file("sub", "commit")],
+          });
+          assert.deepStrictEqual(
+            commitGroup.sources.map((source) => source.files![0]!.path).toSorted(),
+            [".gitmodules", "sub"],
+          );
+        }),
+    );
+
     it.effect("compares a submodule on a branch with the commit the base pins", () =>
       Effect.gen(function* () {
         const pathService = yield* Path.Path;

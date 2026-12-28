@@ -434,6 +434,7 @@ const BLANK_REPLY = {
   resumeWith:
     "Your last reply was blank. Reply with your answer now, or carry on if the work is not finished.",
 } as const;
+
 type PromptOutcomeCheck = (
   result: EffectAcpSchema.PromptResponse,
   options?: { readonly retired?: boolean },
@@ -448,6 +449,7 @@ interface PromptBaseline {
 
 // Where each check's prompt started, so a prompt-steer can read the whole turn.
 const promptBaselines = new WeakMap<PromptOutcomeCheck, PromptBaseline>();
+
 /**
  * Antigravity reports an upstream API failure as a chat message and `end_turn`. Its
  * session log ends that turn with an error step, so the check reads only steps the

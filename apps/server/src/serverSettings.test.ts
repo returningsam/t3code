@@ -4,6 +4,7 @@ import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { SimlockDeviceHostConfig } from "@t3tools/contracts/device";
 import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { AUTOMATIC_PLAYBOOK_REVIEWER } from "@t3tools/contracts/playbooks";
 import { ProjectScript } from "@t3tools/contracts/project";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { SecretProviderId } from "@t3tools/contracts/secretReference";
@@ -218,6 +219,28 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             defaultModelSelection: createModelSelection(removed, "anthropic/claude-fable-5-2"),
           },
         },
+        playbooks: {
+          reviewers: [
+            { provider: removed, model: "anthropic/claude-fable-5-2" },
+            { provider: kept, model: "sol" },
+            AUTOMATIC_PLAYBOOK_REVIEWER,
+          ],
+        },
+        agentRouting: {
+          roles: {
+            "reviewer-core": {
+              followCaller: false,
+              candidates: [
+                { provider: removed, model: "anthropic/claude-fable-5-2" },
+                { provider: "pi", model: "openai/o3" },
+              ],
+            },
+            "reviewer-risk": {
+              followCaller: true,
+              candidates: [{ provider: removed, model: "anthropic/claude-fable-5-2" }],
+            },
+          },
+        },
       });
 
       const settings = yield* service.updateProviderInstance({
@@ -231,6 +254,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         [kept]: { hiddenModels: ["astra"], modelOrder: [] },
       });
       assert.isUndefined(settings.projectSettingsOverrides[projectId]?.defaultModelSelection);
+      assert.deepEqual(settings.playbooks.reviewers, [
+        AUTOMATIC_PLAYBOOK_REVIEWER,
+        { provider: kept, model: "sol" },
+        AUTOMATIC_PLAYBOOK_REVIEWER,
+      ]);
+      assert.deepEqual(settings.agentRouting.roles["reviewer-core"], {
+        followCaller: false,
+        candidates: [{ provider: "pi", model: "openai/o3" }],
+      });
+      assert.isNull(settings.agentRouting.roles["reviewer-risk"]);
     }).pipe(Effect.provide(layerServerSettings())),
   );
 

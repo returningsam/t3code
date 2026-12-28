@@ -843,6 +843,104 @@ describe("AcpAdapter", () => {
   );
 
   it.effect(
+    "sends denial continuation before blank-reply resume, falls through past the limit, and fails on send error",
+    () =>
+      Effect.gen(function* () {
+        const blankFailure = {
+          class: "provider_error",
+          message: "Blank reply.",
+          code: "EMPTY_RESPONSE",
+          retryable: true,
+        } as const;
+        const otherFailure = {
+          class: "provider_error",
+          message: "Not found.",
+          code: "NOT_FOUND",
+          retryable: true,
+        } as const;
+        const promptTexts: Array<string> = [];
+        let outcomes: Array<
+          | {
+              readonly failure: typeof blankFailure | typeof otherFailure;
+              readonly blankReply?: true;
+              readonly threadDisposition: "reusable";
+              readonly resumeWith: string;
+            }
+          | undefined
+        > = [];
+        let denyCalls = 0;
+        let failContinuationWatch = false;
+        const acp = yield* openAcpHarness({
+          flavor: {
+            steersWithPrompt: () => true,
+            permissionDisposition: () => Effect.succeed("deny-and-continue"),
+            denialContinuationPrompt: (denied) =>
+              `denied:${denied.map((request) => request.toolCall.title ?? "").join(",")}`,
+            watchPromptOutcome: (_sessionId, turnStart) =>
+              failContinuationWatch && turnStart !== undefined
+                ? Effect.die(new Error("watch failed"))
+                : Effect.succeed(() => Effect.succeed(outcomes.shift())),
+          },
+          runtime: {
+            onPrompt: (payload, _options, ctrl) =>
+              Effect.gen(function* () {
+                promptTexts.push(promptText(payload));
+                if (denyCalls > 0) {
+                  denyCalls -= 1;
+                  yield* ctrl.requestPermission({
+                    sessionId: SESSION_ID,
+                    toolCall: { toolCallId: `deny-${denyCalls}`, title: "rm", kind: "execute" },
+                    options: [{ optionId: "reject-once", name: "No", kind: "reject_once" }],
+                  });
+                }
+                return END_TURN;
+              }),
+          },
+        });
+        const blank = {
+          failure: blankFailure,
+          blankReply: true as const,
+          threadDisposition: "reusable" as const,
+          resumeWith: "blank resume",
+        };
+
+        const runTurn = Effect.fnUntraced(function* (label: string) {
+          const before = promptTexts.length;
+          const result = yield* acp.thread.turn(label);
+          return { terminal: result.terminal, followUps: promptTexts.slice(before + 1) };
+        });
+
+        denyCalls = 1;
+        outcomes = [blank, undefined];
+        const t1 = yield* runTurn("t1");
+        assert.equal(t1.terminal.status, "completed");
+        assert.deepEqual(t1.followUps, ["denied:rm"]);
+
+        denyCalls = 1;
+        outcomes = [
+          { failure: otherFailure, threadDisposition: "reusable", resumeWith: "other resume" },
+          undefined,
+        ];
+        const t2 = yield* runTurn("t2");
+        assert.equal(t2.terminal.status, "completed");
+        assert.deepEqual(t2.followUps, ["other resume"]);
+
+        denyCalls = 4;
+        outcomes = [blank, blank, blank, blank, undefined];
+        const t3 = yield* runTurn("t3");
+        assert.equal(t3.terminal.status, "completed");
+        assert.deepEqual(t3.followUps, ["denied:rm", "denied:rm", "denied:rm", "blank resume"]);
+
+        denyCalls = 1;
+        outcomes = [blank];
+        failContinuationWatch = true;
+        const t4 = yield* runTurn("t4");
+        assert.equal(t4.terminal.status, "failed");
+        assert.deepEqual(t4.terminal.failure, blankFailure);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
     "fails the turn on an ACP v2 idle error with details, settles its open tool, and accepts the next prompt",
     () =>
       Effect.gen(function* () {

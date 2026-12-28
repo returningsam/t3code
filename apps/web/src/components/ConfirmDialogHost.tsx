@@ -89,7 +89,7 @@ export function ConfirmDialogHost() {
           ? {}
           : {
               // Keep focus on Cancel instead of a link inside `details` (such as release notes).
-              initialFocus: (openType) => (openType === "touch" ? true : cancelRef.current),
+              initialFocus: cancelRef,
             })}
       >
         <AlertDialogHeader className={details ? "shrink-0" : undefined}>

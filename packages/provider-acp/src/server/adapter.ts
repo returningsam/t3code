@@ -11946,6 +11946,60 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                       )))
                       ? undefined
                       : outcome;
+                  const denialContinuationPrompt = flavor.denialContinuationPrompt;
+                  if (
+                    denialContinuationPrompt !== undefined &&
+                    (hiddenFailure === undefined || hiddenFailure.blankReply === true) &&
+                    result.stopReason === "end_turn" &&
+                    context.continuableDenials.length > 0 &&
+                    !context.interrupted &&
+                    steersWithPrompt &&
+                    context.denialContinuations < ACP_DENIAL_CONTINUATION_LIMIT
+                  ) {
+                    context.denialContinuations += 1;
+                    context.denialContinuationPending = true;
+                    yield* steerWithPrompt(
+                      {
+                        threadId: context.input.threadId,
+                        runId: context.input.runId,
+                        providerThread: context.input.providerThread,
+                        providerTurnId: context.providerTurnId,
+                        message: {
+                          ...context.input.message,
+                          text: denialContinuationPrompt(context.continuableDenials),
+                          attachments: [],
+                        },
+                      },
+                      false,
+                      true,
+                    ).pipe(
+                      Effect.catchCause(() =>
+                        runRuntimeCallbackAtGeneration(
+                          settle.generation,
+                          Effect.gen(function* () {
+                            // A cleared flag means a prompt went out, and its settle ends the turn.
+                            if (context.finalized || !context.denialContinuationPending) return;
+                            if (context.interrupted || hiddenFailure === undefined) {
+                              yield* finalizeTurn(
+                                context,
+                                context.interrupted ? "interrupted" : "completed",
+                                undefined,
+                                { childTurnsContinue: hasSurvivingBackgroundWork(context) },
+                              );
+                              return;
+                            }
+                            yield* terminalizeOpenForegroundTools(context, "failed");
+                            yield* finalizeTurn(context, "failed", hiddenFailure.failure, {
+                              childTurnsContinue: hasSurvivingBackgroundWork(context),
+                              threadDisposition: hiddenFailure.threadDisposition,
+                            });
+                          }),
+                        ),
+                      ),
+                      Effect.forkIn(sessionScope),
+                    );
+                    return;
+                  }
                   const resumeWith = hiddenFailure?.resumeWith;
                   if (
                     hiddenFailure !== undefined &&
@@ -11980,53 +12034,6 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                               threadDisposition: hiddenFailure.threadDisposition,
                             });
                           }),
-                        ),
-                      ),
-                      Effect.forkIn(sessionScope),
-                    );
-                    return;
-                  }
-                  const denialContinuationPrompt = flavor.denialContinuationPrompt;
-                  if (
-                    denialContinuationPrompt !== undefined &&
-                    hiddenFailure === undefined &&
-                    result.stopReason === "end_turn" &&
-                    context.continuableDenials.length > 0 &&
-                    !context.interrupted &&
-                    steersWithPrompt &&
-                    context.denialContinuations < ACP_DENIAL_CONTINUATION_LIMIT
-                  ) {
-                    context.denialContinuations += 1;
-                    context.denialContinuationPending = true;
-                    yield* steerWithPrompt(
-                      {
-                        threadId: context.input.threadId,
-                        runId: context.input.runId,
-                        providerThread: context.input.providerThread,
-                        providerTurnId: context.providerTurnId,
-                        message: {
-                          ...context.input.message,
-                          text: denialContinuationPrompt(context.continuableDenials),
-                          attachments: [],
-                        },
-                      },
-                      false,
-                      true,
-                    ).pipe(
-                      Effect.catchCause(() =>
-                        runRuntimeCallbackAtGeneration(
-                          settle.generation,
-                          Effect.suspend(() =>
-                            // A cleared flag means a prompt went out, and its settle ends the turn.
-                            context.finalized || !context.denialContinuationPending
-                              ? Effect.void
-                              : finalizeTurn(
-                                  context,
-                                  context.interrupted ? "interrupted" : "completed",
-                                  undefined,
-                                  { childTurnsContinue: hasSurvivingBackgroundWork(context) },
-                                ),
-                          ),
                         ),
                       ),
                       Effect.forkIn(sessionScope),

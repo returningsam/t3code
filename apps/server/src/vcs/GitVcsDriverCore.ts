@@ -10636,7 +10636,32 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       return { ...answer, sources: [] };
     }
     if (sourceKind === "commit") return { ...answer, sources: yield* readParts([{ files }]) };
-    const others = files.filter((file) => file.previousPath === null);
+    const nestedByParent = new Map<string, boolean>();
+    const isNested = Effect.fnUntraced(function* (filePath: string) {
+      const slash = filePath.lastIndexOf("/");
+      if (slash <= 0) return false;
+      const base = filePath.slice(slash + 1);
+      if (
+        base === "" ||
+        base === "." ||
+        base === ".." ||
+        utf8ByteLength(filePath) > NESTED_REPOSITORY_PATH_MAX_BYTES
+      ) {
+        return false;
+      }
+      const parent = filePath.slice(0, slash);
+      const cached = nestedByParent.get(parent);
+      if (cached !== undefined) return cached;
+      const owned = (yield* findOwningNestedRepository(repository.worktreeRoot, filePath)) !== null;
+      nestedByParent.set(parent, owned);
+      return owned;
+    });
+    const outer: Array<ReviewDiffFileInput> = [];
+    for (const file of files) {
+      if (!(yield* isNested(file.path))) outer.push(file);
+    }
+    if (outer.length === 0) return { ...answer, sources: [] };
+    const others = outer.filter((file) => file.previousPath === null);
     const maybeUntracked = others.filter((file) => file.changeType !== "change");
     const listed =
       maybeUntracked.length === 0
@@ -10656,7 +10681,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           files: others.filter((file) => untracked.has(file.path)),
           untracked: others.flatMap((file) => untracked.get(file.path) ?? []),
         },
-        { files: files.filter((file) => file.previousPath !== null) },
+        { files: outer.filter((file) => file.previousPath !== null) },
       ]),
     };
   });

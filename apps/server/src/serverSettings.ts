@@ -1,8 +1,10 @@
+import { AgentRoutingRole } from "@t3tools/contracts/agentRouting";
 import type { McpServerName, McpServerProjectOverride } from "@t3tools/contracts/agentTools";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { AUTOMATIC_PLAYBOOK_REVIEWER } from "@t3tools/contracts/playbooks";
 import { ProjectScript } from "@t3tools/contracts/project";
 import {
   type ProviderInstanceConfig,
@@ -298,6 +300,18 @@ export function applyProviderInstanceMutation(
   const cleared = Object.fromEntries(
     NULLABLE_MODEL_SELECTION_KEYS.flatMap((key) => (names(settings[key]) ? [[key, null]] : [])),
   );
+  const reviewers = settings.playbooks.reviewers.map((reviewer) =>
+    reviewer.provider === mutation.instanceId ? AUTOMATIC_PLAYBOOK_REVIEWER : reviewer,
+  );
+  const roles = { ...settings.agentRouting.roles };
+  for (const role of AgentRoutingRole.literals) {
+    const policy = roles[role];
+    if (policy === null) continue;
+    const candidates = policy.candidates.filter(
+      (candidate) => candidate.provider !== mutation.instanceId,
+    );
+    roles[role] = candidates.length === 0 ? null : { ...policy, candidates };
+  }
   return {
     ...settings,
     ...cleared,
@@ -310,6 +324,8 @@ export function applyProviderInstanceMutation(
     textGenerationModelSelection: names(settings.textGenerationModelSelection)
       ? DEFAULT_SERVER_SETTINGS.textGenerationModelSelection
       : settings.textGenerationModelSelection,
+    playbooks: { ...settings.playbooks, reviewers },
+    agentRouting: { ...settings.agentRouting, roles },
   };
 }
 
