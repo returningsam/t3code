@@ -6,7 +6,7 @@ import type {
   PrOutcomeReviewRow,
   PrOutcomeRoutingRow,
   PrOutcomeStatusCounts,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/prOutcomes";
 
 type DispatchEvent = Extract<PrOutcomeEvent, { readonly type: "dispatch" }>;
 type ReviewEvent = Extract<PrOutcomeEvent, { readonly type: "review" }>;

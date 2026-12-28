@@ -1,4 +1,4 @@
-import type { VcsNestedRepositoryChanges } from "@t3tools/contracts";
+import type { VcsNestedRepositoryChanges } from "@t3tools/contracts/git";
 import { mSource, msg, part, plural } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";

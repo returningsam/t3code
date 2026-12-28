@@ -1,4 +1,4 @@
-import { GitCommandError } from "@t3tools/contracts";
+import { GitCommandError } from "@t3tools/contracts/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { isAbsolutePath, isExplicitRelativePath } from "@t3tools/shared/path";
@@ -13,7 +13,9 @@ import * as Path from "effect/Path";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { Argument, Command, Flag } from "effect/cli";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 
 import * as ProcessRunner from "../processRunner.ts";
 import {
@@ -39,7 +41,7 @@ import {
   type RunGit,
   worktreeRecentlyActive,
 } from "../vcs/mergedWorktrees.ts";
-import { removeLinkedWorktree } from "../vcs/worktreeRemoval.ts";
+import { linkedAdminDir, REMOVAL_MARK, removeLinkedWorktree } from "../vcs/worktreeRemoval.ts";
 import { baseDirFlag } from "./config.ts";
 import {
   requireWorktreeWorkflowEnabledOffline,
@@ -81,6 +83,23 @@ const reportWorktreeErrors = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       isWorktreeKnownError(error) ? Console.error(error.message) : Effect.void,
     ),
   );
+
+const REMOVAL_IN_PROGRESS_REASON = "another removal is running or was interrupted";
+
+const removalInProgressDetail = (worktreeDir: string) =>
+  `Another removal of ${worktreeDir} is running or was interrupted (use --force if nothing is removing it).`;
+
+const hasRemovalMark = Effect.fnUntraced(function* (worktreeDir: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const adminDir = Option.getOrNull(yield* linkedAdminDir(worktreeDir));
+  return (
+    adminDir !== null &&
+    (yield* fileSystem
+      .exists(path.join(adminDir, REMOVAL_MARK))
+      .pipe(Effect.orElseSucceed(() => true)))
+  );
+});
 
 const makeGitRunner = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.ProcessRunner;
@@ -745,6 +764,9 @@ export const runWorktreeRm = Effect.fn("cli.worktree.rm")(function* (options: Wo
     }
   }
   if (!force) {
+    if (yield* hasRemovalMark(worktreeDir)) {
+      return yield* new WorktreeCliError({ detail: removalInProgressDetail(worktreeDir) });
+    }
     const status = yield* git.requireSuccess(worktreeDir, [
       "status",
       "--porcelain",
@@ -1130,6 +1152,10 @@ export const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: Wo
         yield* say(`skipped ${folder} (${worktreeBranch}): locked`);
         continue;
       }
+      if (yield* hasRemovalMark(dir)) {
+        yield* say(`skipped ${folder} (${worktreeBranch}): ${REMOVAL_IN_PROGRESS_REASON}`);
+        continue;
+      }
 
       const checkedCommit = yield* git.stdout(root, [
         "rev-parse",
@@ -1254,8 +1280,15 @@ export const runWorktreeGc = Effect.fn("cli.worktree.gc")(function* (options: Wo
           cwd: root,
         }).pipe(Effect.result);
         if (removed._tag === "Failure") {
-          yield* say(`failed to remove ${folder}: ${removed.failure.message}`);
-          failed = true;
+          if (
+            removed.failure._tag === "WorktreeCliError" &&
+            removed.failure.detail === removalInProgressDetail(realDir)
+          ) {
+            yield* say(`skipped ${folder} (${worktreeBranch}): ${REMOVAL_IN_PROGRESS_REASON}`);
+          } else {
+            yield* say(`failed to remove ${folder}: ${removed.failure.message}`);
+            failed = true;
+          }
           continue;
         }
         yield* say(`removed ${folder} (${worktreeBranch}, ${why})`);

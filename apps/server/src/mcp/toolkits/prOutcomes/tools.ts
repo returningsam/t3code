@@ -1,9 +1,8 @@
-import {
-  OrchestratorMcpFailure,
-  PrOutcomeRecordInput,
-  PrOutcomeRecordResult,
-} from "@t3tools/contracts";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { PrOutcomeRecordInput, PrOutcomeRecordResult } from "@t3tools/contracts/prOutcomes";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PrOutcomes from "../../../prOutcomes/PrOutcomes.ts";

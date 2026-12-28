@@ -1,7 +1,5 @@
-import {
-  AuthOrchestrationOperateScope,
-  MAX_PLAYBOOK_INSTRUCTIONS_LENGTH,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { MAX_PLAYBOOK_INSTRUCTIONS_LENGTH } from "@t3tools/contracts/playbooks";
 import { useGT } from "gt-react";
 import { useState } from "react";
 

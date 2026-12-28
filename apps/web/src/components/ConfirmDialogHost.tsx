@@ -1,5 +1,5 @@
 import { msg, T, useMessages } from "gt-react";
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 
 import { confirmDialogsFor } from "../confirmDialog";
 import { useOwnerWindow } from "../lib/ownerWindow";
@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "./ui/alert-dialog";
 import { Button } from "./ui/button";
+import { ScrollArea } from "./ui/scroll-area";
 import type { MessageResolver } from "../i18n/messages";
 
 type ConfirmationCopy = {
@@ -65,7 +66,10 @@ export function ConfirmDialogHost() {
   const copy = resolveConfirmDialogCopy(state.status === "idle" ? "" : state.message, m);
   const confirmVariant = state.status === "idle" ? "default" : state.variant;
   const focusConfirm = state.status !== "idle" && state.initialFocus === "confirm";
+  const focusesConfirm = focusConfirm && confirmVariant === "default";
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const labels = state.status === "idle" ? undefined : state.labels;
+  const details = state.status === "idle" ? null : state.details;
   const confirmLabel = labels ? labels.confirm : <T>Confirm</T>;
   const onCancel = () => queue.respond(state, "cancel");
   const onConfirm = () => queue.respond(state, "confirm");
@@ -80,8 +84,15 @@ export function ConfirmDialogHost() {
         if (!open) queue.completeClose(state);
       }}
     >
-      <AlertDialogPopup>
-        <AlertDialogHeader>
+      <AlertDialogPopup
+        {...(focusesConfirm
+          ? {}
+          : {
+              // Keep focus on Cancel instead of a link inside `details` (such as release notes).
+              initialFocus: cancelRef,
+            })}
+      >
+        <AlertDialogHeader className={details ? "shrink-0" : undefined}>
           <AlertDialogTitle>{copy.title}</AlertDialogTitle>
           {copy.description ? (
             <AlertDialogDescription className="whitespace-pre-line">
@@ -89,8 +100,13 @@ export function ConfirmDialogHost() {
             </AlertDialogDescription>
           ) : null}
         </AlertDialogHeader>
+        {details ? (
+          <ScrollArea scrollFade>
+            <div className="px-6 pb-4">{details}</div>
+          </ScrollArea>
+        ) : null}
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="outline" />}>
+          <AlertDialogClose ref={cancelRef} render={<Button variant="outline" />}>
             {labels ? labels.cancel : <T>Cancel</T>}
           </AlertDialogClose>
           {labels ? (
@@ -98,7 +114,7 @@ export function ConfirmDialogHost() {
               {labels.alternative}
             </Button>
           ) : null}
-          {focusConfirm && confirmVariant === "default" ? (
+          {focusesConfirm ? (
             <AlertDialogAction onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
           ) : (
             <Button variant={confirmVariant} onClick={onConfirm}>

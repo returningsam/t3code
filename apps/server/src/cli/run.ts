@@ -1,4 +1,4 @@
-import { HeavyQueueStatus } from "@t3tools/contracts";
+import { HeavyQueueStatus } from "@t3tools/contracts/heavyQueue";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
 import * as Console from "effect/Console";
@@ -6,7 +6,9 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag } from "effect/cli";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 
 import { readHeavyQueueStatus, runHeavyJob } from "../heavyQueue/heavyQueueCore.ts";
 import { baseDirFlag } from "./config.ts";

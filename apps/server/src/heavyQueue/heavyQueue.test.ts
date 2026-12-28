@@ -10,7 +10,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { Command } from "effect/cli";
+import * as Command from "effect/cli/Command";
 
 import { executeRunCommand, runCommand } from "../cli/run.ts";
 import * as ServerConfig from "../config.ts";

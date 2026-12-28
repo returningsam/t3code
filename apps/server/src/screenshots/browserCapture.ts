@@ -2,7 +2,10 @@
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
-import type { ContainerScreenshotScreen, ContainerScreenshotStep } from "@t3tools/contracts";
+import type {
+  ContainerScreenshotScreen,
+  ContainerScreenshotStep,
+} from "@t3tools/contracts/containerLayout";
 import type { Browser, Locator, Page } from "playwright-core";
 
 export const MOCK_KEYCHAIN_FLAG = "--use-mock-keychain";

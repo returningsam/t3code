@@ -1,16 +1,16 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PlaybookId } from "@t3tools/contracts/playbooks";
+import type { ProjectReadFileResult } from "@t3tools/contracts/project";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  type EnvironmentId,
-  type ProjectReadFileResult,
   isProviderWorkspaceSnapshotCurrent,
   isProviderWorkspaceSnapshotPending,
-  type PlaybookId,
   PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS,
-  type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderSkill,
   type ServerProviderSlashCommand,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+} from "@t3tools/contracts/server";
+import * as Atom from "effect/reactivity/Atom";
 
 import { deadlineStore } from "./clock.ts";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
@@ -23,6 +23,11 @@ export function providerSkillInstructions(
 ): string | null {
   if (file.exists === false || file.truncated) return null;
   return maskMarkdownFrontmatter(file.contents).trim() || null;
+}
+
+/** A provider names a skill it keeps in memory with a URI (`acp://`, OpenCode's `skill://`). */
+export function providerSkillHasFile(skill: Pick<ServerProviderSkill, "path">): boolean {
+  return !/^[a-z][a-z\d+.-]*:\/\//i.test(skill.path);
 }
 
 export type ProviderSkillSourceKind = "app" | "repo" | "project" | "personal" | "system" | "other";

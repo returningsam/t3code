@@ -1,7 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { type PlaybookId, ProviderInstanceId } from "@t3tools/contracts";
+import type { PlaybookId } from "@t3tools/contracts/playbooks";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { type Playbook, PLAYBOOKS, playbookMainText } from "@t3tools/playbooks/registry";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import * as Effect from "effect/Effect";

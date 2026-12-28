@@ -1,14 +1,14 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { derivePhysicalProjectKeyFromPath } from "@t3tools/client-runtime/state/project-grouping";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthOrchestrationReadScope,
-  type ContainerLayoutUnavailableReason,
-  type ProjectConvertToContainerLayoutResult,
-  type ProjectUpdateContainerLayoutInput,
-} from "@t3tools/contracts";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import type {
+  ContainerLayoutUnavailableReason,
+  ProjectConvertToContainerLayoutResult,
+  ProjectUpdateContainerLayoutInput,
+} from "@t3tools/contracts/containerLayout";
 import { resolveWorkspaceFilePath } from "@t3tools/shared/path";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { part, plural, T, useGT, Var } from "gt-react";
 import { useRef, useState } from "react";
 

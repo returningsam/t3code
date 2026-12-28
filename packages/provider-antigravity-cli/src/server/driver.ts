@@ -5,12 +5,12 @@
  *
  * @module provider-antigravity-cli/server/driver
  */
+import { TextGenerationError } from "@t3tools/contracts/git";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS,
-  type ProviderInstanceId,
   type ServerProviderSkill,
-  TextGenerationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/server";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

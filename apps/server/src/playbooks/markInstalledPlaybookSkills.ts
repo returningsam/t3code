@@ -1,4 +1,4 @@
-import type { ServerProviderSkill } from "@t3tools/contracts";
+import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import { PLAYBOOKS } from "@t3tools/playbooks/registry";
 import { managedPlaybook, readManagedMarker } from "@t3tools/playbooks/skills";
 import * as Effect from "effect/Effect";

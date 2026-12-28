@@ -1,16 +1,15 @@
 // Wraps an ACP-backed Antigravity CLI adapter so one-shot CLI utility commands
 // (`/usage`, `/credits`, `/help`, etc.) run via `agy --print` without disturbing
 // the live ACP session, and `$skill` mentions are rewritten on steered turns too.
-import {
-  ProviderDriverKind,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2TurnItem,
-  type ProviderTurnId,
-  type ServerProviderModel,
-  type ServerProviderSkill,
-} from "@t3tools/contracts";
+import type { ProviderTurnId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ProviderSession,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderModel, ServerProviderSkill } from "@t3tools/contracts/server";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Cause from "effect/Cause";

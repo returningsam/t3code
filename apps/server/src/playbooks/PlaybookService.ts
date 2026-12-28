@@ -4,8 +4,8 @@ import {
   ServerPreparePlaybookError,
   type ServerPreparePlaybookInput,
   type ServerPreparePlaybookResult,
-  type ServerSettings as ServerSettingsValue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/playbooks";
+import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts/settings";
 import { PLAYBOOKS } from "@t3tools/playbooks/registry";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";

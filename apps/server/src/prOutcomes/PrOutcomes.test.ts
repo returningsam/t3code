@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { PrOutcomeRecordInput } from "@t3tools/contracts";
+import { PrOutcomeRecordInput } from "@t3tools/contracts/prOutcomes";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

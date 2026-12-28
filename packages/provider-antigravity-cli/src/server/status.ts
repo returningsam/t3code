@@ -4,11 +4,8 @@
  *
  * @module provider-antigravity-cli/server/status
  */
-import type {
-  ServerProviderModel,
-  ServerProviderSlashCommand,
-  ServerProviderUsageLimits,
-} from "@t3tools/contracts";
+import type { ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProviderModel, ServerProviderSlashCommand } from "@t3tools/contracts/server";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -9,9 +9,9 @@ import {
   AgentRoutingRole,
   type AgentRoutingCandidate,
   type AgentRoutingFloors,
-  isManagedSettingPath,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentRouting";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";

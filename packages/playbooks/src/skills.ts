@@ -1,4 +1,4 @@
-import type { PlaybookId } from "@t3tools/contracts";
+import type { PlaybookId } from "@t3tools/contracts/playbooks";
 
 import { type Playbook, PLAYBOOKS } from "./registry.ts";
 

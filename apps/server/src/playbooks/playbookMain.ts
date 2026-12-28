@@ -1,4 +1,5 @@
-import type { PlaybookId, ServerSettings } from "@t3tools/contracts";
+import type { PlaybookId } from "@t3tools/contracts/playbooks";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { coordinateSettingsSection } from "@t3tools/playbooks/coordinateSettings";
 import { type PlaybookCopy, PLAYBOOKS, playbookMainText } from "@t3tools/playbooks/registry";
 import { reviewSettingsSection } from "@t3tools/playbooks/reviewSettings";

@@ -8,8 +8,8 @@ import {
   type PlaybookSkillState,
   ServerPlaybookSkillsError,
   type ServerPlaybookSkillsStatus,
-  type ServerSettings as ServerSettingsValue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/playbooks";
+import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts/settings";
 import { PLAYBOOKS } from "@t3tools/playbooks/registry";
 import {
   type ManagedFileMarker,

@@ -1,4 +1,4 @@
-import type { ReviewDiffPreviewSource } from "@t3tools/contracts";
+import type { ReviewDiffPreviewSource } from "@t3tools/contracts/review";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -355,5 +355,22 @@ describe("applyReviewDiffMetadata", () => {
     expect(notice(true)).toBe(
       "Showing 32 of 75 repositories with changes, most recently edited first. This preview exceeds the size limit. Changes shown are incomplete.",
     );
+  });
+
+  it("returns the same diff for a refetched preview and a new one when its totals change", () => {
+    const parsed = buildReviewParsedDiff(
+      "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-before\n+after",
+      "refetched",
+    );
+    const apply = (additions: number, truncated = false) =>
+      applyReviewDiffMetadata(parsed, {
+        truncated,
+        source: { diffHash: `hash-${additions}` },
+        files: [{ path: "a.txt", previousPath: null, additions, deletions: 1 }],
+      });
+    const shown = apply(1);
+    expect(apply(1)).toBe(shown);
+    expect(apply(2)).toMatchObject({ additions: 2, files: [{ additions: 2 }] });
+    expect(apply(2, true)).toMatchObject({ notice: expect.stringContaining("size limit") });
   });
 });

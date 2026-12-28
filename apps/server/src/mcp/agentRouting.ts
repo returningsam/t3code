@@ -5,20 +5,24 @@ import {
   routingModelOptions,
   type AgentRoute,
 } from "@t3tools/agent-routing/resolve";
+import type {
+  AgentRoutingChoice,
+  AgentRoutingMixedReview,
+  AgentRoutingReport,
+  AgentRoutingRole,
+} from "@t3tools/contracts/agentRouting";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type {
+  OrchestratorMcpProviderCapability,
+  OrchestratorMcpTarget,
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
-  type AgentRoutingChoice,
-  type AgentRoutingMixedReview,
-  type AgentRoutingReport,
-  type AgentRoutingRole,
-  type ModelSelection,
-  type OrchestratorMcpProviderCapability,
-  type OrchestratorMcpTarget,
-  type ProjectId,
-  ProviderInstanceId,
   resolveProjectProviderInstanceEnabled,
-  type ServerProvider,
   type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 
 import { instanceAutoModeEscalations } from "./coordinatedAntigravity.ts";
 

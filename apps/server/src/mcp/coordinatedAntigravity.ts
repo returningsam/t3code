@@ -1,12 +1,11 @@
 import { isCoordinatedAntigravityInstance } from "@t3tools/agent-routing/resolve";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { isProviderAvailable, type ServerProvider } from "@t3tools/contracts/server";
 import {
-  isProviderAvailable,
-  type ModelSelection,
-  type ProjectId,
   resolveProjectProviderInstanceEnabled,
-  type ServerProvider,
   type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { resolveAntigravityAutoModeEscalations } from "@t3tools/provider-antigravity-cli/settings";
 
 /** An `antigravityCli` instance's resolved Auto escalation setting; undefined for other drivers. */

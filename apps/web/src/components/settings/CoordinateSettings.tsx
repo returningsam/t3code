@@ -1,10 +1,10 @@
 import {
-  isManagedSettingPath,
   MAX_COORDINATE_CONCURRENCY,
   MAX_COORDINATE_MAX_FIX_ROUNDS,
   MIN_COORDINATE_CONCURRENCY,
   MIN_COORDINATE_MAX_FIX_ROUNDS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinate";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import { PLAYBOOKS } from "@t3tools/playbooks/registry";
 import { useGT } from "gt-react";
 import { useState } from "react";

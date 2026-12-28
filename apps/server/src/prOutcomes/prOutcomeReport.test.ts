@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { PrOutcomeEvent } from "@t3tools/contracts";
+import type { PrOutcomeEvent } from "@t3tools/contracts/prOutcomes";
 
 import { buildPrOutcomeReport } from "./prOutcomeReport.ts";
 

@@ -5,12 +5,14 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Runtime from "effect/Runtime";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { REMOVAL_MARK } from "../vcs/worktreeRemoval.ts";
 import { runWorktreeGc, runWorktreeNew, runWorktreeRm, runWorktreeTrack } from "./worktree.ts";
 
 const layerTest = Layer.mergeAll(
@@ -669,6 +671,83 @@ it.layer(layerTest)("t3 worktree CLI", (it) => {
         yield* gc,
         `merged into main, but T3 Code's threads in ${dbPath} couldn't be read`,
       );
+    }),
+  );
+
+  it.effect("refuses rm without --force and skips gc when a worktree has a removal mark", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* writeBaseSettings(true);
+      const container = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-worktree-removing-" }),
+      );
+      const mainDir = path.join(container, "main");
+      yield* initRepo(mainDir);
+      yield* fs.writeFileString(path.join(container, "t3.json"), '{"containerLayout":true}\n');
+      const marked = yield* runWorktreeNew({ branch: "marked", baseDir, cwd: mainDir });
+      const clean = yield* runWorktreeNew({ branch: "clean", baseDir, cwd: mainDir });
+      for (const [dir, name] of [
+        [marked, "marked"],
+        [clean, "clean"],
+      ] as const) {
+        yield* fs.writeFileString(path.join(dir, `${name}.txt`), `${name}\n`);
+        yield* runGit(dir, ["add", `${name}.txt`]);
+        yield* runGit(dir, ["commit", "-m", name]);
+        yield* runGit(mainDir, ["merge", "--no-ff", "-m", `merge ${name}`, `wt/${name}`]);
+      }
+
+      const adminDir = yield* runGit(marked, ["rev-parse", "--absolute-git-dir"]);
+      const aside = `${marked}.removing-abc123`;
+      yield* fs.makeDirectory(aside);
+      yield* fs.rename(path.join(marked, "README.md"), path.join(aside, "README.md"));
+      yield* fs.writeFileString(path.join(adminDir, REMOVAL_MARK), aside);
+
+      const error = yield* runWorktreeRm({ target: marked, baseDir, cwd: mainDir }).pipe(
+        Effect.flip,
+      );
+      assert.equal(error._tag, "WorktreeCliError");
+      assert.include(error.message, "running or was interrupted");
+      assert.include(error.message, "--force");
+      assert.isTrue(yield* fs.exists(path.join(aside, "README.md")));
+      assert.isFalse(yield* fs.exists(path.join(marked, "README.md")));
+
+      const runner = yield* ProcessRunner.ProcessRunner;
+      const gc = yield* runWorktreeGc({
+        baseDir,
+        cwd: mainDir,
+        nowMs: 4_102_444_800_000,
+      }).pipe(
+        Effect.provideService(
+          ProcessRunner.ProcessRunner,
+          ProcessRunner.ProcessRunner.of({
+            run: (input) =>
+              input.command === "lsof"
+                ? Effect.succeed({
+                    stdout: "p1\ncnode\nn/\n",
+                    stderr: "",
+                    code: ChildProcessSpawner.ExitCode(0),
+                    timedOut: false,
+                    stdoutTruncated: false,
+                    stderrTruncated: false,
+                    stdoutInvalidUtf8: false,
+                    stderrInvalidUtf8: false,
+                  })
+                : runner.run(input),
+          }),
+        ),
+      );
+      assert.isFalse(gc.failed);
+      assert.include(
+        gc.output.join("\n"),
+        "skipped wt-marked (wt/marked): another removal is running or was interrupted",
+      );
+      assert.isTrue(yield* fs.exists(marked));
+      assert.isFalse(yield* fs.exists(clean));
+
+      yield* runWorktreeRm({ target: marked, force: true, baseDir, cwd: mainDir });
+      assert.isFalse(yield* fs.exists(marked));
+      assert.isFalse(yield* fs.exists(aside));
     }),
   );
 });

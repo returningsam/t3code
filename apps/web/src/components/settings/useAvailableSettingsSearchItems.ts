@@ -1,7 +1,6 @@
-import { useAtomValue } from "@effect/atom-react";
 import { useMessages } from "gt-react";
 import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
-import { AuthEnvironmentMaintainScope } from "@t3tools/contracts";
+import { AuthEnvironmentMaintainScope } from "@t3tools/contracts/auth";
 
 import { usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
@@ -16,11 +15,10 @@ import {
   playbookSettingsAvailable,
   screenshotsSettingsAvailable,
 } from "~/state/playbooks";
-import { hasMcpFailuresAtom } from "~/state/presentation";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { isWslSettingsRowVisible } from "./ConnectionsSettings.logic";
-import { isProviderSettingsEnvironmentAvailable } from "./ProviderSettingsPanel.logic";
+import { isProviderSettingsEnvironmentAvailable } from "@t3tools/client-runtime/provider-instance-settings";
 import {
   filterAvailableSettingsSearchItems,
   getThreadAutoSettlementSearchAvailability,
@@ -34,22 +32,6 @@ export function useHasSecretProvidersEnvironment() {
   );
 }
 
-/** Keep Tools reachable after removal so the user can turn an agent's server back on. */
-export function useHasMcpGatewayEnvironment() {
-  const { environments } = useEnvironments();
-  const hasFailures = useAtomValue(hasMcpFailuresAtom);
-  return (
-    hasFailures ||
-    environments.some(
-      ({ serverConfig }) =>
-        serverConfig !== null &&
-        (serverConfig.settings.mcpGatewayEnabled ||
-          serverConfig.settings.disabledAgentMcpServers.length > 0 ||
-          Object.keys(serverConfig.settings.mcpServers).length > 0),
-    )
-  );
-}
-
 /** Any environment with the Labs worktree workflow on; gates its settings and search entries. */
 function useHasWorktreeWorkflowEnvironment() {
   const { environments } = useEnvironments();
@@ -57,7 +39,6 @@ function useHasWorktreeWorkflowEnvironment() {
     (environment) => environment.serverConfig?.settings.worktreeWorkflowEnabled === true,
   );
 }
-
 export function useAvailableSettingsSearchItems() {
   const { environments } = useEnvironments();
   // Explicit booleans keep flags out of the filter cache so environment updates do not rebuild the list.
@@ -76,6 +57,12 @@ export function useAvailableSettingsSearchItems() {
       (environment) =>
         environment.connection.phase === "connected" &&
         environment.serverConfig?.environment.capabilities.fastWorktreeCheckout === true,
+    ) === true;
+  const hasDeleteOldToolCallsEnvironment =
+    environments.some(
+      (environment) =>
+        environment.connection.phase === "connected" &&
+        environment.serverConfig?.environment.capabilities.deleteOldToolCalls === true,
     ) === true;
   const hasAgentFeedbackEnvironment =
     environments.some(
@@ -135,7 +122,6 @@ export function useAvailableSettingsSearchItems() {
         environment.serverConfig.managedPolicy?.limits?.providers?.allowedDrivers === undefined,
     ) === true;
   const hasSecretProvidersEnvironment = useHasSecretProvidersEnvironment();
-  const hasMcpGatewayEnvironment = useHasMcpGatewayEnvironment();
   const hasWorktreeWorkflowEnvironment = useHasWorktreeWorkflowEnvironment();
   const hasThreadAutoSettlement =
     getThreadAutoSettlementSearchAvailability(environments).eligibleEnvironmentIds.length > 0;
@@ -168,11 +154,11 @@ export function useAvailableSettingsSearchItems() {
     managedTunnelActive,
     hasPeerLinkHost,
     hasFastWorktreeCheckoutEnvironment,
+    hasDeleteOldToolCallsEnvironment,
     hasAgentFeedbackEnvironment,
     hasTextGeneratorsEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,
     hasSecretProvidersEnvironment,
-    hasMcpGatewayEnvironment,
     hasPlaybooksEnvironment,
     hasScreenshotsEnvironment,
     hasCoordinateEnvironment,

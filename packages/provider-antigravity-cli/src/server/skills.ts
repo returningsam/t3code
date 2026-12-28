@@ -1,6 +1,6 @@
 // Primary discovery queries `agy -p /skills --output-format json`, which includes built-in,
 // user, project, and plugin skills. The filesystem scanner is the fallback when that fails.
-import type { ServerProviderSkill } from "@t3tools/contracts";
+import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import {
   providerProbeEnvironment,
   spawnAndCollect,

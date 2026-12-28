@@ -4,8 +4,8 @@ import type {
   AgentRoutingPolicy,
   AgentRoutingReason,
   AgentRoutingRole,
-  ProviderOptionDescriptor,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentRouting";
+import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
 import { claudeWindowLimitsModel, isUsageWindowActive } from "@t3tools/shared/usageLimits";
 
 import {
