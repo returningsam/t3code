@@ -1,4 +1,4 @@
-import { GitCommandError } from "@t3tools/contracts";
+import { GitCommandError } from "@t3tools/contracts/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { isAbsolutePath, isExplicitRelativePath } from "@t3tools/shared/path";
@@ -13,7 +13,9 @@ import * as Path from "effect/Path";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { Argument, Command, Flag } from "effect/cli";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 
 import * as ProcessRunner from "../processRunner.ts";
 import {

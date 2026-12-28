@@ -1,4 +1,5 @@
-import { AgentRoutingRole, MAX_PLAYBOOK_INSTRUCTIONS_LENGTH } from "@t3tools/contracts";
+import { AgentRoutingRole } from "@t3tools/contracts/agentRouting";
+import { MAX_PLAYBOOK_INSTRUCTIONS_LENGTH } from "@t3tools/contracts/playbooks";
 import { expect, it } from "vite-plus/test";
 
 import { type Playbook, playbookMainText, PLAYBOOKS } from "./registry.ts";

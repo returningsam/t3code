@@ -11,7 +11,7 @@ import type {
   HeavyQueueRunResult,
   HeavyQueueStatus,
   HeavyQueueWaiter,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/heavyQueue";
 
 const DEFAULT_HEAVY_LOCK_PATH = "/tmp/heavy-jobs.lock";
 const DEFAULT_HEAVY_HOLDER_PATH = "/tmp/heavy-jobs.holder";

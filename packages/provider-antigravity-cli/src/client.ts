@@ -4,7 +4,7 @@
  *
  * @module provider-antigravity-cli/client
  */
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { defineProviderClient } from "@t3tools/provider-core/client";
 
 import { AntigravityCliSettings } from "./settings.ts";

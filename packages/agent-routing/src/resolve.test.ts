@@ -1,4 +1,5 @@
-import { DEFAULT_SERVER_SETTINGS, type AgentRoutingRole } from "@t3tools/contracts";
+import type { AgentRoutingRole } from "@t3tools/contracts/agentRouting";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import { DEFAULT_AGENT_ROUTING_POLICY, resolveAgentRoutingPolicy } from "./policy.ts";

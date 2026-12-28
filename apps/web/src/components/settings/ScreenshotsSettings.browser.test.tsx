@@ -1,6 +1,7 @@
 import { render } from "../../../test/render";
 import { RegistryProvider } from "@effect/atom-react";
-import { DEFAULT_SERVER_SETTINGS, EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { PLAYBOOKS } from "@t3tools/playbooks/registry";
 import { type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";

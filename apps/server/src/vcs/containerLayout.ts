@@ -1,4 +1,5 @@
-import { ContainerFile, T3_PROJECT_FILE_NAME } from "@t3tools/contracts";
+import { ContainerFile } from "@t3tools/contracts/containerLayout";
+import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts/t3ProjectFile";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import {
   formatStaticBranchPrefix,

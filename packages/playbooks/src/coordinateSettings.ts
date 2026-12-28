@@ -1,4 +1,4 @@
-import type { CoordinateSettings } from "@t3tools/contracts";
+import type { CoordinateSettings } from "@t3tools/contracts/coordinate";
 
 /** The section the Coordinate playbook ends with: configured limits and prepared companion prompts. */
 export function coordinateSettingsSection(input: {

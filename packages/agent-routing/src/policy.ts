@@ -3,7 +3,7 @@ import {
   type AgentRoutingCandidate,
   type AgentRoutingPolicy,
   type AgentRoutingSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentRouting";
 
 /** A candidate model meaning the caller's own model, valid only on the caller's own instance. */
 export const CALLER_MODEL = "caller";

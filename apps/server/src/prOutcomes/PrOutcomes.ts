@@ -5,7 +5,7 @@ import type {
   PrOutcomeReport,
   PrOutcomeReportInput,
   PrOutcomeStoreError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/prOutcomes";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

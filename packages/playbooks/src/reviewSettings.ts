@@ -1,4 +1,4 @@
-import type { PlaybookReviewers } from "@t3tools/contracts";
+import type { PlaybookReviewers } from "@t3tools/contracts/playbooks";
 
 /** The section a playbook file ends with: how many reviewers to run, and how to route each. */
 export function reviewSettingsSection(

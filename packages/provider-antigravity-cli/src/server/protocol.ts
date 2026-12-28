@@ -1,14 +1,13 @@
 // Protocol parsers and helpers for the Antigravity CLI (`agy`) status probes,
 // model/effort options, slash commands, and quota usage responses.
-import {
-  ProviderDriverKind,
-  type ModelCapabilities,
-  type ModelSelection,
-  type ServerProviderModel,
-  type ServerProviderSlashCommand,
-  type ServerProviderUsageLimits,
-  type ServerProviderUsageWindow,
-} from "@t3tools/contracts";
+import type { ModelCapabilities } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type {
+  ServerProviderUsageLimits,
+  ServerProviderUsageWindow,
+} from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProviderModel, ServerProviderSlashCommand } from "@t3tools/contracts/server";
 import { COMPACT_SLASH_COMMAND } from "@t3tools/provider-core/server/snapshotProbe";
 import { clampPercent, makeUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import { createModelCapabilities, getModelSelectionStringOptionValue } from "@t3tools/shared/model";

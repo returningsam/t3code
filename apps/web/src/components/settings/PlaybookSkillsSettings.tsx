@@ -1,11 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AuthOrchestrationReadScope,
-  type EnvironmentId,
-  type PlaybookSkillEntry,
-  type PlaybookSkillProvider,
-  type ServerPlaybookSkillsStatus,
-} from "@t3tools/contracts";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  PlaybookSkillEntry,
+  PlaybookSkillProvider,
+  ServerPlaybookSkillsStatus,
+} from "@t3tools/contracts/playbooks";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 

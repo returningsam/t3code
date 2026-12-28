@@ -1,14 +1,13 @@
+import { CommandId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
   ContainerLayoutError,
   type ContainerLayoutUnavailableReason,
-  type OrchestrationV2ThreadShell,
   type ProjectContainerLayout,
   type ProjectConvertToContainerLayoutResult,
-  type ProjectId,
   type ProjectUpdateContainerLayoutInput,
-  T3_PROJECT_FILE_NAME,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/containerLayout";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts/t3ProjectFile";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

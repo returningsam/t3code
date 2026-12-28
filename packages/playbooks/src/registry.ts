@@ -1,4 +1,4 @@
-import type { PlaybookId } from "@t3tools/contracts";
+import type { PlaybookId } from "@t3tools/contracts/playbooks";
 
 import { CLEAN_PLAYBOOK } from "./clean.ts";
 import { COORDINATE_PLAYBOOK } from "./coordinate.ts";

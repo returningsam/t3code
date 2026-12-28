@@ -1,11 +1,12 @@
 import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
 import type { ChangeTypes, FileDiffMetadata } from "@pierre/diffs/types";
+import { createReviewMetadataCache } from "@t3tools/client-runtime/review-diff-reuse";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { turnChanges, turnHasChanges } from "@t3tools/client-runtime/state/thread-repositories";
-import type { ReviewDiffPreviewSource } from "@t3tools/contracts";
+import type { ReviewDiffPreviewSource } from "@t3tools/contracts/review";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import * as Arr from "effect/Array";
-import { pipe } from "effect/Function";
+import * as Function from "effect/Function";
 import * as Order from "effect/Order";
 import { mSource, msg, plural, part } from "gt-react-native";
 
@@ -573,7 +574,7 @@ export function getReviewSectionIdForCheckpoint(
 export function getReadyReviewCheckpoints(
   checkpoints: ReadonlyArray<ThreadCheckpointSummary>,
 ): ReadonlyArray<ThreadCheckpointSummary> {
-  return pipe(
+  return Function.pipe(
     checkpoints,
     // A plain folder holding repositories never has a ready checkpoint of its own.
     Arr.filter((checkpoint) => checkpoint.status === "ready" || turnHasChanges(checkpoint)),
@@ -735,7 +736,7 @@ export function buildReviewParsedDiff(
         rawFiles.set(header, rawFiles.has(header) ? null : rawFile);
       }
     }
-    const files = pipe(
+    const files = Function.pipe(
       parsedPatches,
       Arr.flatMap((patch) => patch.files),
       Arr.map((file, index) =>
@@ -789,7 +790,7 @@ export function buildReviewParsedDiff(
 }
 
 export function getNestedRepositoriesNotice(
-  source: ReviewDiffPreviewSource | undefined,
+  source: Pick<ReviewDiffPreviewSource, "nestedRepositories"> | undefined,
   resolve: MessageResolver = mSource,
 ): string | null {
   const repositories = source?.nestedRepositories;
@@ -800,9 +801,16 @@ export function getNestedRepositoriesNotice(
     : null;
 }
 
+const reuseReviewDiffMetadata = createReviewMetadataCache<ReviewParsedDiff>();
+
+/** Returns the same object while the diff and its metadata are unchanged. */
 export function applyReviewDiffMetadata(
   previewDiff: ReviewParsedDiff,
-  selectedSection: Pick<ReviewSectionItem, "files" | "truncated" | "source"> | null,
+  selectedSection:
+    | (Pick<ReviewSectionItem, "files" | "truncated"> & {
+        readonly source?: Pick<ReviewGitSource, "diffHash" | "nestedRepositories">;
+      })
+    | null,
   resolve: MessageResolver = mSource,
 ): ReviewParsedDiff {
   if (previewDiff.kind === "empty") return previewDiff;
@@ -819,25 +827,37 @@ export function applyReviewDiffMetadata(
       : null,
   ].filter((notice) => notice !== null);
   const notice = notices.length > 0 ? notices.join(" ") : previewDiff.notice;
-  if (previewDiff.kind !== "files" || !selectedSection?.files) return { ...previewDiff, notice };
-  const totals = selectedSection.files.reduce(
+  const files = selectedSection?.files;
+  const version = selectedSection?.source?.diffHash ?? files;
+  return reuseReviewDiffMetadata(previewDiff, version, notice, () =>
+    withReviewDiffMetadata(previewDiff, files, notice),
+  );
+}
+
+function withReviewDiffMetadata(
+  previewDiff: Exclude<ReviewParsedDiff, { readonly kind: "empty" }>,
+  files: ReviewSectionItem["files"],
+  notice: string | null,
+): ReviewParsedDiff {
+  if (previewDiff.kind !== "files" || !files) return { ...previewDiff, notice };
+  const totals = files.reduce(
     (total, file) => ({
       additions: total.additions + file.additions,
       deletions: total.deletions + file.deletions,
     }),
     { additions: 0, deletions: 0 },
   );
-  const stats = new Map(selectedSection.files.map((file) => [file.path, file]));
+  const stats = new Map(files.map((file) => [file.path, file]));
   const seenPaths = new Set<string>();
   for (const file of previewDiff.files) {
     if (seenPaths.has(file.path)) stats.delete(file.path);
     seenPaths.add(file.path);
   }
-  const files = previewDiff.files.map((file) => {
+  const shown = previewDiff.files.map((file) => {
     const stat = stats.get(file.path);
     return stat ? { ...file, additions: stat.additions, deletions: stat.deletions } : file;
   });
-  return { ...previewDiff, ...totals, files, fileCount: selectedSection.files.length, notice };
+  return { ...previewDiff, ...totals, files: shown, fileCount: files.length, notice };
 }
 
 /**

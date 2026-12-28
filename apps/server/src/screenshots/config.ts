@@ -5,8 +5,8 @@ import * as NodePath from "node:path";
 import {
   ContainerScreenshotScreen,
   ContainerScreenshotsConfig,
-  T3_PROJECT_FILE_NAME,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/containerLayout";
+import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts/t3ProjectFile";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

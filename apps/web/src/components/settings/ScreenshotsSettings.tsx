@@ -1,4 +1,4 @@
-import { isManagedSettingPath } from "@t3tools/contracts";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import { PLAYBOOKS } from "@t3tools/playbooks/registry";
 import { useGT } from "gt-react";
 

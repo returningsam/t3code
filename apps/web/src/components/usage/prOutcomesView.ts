@@ -1,12 +1,9 @@
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
-import {
-  PROVIDER_DISPLAY_NAMES,
-  ProviderDriverKind,
-  isProviderDriverKind,
-  type PrOutcomeReport,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
+import type { PrOutcomeReport } from "@t3tools/contracts/prOutcomes";
+import { ProviderDriverKind, isProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   formatModelSlugName,
   resolveSelectableModel,

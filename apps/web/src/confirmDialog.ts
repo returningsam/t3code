@@ -1,4 +1,5 @@
-import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@t3tools/contracts";
+import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@t3tools/contracts/ipc";
+import type { ReactNode } from "react";
 
 import { useThreadPopoutStore } from "./threadPopoutStore";
 
@@ -11,13 +12,21 @@ export interface ConfirmDialogLabels {
   readonly alternative: string;
 }
 
-type ConfirmDialogChoiceOptions = ConfirmDialogOptions & { readonly labels?: ConfirmDialogLabels };
+type ConfirmDialogRequestOptions = ConfirmDialogOptions & {
+  /** Scrolls between the question and the buttons. */
+  readonly details?: ReactNode;
+};
+
+type ConfirmDialogChoiceOptions = ConfirmDialogRequestOptions & {
+  readonly labels?: ConfirmDialogLabels;
+};
 
 type Confirmation = {
   readonly message: string;
   readonly variant: ConfirmDialogVariant;
   readonly initialFocus: ConfirmDialogOptions["initialFocus"];
   readonly labels: ConfirmDialogLabels | undefined;
+  readonly details: ReactNode;
 };
 
 type ConfirmDialogState =
@@ -39,8 +48,8 @@ function createConfirmDialogQueue() {
   function showNext() {
     const next = pending[0];
     if (!next) return publish(idleState);
-    const { message, variant, initialFocus, labels } = next;
-    publish({ status: "confirming", message, variant, initialFocus, labels });
+    const { message, variant, initialFocus, labels, details } = next;
+    publish({ status: "confirming", message, variant, initialFocus, labels, details });
   }
 
   function reset() {
@@ -65,6 +74,7 @@ function createConfirmDialogQueue() {
           variant: options?.variant ?? "default",
           initialFocus: options?.initialFocus,
           labels: options?.labels,
+          details: options?.details,
           resolve,
         });
         if (state.status === "idle") showNext();
@@ -105,7 +115,7 @@ function workingWindow() {
 /** Undefined means no themed host is available. */
 export function requestConfirmDialog(
   message: string,
-  options?: ConfirmDialogOptions,
+  options?: ConfirmDialogRequestOptions,
   view = workingWindow(),
 ): Promise<boolean> | undefined {
   const choice = requestConfirmDialogChoice(message, options, view);

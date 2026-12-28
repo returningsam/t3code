@@ -4,12 +4,12 @@
  *
  * @module provider-antigravity-cli/settings
  */
+import { CustomModelSetting } from "@t3tools/contracts/model";
 import {
-  CustomModelSetting,
   makeBinaryPathSetting,
   makeProviderSettingsSchema,
   type ProviderSettingsFormOption,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

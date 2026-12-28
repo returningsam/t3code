@@ -1,6 +1,6 @@
 // Agents' PR outcome events, one JSON object per line in `pr-outcomes.jsonl` in the state folder.
 // A JSONL file instead of a SQLite table: a fork migration would collide with upstream's ids.
-import { PrOutcomeEvent, PrOutcomeStoreError } from "@t3tools/contracts";
+import { PrOutcomeEvent, PrOutcomeStoreError } from "@t3tools/contracts/prOutcomes";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";

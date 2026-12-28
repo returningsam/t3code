@@ -1,10 +1,10 @@
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import {
   AUTOMATIC_PLAYBOOK_REVIEWER,
-  isManagedSettingPath,
   MAX_PLAYBOOK_REVIEWERS,
   type PlaybookReviewer,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/playbooks";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { PLAYBOOKS } from "@t3tools/playbooks/registry";
 import { useGT } from "gt-react";
 

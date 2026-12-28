@@ -1,4 +1,5 @@
-import { ProviderDriverKind, ProviderInstanceId, type PrOutcomeReport } from "@t3tools/contracts";
+import type { PrOutcomeReport } from "@t3tools/contracts/prOutcomes";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

@@ -1,5 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, PrOutcomeReport, ProviderDriverKind } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PrOutcomeReport } from "@t3tools/contracts/prOutcomes";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { formatCount, formatPercent } from "@t3tools/shared/usageFormat";
 import { T, part, plural, useGT, useLocale, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";

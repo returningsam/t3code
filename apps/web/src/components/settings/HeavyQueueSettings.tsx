@@ -1,8 +1,6 @@
-import {
-  AuthOrchestrationReadScope,
-  type EnvironmentId,
-  type HeavyQueueJobSource,
-} from "@t3tools/contracts";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { HeavyQueueJobSource } from "@t3tools/contracts/heavyQueue";
 import { part, plural, T, useGT, Var } from "gt-react";
 
 import { useClientSettings } from "../../hooks/useSettings";
