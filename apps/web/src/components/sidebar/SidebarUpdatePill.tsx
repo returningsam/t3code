@@ -215,7 +215,7 @@ export async function installLocalUpdate(
 }
 
 /** Asks how to install the downloaded update; null means the user backed out. */
-export async function chooseLocalUpdateInstall(
+async function chooseLocalUpdateInstall(
   state: DesktopUpdateState,
   details?: ReactNode,
 ): Promise<DesktopUpdateInstallAction | null> {
@@ -227,7 +227,7 @@ export async function chooseLocalUpdateInstall(
   return resolveDesktopUpdateInstallAction(state, choice ?? "cancel");
 }
 
-export async function setLocalUpdateInstallWhenIdle(
+async function setLocalUpdateInstallWhenIdle(
   bridge: DesktopBridge,
   queued: boolean,
   reportError: ReportLocalUpdateError = toastUpdateError,

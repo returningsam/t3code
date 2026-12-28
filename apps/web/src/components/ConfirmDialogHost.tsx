@@ -1,5 +1,5 @@
 import { msg, T, useMessages } from "gt-react";
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 
 import { confirmDialogsFor } from "../confirmDialog";
 import { useOwnerWindow } from "../lib/ownerWindow";
@@ -66,6 +66,8 @@ export function ConfirmDialogHost() {
   const copy = resolveConfirmDialogCopy(state.status === "idle" ? "" : state.message, m);
   const confirmVariant = state.status === "idle" ? "default" : state.variant;
   const focusConfirm = state.status !== "idle" && state.initialFocus === "confirm";
+  const focusesConfirm = focusConfirm && confirmVariant === "default";
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const labels = state.status === "idle" ? undefined : state.labels;
   const details = state.status === "idle" ? null : state.details;
   const confirmLabel = labels ? labels.confirm : <T>Confirm</T>;
@@ -82,7 +84,14 @@ export function ConfirmDialogHost() {
         if (!open) queue.completeClose(state);
       }}
     >
-      <AlertDialogPopup>
+      <AlertDialogPopup
+        {...(focusesConfirm
+          ? {}
+          : {
+              // Keep focus on Cancel instead of a link inside `details` (such as release notes).
+              initialFocus: (openType) => (openType === "touch" ? true : cancelRef.current),
+            })}
+      >
         <AlertDialogHeader className={details ? "shrink-0" : undefined}>
           <AlertDialogTitle>{copy.title}</AlertDialogTitle>
           {copy.description ? (
@@ -97,7 +106,7 @@ export function ConfirmDialogHost() {
           </ScrollArea>
         ) : null}
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="outline" />}>
+          <AlertDialogClose ref={cancelRef} render={<Button variant="outline" />}>
             {labels ? labels.cancel : <T>Cancel</T>}
           </AlertDialogClose>
           {labels ? (
@@ -105,7 +114,7 @@ export function ConfirmDialogHost() {
               {labels.alternative}
             </Button>
           ) : null}
-          {focusConfirm && confirmVariant === "default" ? (
+          {focusesConfirm ? (
             <AlertDialogAction onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
           ) : (
             <Button variant={confirmVariant} onClick={onConfirm}>

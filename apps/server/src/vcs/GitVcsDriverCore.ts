@@ -8637,6 +8637,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       readonly prefix?: string;
       readonly excludePaths?: ReadonlyArray<string>;
       readonly patchArgs?: ReadonlyArray<string>;
+      /** Transforms the raw git output before returning; defaults to collapsing binary patches. */
+      readonly finish?: (result: GitVcsDriver.ExecuteGitResult) => {
+        readonly stdout: string;
+        readonly stdoutTruncated: boolean;
+      };
       /** No stat read resolved `ref`, so an unborn HEAD is read as the empty tree. */
       readonly unresolvedRef?: boolean;
     } = {},
@@ -8677,10 +8682,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         exitCode: patch.exitCode,
       });
     }
-    return {
-      stdout: collapseBinaryFormatPatches(patch.stdout),
-      stdoutTruncated: patch.stdoutTruncated,
-    };
+    return options.finish
+      ? options.finish(patch)
+      : {
+          stdout: collapseBinaryFormatPatches(patch.stdout),
+          stdoutTruncated: patch.stdoutTruncated,
+        };
   });
 
   // Opens a nested repository's diff from `oldCommit`, or from its own HEAD when null, to its
@@ -10392,7 +10399,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         const readPartial = (ref: string | null) =>
           ref === null
             ? Effect.succeed(EMPTY_REVIEW_PATCH)
-            : readReviewPatch(read, ref, { patchArgs, unresolvedRef: true }).pipe(
+            : readReviewPatch(read, ref, {
+                patchArgs,
+                finish: finishPatch,
+                unresolvedRef: true,
+              }).pipe(
                 Effect.map((patch): ReviewPatch => ({
                   ...patch,
                   files: undefined,
@@ -10456,6 +10467,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           const rawPatch = yield* readReviewPatch(read, stats.ref, {
             excludePaths: [...expandedPaths],
             patchArgs,
+            finish: finishPatch,
           });
           const confirmedFiles =
             input.file === undefined

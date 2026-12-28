@@ -4961,7 +4961,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             assert.equal(status, "M");
 
             // Deinitializing leaves a bare worktree gitlink, which still omits its fingerprint.
-            yield* git(cwd, ["submodule", "deinit", "-f", "sub"]);
+            yield* git(cwd, ["submodule", "deinit", "-f", sub]);
             const bareBranchPreview = yield* driver.getReviewDiffPreview({
               cwd,
               baseRef: initialBranch,
@@ -4969,9 +4969,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
               metadataOnly: true,
               includeFileFingerprints: true,
             });
-            const bareSub = bareBranchPreview.sources[0]!.files?.find(
-              (file) => file.path === "sub",
-            );
+            const bareSub = bareBranchPreview.sources[0]!.files?.find((file) => file.path === sub);
             assert.isDefined(bareSub);
             assert.isUndefined(bareSub!.fingerprint);
           }),
